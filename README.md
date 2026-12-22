@@ -1,148 +1,146 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/titel-dunkel.webp">
-    <img src="docs/bilder/titel-hell.webp" width="100%" alt="Hauswart. Programme gründlich entfernen und den Rest aktuell halten, in einem Fenster. Für Windows 11.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+    <img src="docs/images/hero-light.webp" width="100%" alt="Janitor. Remove programs thoroughly and keep the rest up to date, in one window. For Windows 11.">
   </picture>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square" alt="Windows 11">
-  <img src="https://img.shields.io/badge/Stand-Etappe_1_im_Bau-15233F?style=flat-square" alt="Stand: Etappe 1 im Bau">
-  <img src="https://img.shields.io/badge/Rust_und_Tauri_2-15233F?style=flat-square" alt="Rust und Tauri 2">
-  <img src="https://img.shields.io/badge/Deutsch,_English,_Français,_Italiano-15233F?style=flat-square" alt="Deutsch, Englisch, Französisch und Italienisch">
+  <img src="https://img.shields.io/badge/status-stage_1_in_progress-15233F?style=flat-square" alt="Status: stage 1 in progress">
+  <img src="https://img.shields.io/badge/Rust_and_Tauri_2-15233F?style=flat-square" alt="Rust and Tauri 2">
+  <img src="https://img.shields.io/badge/English,_Deutsch,_Français,_Italiano-15233F?style=flat-square" alt="English, German, French and Italian">
 </p>
 
 <p align="center">
-  <a href="#warum">Warum</a> &nbsp;·&nbsp;
-  <a href="#so-läuft-das-entfernen-ab">Entfernen</a> &nbsp;·&nbsp;
-  <a href="#reste-mit-beleg">Reste</a> &nbsp;·&nbsp;
-  <a href="#updates-und-neue-apps">Updates</a> &nbsp;·&nbsp;
-  <a href="#deine-daten">Deine Daten</a> &nbsp;·&nbsp;
-  <a href="#fahrplan">Fahrplan</a>
+  <a href="#why">Why</a> &nbsp;·&nbsp;
+  <a href="#how-removal-works">Removal</a> &nbsp;·&nbsp;
+  <a href="#leftovers-with-evidence">Leftovers</a> &nbsp;·&nbsp;
+  <a href="#updates-and-new-apps">Updates</a> &nbsp;·&nbsp;
+  <a href="#your-data">Your data</a> &nbsp;·&nbsp;
+  <a href="#roadmap">Roadmap</a>
 </p>
 
 > [!IMPORTANT]
-> **Es gibt noch nichts zum Herunterladen.** Das Design steht, die erste Etappe ist im Bau. Diese Seite beschreibt, was Version 1 können soll. Die Bilder stammen aus dem klickbaren Entwurf, und die installierten Programme darin sind erfunden.
+> **There is nothing to download yet.** The design is done and the first stage is being built. This page describes what version 1 is meant to do. The pictures come from the clickable prototype, and the installed programs in them are invented.
 
-Hauswart soll die eine App sein, mit der du deinen PC in Ordnung hältst. Du siehst alle Programme, wirfst raus, was du nicht mehr brauchst, und bringst den Rest auf den neuesten Stand.
+Janitor is meant to be the one app that keeps your PC in order. You see every program, throw out what you no longer need and bring the rest up to date.
 
-«Hauswart» ist ein Arbeitstitel und kann sich noch ändern.
+## Why
 
-## Warum
+[Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) removes many programs in one go and finds what they leave behind. [UniGetUI](https://github.com/Devolutions/UniGetUI) keeps programs up to date and installs new ones. Both are good at what they do. Janitor brings the two jobs together in one window.
 
-[Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) entfernt viele Programme auf einmal und findet Reste. [UniGetUI](https://github.com/Devolutions/UniGetUI) hält Programme aktuell und installiert neue. Beide sind gut in dem, was sie tun. Hauswart soll beides in einem Fenster zusammenbringen.
-
-Beim Entfernen kommt noch etwas dazu: Manche Deinstaller öffnen ein eigenes Fenster, dann noch eins, und niemand sagt dir, ob du gerade das Richtige klickst. Das soll Hauswart lösen.
+It also takes on a problem of its own. Some uninstallers open their own window, then another one, and nobody tells you whether you are clicking the right thing. Janitor does.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/welten-dunkel.webp">
-  <img src="docs/bilder/welten-hell.webp" width="100%" alt="Von Bulk Crap Uninstaller: viele Programme auf einmal, Reste nach dem Entfernen, Einträge ohne Deinstaller. Von UniGetUI: alle Updates in einer Liste, neue Apps über winget, Suche im ganzen Katalog. Neu in Hauswart: Windows fragt einmal am Anfang, Anleitung bei fremden Fenstern, Sicherung vor jedem Löschen.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/origins-dark.webp">
+  <img src="docs/images/origins-light.webp" width="100%" alt="From Bulk Crap Uninstaller: many programs in one go, leftovers after removal, entries without an uninstaller. From UniGetUI: all updates in one list, new apps through winget, search the whole catalog. New in Janitor: Windows asks once at the start, guidance for foreign windows, a backup before every deletion.">
 </picture>
 
-## Die Liste
+## The list
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/programme-dunkel.webp">
-  <img src="docs/bilder/programme-hell.webp" width="100%" alt="Programmliste mit sechs ausgewählten Programmen. Rechts steht, was beim Entfernen der Reihe nach passiert.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/programs-dark.webp">
+  <img src="docs/images/programs-light.webp" width="100%" alt="Program list with six programs selected. The right side shows step by step what will happen during removal.">
 </picture>
 
-Alles, was installiert ist, steht in einer Liste: normale Programme, Spiele aus Steam und Apps aus dem Store. Die Spalte «Beim Entfernen» sagt dir schon vor dem Klick, ob ein Programm von selbst verschwindet oder ein eigenes Fenster öffnet.
+Everything that is installed sits in one list: regular programs, Steam games and Store apps. The column "On removal" tells you before you click whether a program goes away by itself or opens its own window.
 
-Hauswart ist ein normales Fenster. Bereiche und Spalten ziehst du so breit, wie du sie brauchst.
+Janitor is a normal window. Drag its areas and columns as wide as you need them.
 
-## So läuft das Entfernen ab
+## How removal works
 
-1. **Du wählst aus und klickst einmal.** Rechts steht der ganze Ablauf, bevor etwas passiert.
-2. **Windows fragt einmal nach.** Danach läuft ein Programm nach dem anderen durch.
-3. **Zuerst kommt die Sicherung.** Lassen sich die Einstellungen eines Programms nicht sichern, bleibt es stehen und du erfährst den Grund.
-4. **Öffnet ein Hersteller sein eigenes Fenster, sagt dir Hauswart, was du dort klickst.** Bei bekannten Fenstern nennt es den Knopf.
+1. **You select and click once.** The right side shows the whole plan before anything happens.
+2. **Windows asks once.** After that, one program after the other is removed.
+3. **The backup comes first.** If the settings of a program cannot be backed up, that program stays and you are told why.
+4. **When a vendor opens its own window, Janitor tells you what to click there.** For windows it knows, it names the button.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/fenster-dunkel.webp">
-  <img src="docs/bilder/fenster-hell.webp" width="100%" alt="Ein Hersteller öffnet sein eigenes Fenster. Rechts steht gross: Klick im Fenster von Voltra auf Deinstallieren.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/foreign-window-dark.webp">
+  <img src="docs/images/foreign-window-light.webp" width="100%" alt="A vendor opens its own window. The right side says in large type: Click Uninstall in the Voltra window.">
 </picture>
 
 > [!NOTE]
-> Einzelne Programme fragen von sich aus ein zweites Mal nach Adminrechten. Das kann Hauswart nicht verhindern. Wo es sich vorher erkennen lässt, steht es da.
+> A few programs ask for admin rights a second time on their own. Janitor cannot prevent that. Where it can be known in advance, the plan says so.
 
-Hast du es dir anders überlegt, holst du ein Programm unter «Verlauf» zurück. Hauswart installiert es über winget neu und legt deine Einstellungen wieder hin. Gibt es das Programm dort nicht, installierst du es selbst, und die Einstellungen liegen bereit. Ordner von Programmen und Spielen sichert Hauswart nicht, die wären zu gross.
+Changed your mind? Bring a program back under "History". Janitor installs it again through winget and puts your settings back. If winget does not have it, you install it yourself and the settings are waiting for you. The folders of programs and games are not part of the backup, they would be too large.
 
-## Reste mit Beleg
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/reste-dunkel.webp">
-  <img src="docs/bilder/reste-hell.webp" width="100%" alt="Reste in Gruppen: Gehört sicher dazu, Einstellungen und Anmeldungen, Unklar. Bei jedem Fund steht eine Begründung.">
-</picture>
-
-Nach dem Entfernen bleiben oft Ordner und Einträge liegen. Hauswart zeigt bei jedem Fund, warum er zum Programm gehören soll. Angehakt ist nur, was einen klaren Beleg hat. In deinen Bildern und Dokumenten räumt die App nie auf.
-
-Was du wegräumst, landet zuerst in der Sicherung und lässt sich zurückholen.
-
-## Updates und neue Apps
+## Leftovers with evidence
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/updates-dunkel.webp">
-  <img src="docs/bilder/updates-hell.webp" width="100%" alt="Neun Updates in einer Liste mit alter und neuer Version.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/leftovers-dark.webp">
+  <img src="docs/images/leftovers-light.webp" width="100%" alt="Leftovers in groups: definitely belongs to it, settings and logins, unclear. Every find comes with a reason.">
 </picture>
 
-Alle Updates von winget stehen in einer Liste, und ein Klick installiert sie zusammen. Was du abwählst, bleibt abgewählt.
+Removing a program often leaves folders and entries behind. For every find, Janitor shows why it should belong to the program. Only finds with clear evidence are ticked. The app never cleans up in your pictures and documents.
 
-Auf der Seite «Installieren» findest du 40 beliebte Apps, nach Gruppen sortiert. Das hilft vor allem auf einem neuen PC. Fehlt etwas, suchst du im ganzen Katalog von winget.
+Whatever you clear away goes into the backup first and can be brought back.
+
+## Updates and new apps
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/installieren-dunkel.webp">
-  <img src="docs/bilder/installieren-hell.webp" width="100%" alt="Seite Installieren mit beliebten Apps, sortiert nach Browser, Kommunikation und Medien. Drei sind ausgewählt.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/updates-dark.webp">
+  <img src="docs/images/updates-light.webp" width="100%" alt="Nine updates in one list with their current and new version.">
 </picture>
 
-## Was sonst noch dazugehört
+All winget updates are in one list, and one click installs them together. What you deselect stays deselected.
 
-- **Treiber:** Version und Datum für Grafik, Chipsatz, Netzwerk und Ton. Lässt sich eine neuere Version nachsehen, steht sie da. Installiert wird im Programm des Herstellers.
-- **Eigene KI, wenn du willst:** Du richtest deinen eigenen Zugang ein, und die KI erklärt dir unklare Reste. Sie wählt nichts aus und löscht nichts.
-- **Vier Sprachen:** Deutsch, Englisch, Französisch und Italienisch.
-- **Dein Aussehen:** hell oder dunkel, dazu jede Farbe für die Hervorhebungen. Der Standard ist Dunkelblau.
-- **Einführung:** Beim ersten Start zeigt dir die App kurz, wo was ist.
-
-Nicht in Version 1 sind Updates nach Zeitplan, andere Paketdienste neben winget und das Installieren von Treibern.
-
-## Deine Daten
-
-- Hauswart braucht kein Konto und sendet weder Statistik noch Fehlerberichte.
-- Verbinden soll sich die App nur mit winget und seinen Quellen, mit Windows Update, mit den Produktseiten der Treiberhersteller und mit der KI, falls du eine einrichtest.
-- Sicherungen bleiben auf deinem PC. Lesen können sie nur dein eigenes Konto und Admins.
-
-## Fahrplan
+The page "Install" offers 40 popular apps, sorted into groups. That helps most on a new PC. If something is missing, search the whole winget catalog.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/fahrplan-dunkel.webp">
-  <img src="docs/bilder/fahrplan-hell.webp" width="100%" alt="Fahrplan: Das Design ist fertig, Etappe 1 ist im Bau, die Etappen 2 bis 6 folgen.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/install-dark.webp">
+  <img src="docs/images/install-light.webp" width="100%" alt="The page Install with popular apps, grouped into browsers, communication and media. Three are selected.">
 </picture>
 
-Gebaut wird in sechs Etappen. Nach jeder gibt es etwas, das man benutzen kann.
+## What else belongs to it
 
-| Etappe | Was danach geht | Fertig, wenn |
+- **Drivers:** version and date for graphics, chipset, network and sound. If a newer version can be looked up, it is shown. Installing happens in the vendor's own program.
+- **Your own AI, if you want one:** you connect your own account, and the AI explains unclear leftovers. It selects nothing and deletes nothing.
+- **Four languages:** English, German, French and Italian.
+- **Your look:** light or dark, with any highlight color you like. The default is dark blue.
+- **Introduction:** on the first start, the app briefly shows you where everything is.
+
+Scheduled updates, package managers other than winget and installing drivers are not part of version 1.
+
+## Your data
+
+- Janitor needs no account and sends neither statistics nor crash reports.
+- The app is meant to connect only to winget and its sources, to Windows Update, to the product pages of driver vendors, and to the AI if you set one up.
+- Backups stay on your PC. Only your own account and admins can read them.
+
+## Roadmap
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/roadmap-dark.webp">
+  <img src="docs/images/roadmap-light.webp" width="100%" alt="Roadmap: the design is done, stage 1 is in progress, stages 2 to 6 follow.">
+</picture>
+
+Janitor is built in six stages. Each one ends with something you can use.
+
+| Stage | What works afterwards | Done when |
 |---|---|---|
-| **1. Liste** (im Bau) | Alle Programme sehen und durchsuchen, Einstellungen, vier Sprachen | die Liste in einer Sekunde dasteht und alle Einstellungen einen Neustart überstehen |
-| **2. Updates und Installieren** | Updates und neue Apps mit einer Frage von Windows, dazu der Verlauf | gemischte Updates mit einer Frage durchlaufen und der Verlauf stimmt |
-| **3. Entfernen** | Entfernen mit Sicherung, Nachprüfen und Zurückholen | kein Programm ohne geprüfte Sicherung verschwindet und eines samt Einstellungen zurückkommt |
-| **4. Treiber** | Die Treiberseite | die Versionen mit denen des Herstellers übereinstimmen |
-| **5. Reste** | Reste ansehen, danach auch wegräumen | die Tests zeigen, dass nichts Fremdes verschwindet |
-| **6. KI und Abschluss** | Eigene KI, Einführung, fertige Installationsdatei | die Installationsdatei auf einem frischen Windows 11 läuft |
+| **1. List** (in progress) | See and search all programs, settings, four languages | the list appears within one second and all settings survive a restart |
+| **2. Updates and install** | Updates and new apps with a single question from Windows, plus the history | mixed updates run through with one question and the history is correct |
+| **3. Removal** | Remove with a backup, verify the result, bring programs back | no program disappears without a verified backup, and one comes back with its settings |
+| **4. Drivers** | The driver page | its versions match those of the vendor |
+| **5. Leftovers** | Look at leftovers, then clear them away | tests show that nothing unrelated disappears |
+| **6. AI and release** | Your own AI, the introduction, the finished installer | the installer works on a fresh Windows 11 |
 
-Reste wegräumen kommt absichtlich spät. Zuerst müssen Sicherung und Rückweg funktionieren. Termine gibt es keine.
+Clearing leftovers comes late on purpose. The backup and the way back have to work first. There are no dates.
 
-## Technik
+## Technology
 
-Hauswart wird neu in Rust geschrieben, mit [Tauri 2](https://tauri.app) für das Fenster und Svelte für die Oberfläche. Die App selbst läuft ohne Adminrechte. Braucht eine Aufgabe mehr Rechte, startet ein kleiner Helfer, und dafür fragt Windows nach.
+Janitor is written from scratch in Rust, with [Tauri 2](https://tauri.app) for the window and Svelte for the interface. The app itself runs without admin rights. When a task needs more, a small helper starts, and that is what Windows asks about.
 
-Version 1 ist für Windows 11 mit 64 Bit und ein Konto mit Adminrechten gedacht.
+Version 1 is meant for Windows 11, 64 bit, and an account with admin rights.
 
-## Ideen und Fragen
+## Ideas and questions
 
-Schreib sie gern in die [Diskussionen](https://github.com/AbbadonTRD/Hauswart/discussions). Besonders hilfreich: Welches Programm lässt sich bei dir schlecht entfernen, und welches Fenster kam dabei?
+Put them in the [discussions](https://github.com/AbbadonTRD/Janitor/discussions). Especially useful: which program is hard to remove on your PC, and which window did it open?
 
-## Dank
+## Credits
 
-- [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) von Marcin Szeniak, Apache License 2.0. Seine Regeln, wie man Programme erkennt und entfernt, sind das Vorbild für Hauswart. Wo Code danach entsteht, steht die Herkunft in der Datei.
-- [UniGetUI](https://github.com/Devolutions/UniGetUI) von Martí Climent, heute gepflegt von Devolutions, MIT License. Es ist das Vorbild für den Umgang mit Updates.
+- [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) by Marcin Szeniak, Apache License 2.0. Its rules for detecting and removing programs are the model for Janitor. Where code follows them, the file names its origin.
+- [UniGetUI](https://github.com/Devolutions/UniGetUI) by Martí Climent, now maintained by Devolutions, MIT License. It is the model for handling updates.
 
-<sub>Hauswart ist ein unabhängiges Projekt und gehört nicht zu Bulk Crap Uninstaller, UniGetUI, Devolutions oder Microsoft. Alle Namen und Marken gehören ihren Inhabern.</sub>
+<sub>Janitor is an independent project and not affiliated with Bulk Crap Uninstaller, UniGetUI, Devolutions or Microsoft. All names and trademarks belong to their owners.</sub>
