@@ -25,7 +25,7 @@
 Janitor keeps a Windows PC in order. You see every program, throw out what you no longer need and bring the rest up to date.
 
 > [!IMPORTANT]
-> **There is nothing to download yet.** Janitor runs and is being tested, and this repository holds the project page while that happens. [Where it stands](#where-it-stands) says what works and what does not. The pictures show the real interface. The installed programs in them are invented.
+> **There is nothing to download yet.** Janitor runs and is being tested, and this repository holds the project page while that happens. [Where it stands](#where-it-stands) says what works and what does not. The pictures show the real interface. The installed programs, devices and versions in them are invented.
 
 ## Why
 
@@ -126,6 +126,7 @@ As of December 2026, every page in the pictures is built. Built does not mean pr
 |---|---|
 | Program list, search, settings, four languages | works on the developer's PC |
 | Installing, updating and removing | tried for real with a small test program, larger programs come next |
+| Entries whose uninstaller is missing | those of your own account can go, those of the whole PC cannot yet |
 | Helper with admin rights | built and tested in parts, has not yet run with admin rights |
 | Saving settings and putting them back | built, putting them back has not been tried outside of tests |
 | Freeing up space, opening driver programs | built, not yet tried for real |
