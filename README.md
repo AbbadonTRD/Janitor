@@ -111,7 +111,7 @@ Windows asks for permission whenever a program changes something for the whole P
 
 Janitor itself runs without admin rights. When a removal or an update needs them, it starts a small helper, and Windows asks once for the whole run. The helper is kept narrow on purpose:
 
-- It accepts a short list of orders. It never takes a command, a path or an argument from the app, it looks those up itself.
+- It removes programs and updates them, and that is all. It never takes a command, a path or an argument from the app, it looks those up itself.
 - It only starts uninstallers that no ordinary program on your PC could have replaced. For all others, Windows asks as usual.
 - It talks only to the Janitor it was installed with, opens no network port and ends by itself.
 
