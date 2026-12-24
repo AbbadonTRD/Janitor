@@ -1,0 +1,382 @@
+/* The setup is cut like the app: the list in the middle, what happens on the right. The light meets the row of Janitor. */
+#setup {
+  --side: 340px;
+  --mid: 326px;
+  --slot: rgb(0 0 0 / 0.3);
+  --slot-shade: rgb(0 0 0 / 0.45);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: var(--title) minmax(0, 1fr) / minmax(0, 1fr) var(--side);
+  overflow: hidden;
+  background-color: var(--base);
+  background-image:
+    radial-gradient(210px 270px at calc(100% - var(--side)) var(--mid), rgb(255 255 255 / var(--glow)), rgb(255 255 255 / calc(var(--glow) * 0.8)) 25%, rgb(255 255 255 / calc(var(--glow) * 0.38)) 58%, rgb(255 255 255 / calc(var(--glow) * 0.1)) 82%, transparent),
+    linear-gradient(236deg, transparent 200px, rgb(255 255 255 / calc(var(--light-1) * 0.45)) 272px, rgb(255 255 255 / var(--light-1)) 346px, rgb(255 255 255 / calc(var(--light-1) * 0.55)) 412px, transparent 506px),
+    linear-gradient(236deg, transparent 642px, rgb(255 255 255 / calc(var(--light-2) * 0.55)) 722px, rgb(255 255 255 / var(--light-2)) 796px, rgb(255 255 255 / calc(var(--light-2) * 0.5)) 868px, transparent 950px);
+}
+:root[data-theme='light'] #setup {
+  --slot: rgb(20 30 42 / 0.12);
+  --slot-shade: rgb(20 30 42 / 0.26);
+  background-image:
+    radial-gradient(230px 300px at calc(100% - var(--side)) var(--mid), rgb(255 255 255 / var(--glow)), rgb(255 255 255 / calc(var(--glow) * 0.72)) 28%, rgb(255 255 255 / calc(var(--glow) * 0.3)) 60%, rgb(255 255 255 / calc(var(--glow) * 0.08)) 84%, transparent),
+    linear-gradient(236deg, transparent 218px, rgb(255 255 255 / calc(var(--light-1) * 0.5)) 280px, rgb(255 255 255 / var(--light-1)) 340px, rgb(255 255 255 / calc(var(--light-1) * 0.45)) 398px, transparent 470px),
+    linear-gradient(236deg, transparent 670px, rgb(255 255 255 / calc(var(--light-2) * 0.5)) 738px, rgb(255 255 255 / var(--light-2)) 796px, rgb(255 255 255 / calc(var(--light-2) * 0.45)) 850px, transparent 920px),
+    linear-gradient(236deg, rgb(26 38 50 / calc(var(--shade) * 0.5)), rgb(26 38 50 / var(--shade)) 150px, transparent 280px, transparent 420px, rgb(26 38 50 / var(--shade)) 568px, transparent 730px, transparent 860px, rgb(26 38 50 / var(--shade)) 1005px);
+}
+
+.title {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: var(--edge);
+  font-size: 13px;
+  border-bottom: 1px solid var(--seam);
+}
+.title b {
+  font-weight: 600;
+  pointer-events: none;
+}
+.title div {
+  display: flex;
+}
+.title button {
+  width: 46px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+}
+.title button:hover {
+  background: var(--hover);
+}
+:root[data-keys] .title button:focus-visible {
+  outline-offset: -3px;
+}
+.title svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* The programs of this PC */
+.middle {
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
+  min-width: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--seam);
+}
+.middle h2 {
+  align-self: center;
+  padding: 0 var(--edge);
+  font-size: 13px;
+  color: var(--muted);
+}
+/* The list has no hard end, it runs on below the edge. */
+.list {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  mask-image: linear-gradient(transparent, #000 64px, #000 calc(100% - 64px), transparent);
+  transition: opacity 0.3s;
+}
+.list.read {
+  opacity: 1;
+}
+.others {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+/* Always next to the row of Janitor, whatever is cut off is far away from it. */
+.others.above {
+  justify-content: flex-end;
+}
+.line {
+  height: 41px;
+  flex: none;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 0 var(--edge);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  transition: color 0.5s;
+}
+.settled .line {
+  color: var(--text);
+}
+.above .line:last-child {
+  border-color: transparent;
+}
+.icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+:root[data-theme='light'] .icon.white {
+  background: #4b5054;
+  padding: 2px;
+}
+:root[data-theme='dark'] .icon.black {
+  background: #d6d8da;
+  padding: 2px;
+}
+
+/* The one row it is about. It waits as an open slot, fills, and becomes a row like the others. */
+.own {
+  position: relative;
+  height: 0;
+  overflow: hidden;
+  background: var(--slot);
+  box-shadow:
+    inset 0 3px 7px -2px var(--slot-shade),
+    inset 0 -1px 0 var(--rim);
+  transition:
+    height 0.6s var(--curve),
+    background-color 0.5s,
+    box-shadow 0.5s;
+}
+.own.there {
+  height: 76px;
+}
+.own .face {
+  position: absolute;
+  inset: 50% 0 auto;
+  translate: 0 -50%;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 0 var(--edge);
+  transition:
+    grid-template-columns 0.6s var(--curve),
+    gap 0.6s var(--curve);
+}
+.own img {
+  width: 100%;
+  display: block;
+}
+.own .name {
+  display: block;
+  font: 600 18px/1.3 var(--font-large);
+  transition: font-size 0.6s var(--curve);
+}
+.own .sub {
+  display: block;
+  height: 20px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  overflow: hidden;
+  transition:
+    height 0.6s var(--curve),
+    opacity 0.2s;
+}
+.busy .own .sub {
+  color: inherit;
+}
+.fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  transform: scaleX(var(--done));
+  background: var(--choice);
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.busy .fill {
+  opacity: 1;
+  transition: none;
+}
+.whole .own {
+  background: var(--row);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.settled .own {
+  height: 41px;
+  background: var(--row);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.settled .own .face {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 14px;
+}
+.settled .own .name {
+  font-size: 14px;
+}
+.settled .own .sub {
+  height: 0;
+  opacity: 0;
+}
+.settled.gone .own {
+  height: 0;
+}
+.settled .above .line:last-child {
+  border-color: var(--line);
+}
+
+/* What happens. The buttons never move. */
+.right {
+  position: relative;
+}
+.page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 28px;
+  animation: come 0.3s;
+}
+@keyframes come {
+  from {
+    opacity: 0;
+  }
+}
+.page h1 {
+  font: 600 28px/1.2 var(--font-large);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.page h1:focus-visible {
+  outline: none !important;
+}
+.page h1 + p {
+  margin-top: 12px;
+  text-wrap: pretty;
+}
+.page dl {
+  margin: 24px 0 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 20px;
+}
+.page dl.tall {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.page dt {
+  color: var(--muted);
+}
+.page dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  width: fit-content;
+  min-height: 24px;
+}
+.foot {
+  margin-top: auto;
+  display: grid;
+  gap: 8px;
+}
+.foot p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 4px;
+  text-wrap: pretty;
+}
+.foot .button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+.foot .button svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.5;
+}
+
+input[type='radio'] {
+  appearance: none;
+  flex: none;
+  margin: 1px 0 0;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid color-mix(in srgb, var(--text) 45%, transparent);
+  border-radius: 50%;
+  cursor: pointer;
+}
+input[type='radio']:checked {
+  border-color: var(--accent-text);
+  background: radial-gradient(circle, var(--accent-text) 4.5px, transparent 5px);
+}
+.picks {
+  margin: 16px 0 0;
+  border: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+.pick {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 2px 12px;
+}
+.pick b {
+  font-weight: 600;
+}
+.pick span {
+  color: var(--muted);
+  grid-column: 2;
+}
+
+.steps {
+  margin-top: 24px;
+  display: grid;
+  gap: 14px;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  color: var(--muted);
+  transition: color 0.2s;
+}
+.steps li::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin: auto;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+.steps .now {
+  color: var(--text);
+  font-weight: 600;
+}
+.steps .now::before {
+  background: var(--accent-text);
+  border-color: var(--accent-text);
+}
+.steps .ok {
+  color: var(--text);
+}
+.steps .ok::before {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--accent-text);
+  mask: url('../styles/check.svg') center / contain no-repeat;
+}
+
+/* A fresh window stands there at once, only the list moves. */
+.still .own,
+.still .own * {
+  transition: none;
+}

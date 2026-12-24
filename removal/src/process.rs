@@ -1,0 +1,505 @@
+//! Starts an uninstaller and follows everything it starts. Many copy themselves to the temp folder
+//! and go on there, so the first process ending means nothing.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+use windows::core::{Owned, BOOL, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED, FILETIME, HANDLE, HWND, LPARAM, WPARAM,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::JobObjects::*;
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// A page an uninstaller opens as goodbye does not count as part of it.
+const NOT_PART: [&str; 11] = [
+    "msedge.exe", "chrome.exe", "firefox.exe", "zen.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe",
+    "librewolf.exe", "iexplore.exe", "explorer.exe",
+];
+/// Less processor time than this per second counts as asleep.
+const ASLEEP: f64 = 0.03;
+/// What a job reports as its code when the helper that ran it is gone: a pipe with nobody at the other end.
+pub const LOST: u32 = 0x8007_00E9;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// The person said no when Windows asked.
+    #[error("denied")]
+    Denied,
+    #[error("{0}")]
+    Windows(#[from] windows::core::Error),
+}
+
+/// The note for something that did not start.
+pub fn start_note(e: &windows::core::Error) -> String {
+    match e.code().0 as u32 {
+        LOST => "helperLost".into(),
+        code => format!("start:{code:08X}"),
+    }
+}
+
+struct Member {
+    handle: Option<Owned<HANDLE>>,
+    created: u64,
+}
+
+pub struct Tree {
+    first: Owned<HANDLE>,
+    job: Option<Owned<HANDLE>>,
+    members: HashMap<u32, Member>,
+    work: Work,
+    checked: Instant,
+    active: Instant,
+}
+
+// SAFETY: process and job handles belong to the whole process, any thread may use them.
+unsafe impl Send for Tree {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    pub running: bool,
+    /// How long nothing has happened.
+    pub idle: Duration,
+    /// At least one window is visible.
+    pub window: bool,
+}
+
+#[derive(Default, Clone, Copy, PartialEq)]
+struct Work {
+    cpu: u64,
+    written: u64,
+}
+
+impl Tree {
+    /// With administrator rights. Windows asks the person and names the program.
+    pub fn start_as_administrator(file: &str, arguments: &str) -> Result<Self, StartError> {
+        // Programs also look for their files where they are started, so not in a folder of the account.
+        Self::start_elevated(file, arguments, &crate::system::system_folder())
+    }
+
+    /// `file` must be a full path. It is always quoted, so Windows cannot take a shorter name for it.
+    /// `hidden` keeps the black window of console programs away. One that asks something needs it.
+    pub fn start(file: &str, arguments: &str, hidden: bool) -> Result<Self, StartError> {
+        let folder = std::env::temp_dir();
+        match create(file, arguments, &folder.to_string_lossy(), hidden) {
+            Ok(tree) => Ok(tree),
+            Err(e) if e.code() == ERROR_ELEVATION_REQUIRED.to_hresult() => {
+                Self::start_as_administrator(file, arguments)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Windows asks the person. The new process does not belong to our job.
+    fn start_elevated(file: &str, arguments: &str, folder: &str) -> Result<Self, StartError> {
+        let (file, arguments, folder) = (HSTRING::from(file), HSTRING::from(arguments), HSTRING::from(folder));
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
+            lpVerb: windows::core::w!("runas"),
+            lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: PCWSTR(arguments.as_ptr()),
+            lpDirectory: PCWSTR(folder.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        // SAFETY: all texts live until the call returns.
+        unsafe { ShellExecuteExW(&mut info) }.map_err(|e| {
+            if e.code() == ERROR_CANCELLED.to_hresult() { StartError::Denied } else { StartError::Windows(e) }
+        })?;
+        if info.hProcess.is_invalid() {
+            return Err(windows::core::Error::from(ERROR_ELEVATION_REQUIRED).into());
+        }
+        // SAFETY: Windows gave us this handle, we close it once.
+        Ok(unsafe { Self::new(Owned::new(info.hProcess), None) })
+    }
+
+    unsafe fn new(first: Owned<HANDLE>, job: Option<Owned<HANDLE>>) -> Self {
+        let id = GetProcessId(*first);
+        let mut own = HANDLE::default();
+        let me = GetCurrentProcess();
+        let access = PROCESS_QUERY_LIMITED_INFORMATION.0;
+        let copied = windows::Win32::Foundation::DuplicateHandle(
+            me, *first, me, &mut own, access, false, Default::default(),
+        );
+        let member = Member { created: created(*first), handle: copied.ok().map(|()| Owned::new(own)) };
+        let now = Instant::now();
+        Self { first, job, members: HashMap::from([(id, member)]), work: Work::default(), checked: now, active: now }
+    }
+
+    /// Finds new members and looks what they do. Call it several times per second.
+    pub fn look(&mut self) -> Look {
+        let processes = processes();
+        let alive: HashMap<u32, &Process> = processes.iter().map(|p| (p.id, p)).collect();
+        let mut changed = self.adopt(&processes);
+        let running: Vec<u32> = self.running(&alive);
+        let mut work = Work::default();
+        for id in &running {
+            if let Some(handle) = self.members.get(id).and_then(|m| m.handle.as_ref()) {
+                let one = measure(**handle);
+                work.cpu += one.cpu;
+                work.written += one.written;
+            }
+        }
+        // Everything that ended is forgotten together with its work.
+        let seconds = self.checked.elapsed().as_secs_f64();
+        if seconds >= 1.0 {
+            let used = work.cpu.abs_diff(self.work.cpu) as f64 / 10_000_000.0;
+            changed |= used / seconds > ASLEEP || work.written != self.work.written;
+            self.work = work;
+            self.checked = Instant::now();
+        }
+        if changed {
+            self.active = Instant::now();
+        }
+        Look { running: !running.is_empty(), idle: self.active.elapsed(), window: !windows_of(&running).is_empty() }
+    }
+
+    fn adopt(&mut self, processes: &[Process]) -> bool {
+        let mut found = false;
+        let in_job = self.job.as_ref().map(|job| job_members(**job)).unwrap_or_default();
+        loop {
+            let new: Vec<&Process> = processes
+                .iter()
+                .filter(|p| !self.members.contains_key(&p.id))
+                .filter(|p| in_job.contains(&p.id) || self.members.contains_key(&p.parent))
+                .filter(|p| !NOT_PART.iter().any(|n| p.name.eq_ignore_ascii_case(n)))
+                .collect();
+            let before = self.members.len();
+            for p in new {
+                let handle = open(p.id, PROCESS_QUERY_LIMITED_INFORMATION);
+                let created = handle.as_ref().map_or(0, |h| created(**h));
+                // A number is used again after a while. A child is never older than its parent.
+                let parent = self.members.get(&p.parent).map_or(0, |m| m.created);
+                if created != 0 && created < parent && !in_job.contains(&p.id) {
+                    continue;
+                }
+                self.members.insert(p.id, Member { handle, created });
+            }
+            if self.members.len() == before {
+                return found;
+            }
+            found = true;
+        }
+    }
+
+    fn running(&self, alive: &HashMap<u32, &Process>) -> Vec<u32> {
+        let is_running = |(id, member): &(&u32, &Member)| {
+            alive.contains_key(id) && member.handle.as_ref().is_none_or(|h| exit_code(**h).is_none())
+        };
+        self.members.iter().filter(is_running).map(|(id, _)| *id).collect()
+    }
+
+    /// Number of the first process.
+    pub fn id(&self) -> u32 {
+        // SAFETY: plain call with a valid handle.
+        unsafe { GetProcessId(*self.first) }
+    }
+
+    /// What the first process returned. `None` while it runs.
+    pub fn exit_code(&self) -> Option<u32> {
+        exit_code(*self.first)
+    }
+
+    /// The program with this name has started another one that still runs.
+    pub fn works_for(&self, name: &str) -> bool {
+        let all = processes();
+        let mine = |p: &&Process| self.members.contains_key(&p.id);
+        let bosses: Vec<u32> = all.iter().filter(mine).filter(|p| p.name.eq_ignore_ascii_case(name)).map(|p| p.id).collect();
+        all.iter().filter(mine).any(|p| bosses.contains(&p.parent) && !p.name.eq_ignore_ascii_case("conhost.exe"))
+    }
+
+    /// Brings its window to the front.
+    pub fn show(&self) -> bool {
+        let ids: Vec<u32> = self.members.keys().copied().collect();
+        let Some(&window) = windows_of(&ids).first() else { return false };
+        bring_forward(window)
+    }
+
+    /// Ends everything that still runs. The program may be half removed after that.
+    pub fn end(&mut self) {
+        let processes = processes();
+        self.adopt(&processes);
+        for (id, member) in &self.members {
+            let Some(handle) = open(*id, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION) else { continue };
+            // SAFETY: the creation time proves that it is still the same process.
+            if member.created != 0 && created(*handle) == member.created {
+                let _ = unsafe { TerminateProcess(*handle, 1) };
+            }
+        }
+        if let Some(job) = &self.job {
+            // SAFETY: the job only contains what we started.
+            let _ = unsafe { TerminateJobObject(**job, 1) };
+        }
+    }
+}
+
+fn create(file: &str, arguments: &str, folder: &str, hidden: bool) -> windows::core::Result<Tree> {
+    let mut line: Vec<u16> = format!("\"{file}\" {arguments}").trim_end().encode_utf16().chain([0]).collect();
+    let folder = HSTRING::from(folder);
+    let info = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: all buffers live until the calls return, every handle is closed exactly once.
+    unsafe {
+        CreateProcessW(
+            None,
+            Some(PWSTR(line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_SUSPENDED | if hidden { CREATE_NO_WINDOW } else { CREATE_NEW_CONSOLE },
+            None,
+            &folder,
+            &info,
+            &mut process,
+        )?;
+        let thread = Owned::new(process.hThread);
+        // Without a job the children are still found by their parents.
+        let job = job().ok().filter(|job| AssignProcessToJobObject(**job, process.hProcess).is_ok());
+        let tree = Tree::new(Owned::new(process.hProcess), job);
+        ResumeThread(*thread);
+        Ok(tree)
+    }
+}
+
+/// Children may leave the job, and closing the app never ends an uninstaller.
+fn job() -> windows::core::Result<Owned<HANDLE>> {
+    // SAFETY: the structure and its length belong together.
+    unsafe {
+        let job = Owned::new(CreateJobObjectW(None, None)?);
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        SetInformationJobObject(
+            *job,
+            JobObjectExtendedLimitInformation,
+            &limits as *const _ as _,
+            size_of_val(&limits) as u32,
+        )?;
+        Ok(job)
+    }
+}
+
+fn job_members(job: HANDLE) -> HashSet<u32> {
+    const MOST: usize = 256;
+    #[repr(C)]
+    struct List {
+        head: JOBOBJECT_BASIC_PROCESS_ID_LIST,
+        rest: [usize; MOST - 1],
+    }
+    let mut list = List { head: Default::default(), rest: [0; MOST - 1] };
+    // SAFETY: Windows writes at most the length of the structure and says how many it wrote.
+    unsafe {
+        let length = size_of::<List>() as u32;
+        if QueryInformationJobObject(Some(job), JobObjectBasicProcessIdList, &mut list as *mut _ as _, length, None)
+            .is_err()
+        {
+            return HashSet::new();
+        }
+        let count = (list.head.NumberOfProcessIdsInList as usize).min(MOST);
+        let first = std::ptr::addr_of!(list)
+            .cast::<u8>()
+            .add(std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList))
+            .cast::<usize>();
+        (0..count).map(|i| *first.add(i) as u32).collect()
+    }
+}
+
+pub struct Process {
+    pub id: u32,
+    pub parent: u32,
+    pub name: String,
+}
+
+pub fn processes() -> Vec<Process> {
+    let mut list = Vec::new();
+    // SAFETY: the entry carries its own length, the snapshot is closed once.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return list };
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+        while more {
+            let end = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            list.push(Process {
+                id: entry.th32ProcessID,
+                parent: entry.th32ParentProcessID,
+                name: String::from_utf16_lossy(&entry.szExeFile[..end]),
+            });
+            more = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    list
+}
+
+fn open(id: u32, access: PROCESS_ACCESS_RIGHTS) -> Option<Owned<HANDLE>> {
+    // SAFETY: a new handle that is closed once.
+    unsafe { OpenProcess(access, false, id).ok().map(|h| Owned::new(h)) }
+}
+
+fn exit_code(process: HANDLE) -> Option<u32> {
+    const STILL_ACTIVE: u32 = 259;
+    let mut code = 0;
+    // SAFETY: plain call with a valid handle.
+    unsafe { GetExitCodeProcess(process, &mut code) }.ok()?;
+    (code != STILL_ACTIVE).then_some(code)
+}
+
+fn number(time: FILETIME) -> u64 {
+    (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+}
+
+fn times(process: HANDLE) -> [u64; 3] {
+    let [mut created, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: Windows fills all four.
+    match unsafe { GetProcessTimes(process, &mut created, &mut ended, &mut kernel, &mut user) } {
+        Ok(()) => [number(created), number(kernel), number(user)],
+        Err(_) => [0; 3],
+    }
+}
+
+fn created(process: HANDLE) -> u64 {
+    times(process)[0]
+}
+
+fn measure(process: HANDLE) -> Work {
+    let [_, kernel, user] = times(process);
+    let mut io = IO_COUNTERS::default();
+    // SAFETY: plain call, zeros stay if it fails.
+    let _ = unsafe { GetProcessIoCounters(process, &mut io) };
+    Work { cpu: kernel + user, written: io.WriteOperationCount + io.OtherOperationCount / 64 }
+}
+
+/// Full path of a running program, if this account may know it.
+pub fn image(id: u32) -> Option<String> {
+    let process = open(id, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let mut buffer = vec![0u16; 32 * 1024];
+    let mut length = buffer.len() as u32;
+    // SAFETY: Windows writes at most `length` characters.
+    unsafe { QueryFullProcessImageNameW(*process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length) }.ok()?;
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
+}
+
+/// Memory nobody else shares, as the task manager shows it.
+pub fn memory_kb(id: u32) -> Option<u64> {
+    let process = open(id, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let mut counters = PROCESS_MEMORY_COUNTERS_EX2::default();
+    let size = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+    // SAFETY: Windows writes at most `size` bytes into the structure.
+    unsafe { GetProcessMemoryInfo(*process, (&raw mut counters).cast(), size) }.ok()?;
+    Some(counters.PrivateWorkingSetSize as u64 / 1024)
+}
+
+/// Visible windows of these processes, the front one first.
+pub fn windows_of(ids: &[u32]) -> Vec<HWND> {
+    struct Search<'a> {
+        ids: &'a [u32],
+        found: Vec<HWND>,
+    }
+    unsafe extern "system" fn each(window: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: the pointer comes from the call below and lives as long as it.
+        let search = unsafe { &mut *(data.0 as *mut Search) };
+        let mut id = 0;
+        // SAFETY: plain calls with a window Windows just gave us.
+        unsafe {
+            GetWindowThreadProcessId(window, Some(&mut id));
+            let tool = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+            if search.ids.contains(&id) && !tool && IsWindowVisible(window).as_bool() && GetWindowTextLengthW(window) > 0 {
+                search.found.push(window);
+            }
+        }
+        true.into()
+    }
+    let mut search = Search { ids, found: Vec::new() };
+    if !ids.is_empty() {
+        // SAFETY: the callback only runs during this call.
+        let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut search as *mut _ as isize)) };
+    }
+    search.found
+}
+
+pub fn bring_forward(window: HWND) -> bool {
+    // SAFETY: plain calls, a window that is gone only makes them fail.
+    unsafe {
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindow(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window).as_bool()
+    }
+}
+
+/// Windows asks for administrator rights. When the asking program is not in front, that question
+/// only blinks in the taskbar, and everything waits for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    /// The file it is about, if its title says so.
+    pub file: Option<String>,
+    window: Option<isize>,
+}
+
+pub fn question() -> Option<Question> {
+    question_in(&processes())
+}
+
+pub fn question_in(processes: &[Process]) -> Option<Question> {
+    let own = session(std::process::id());
+    let asking = processes.iter().filter(|p| p.name.eq_ignore_ascii_case("consent.exe"));
+    let ids: Vec<u32> = asking.map(|p| p.id).filter(|id| session(*id) == own).collect();
+    if ids.is_empty() {
+        return None;
+    }
+    // Once the question fills the screen, its window is out of our sight.
+    let window = windows_of(&ids).first().copied();
+    Some(Question { file: window.and_then(|w| asked_about(&title(w))), window: window.map(|w| w.0 as isize) })
+}
+
+impl Question {
+    /// Tries to bring it to the front. Windows decides.
+    pub fn show(&self) -> bool {
+        self.window.is_some_and(|w| bring_forward(HWND(w as _)))
+    }
+}
+
+/// The title is a sentence in the language of Windows, the name of the file in it is not.
+pub fn asked_about(title: &str) -> Option<String> {
+    static FILE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)[^\\/:*?"<>|«»„“”]*?\.(?:exe|msi|msix|bat|cmd)\b"#).expect("a constant")
+    });
+    FILE.find(title).map(|m| m.as_str().trim().to_string()).filter(|f| !f.is_empty())
+}
+
+fn title(window: HWND) -> String {
+    let mut buffer = [0u16; 512];
+    // SAFETY: Windows writes at most the length of the buffer.
+    let length = unsafe { GetWindowTextW(window, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..usize::try_from(length).unwrap_or(0)])
+}
+
+/// The desktop session a process belongs to.
+pub fn session(id: u32) -> Option<u32> {
+    let mut session = 0;
+    // SAFETY: plain call.
+    unsafe { windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(id, &mut session) }.ok().map(|()| session)
+}
+
+/// winget runs one installation at a time on the whole PC. True if somebody else has its turn.
+pub fn others_install(processes: &[Process], own: u32) -> bool {
+    let parent = |id: u32| processes.iter().find(|p| p.id == id).map(|p| p.parent);
+    let mine = |id: u32| {
+        // Numbers are used again, so a chain could be a circle.
+        std::iter::successors(Some(id), |id| parent(*id)).take(32).any(|id| id == own)
+    };
+    processes.iter().any(|p| p.name.eq_ignore_ascii_case("winget.exe") && !mine(p.id))
+}
+
+/// Asks these processes to close like a click on the X. Unsaved work can still be saved.
+pub fn ask_to_close(ids: &[u32]) {
+    for window in windows_of(ids) {
+        // SAFETY: only posts a message.
+        let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    }
+}

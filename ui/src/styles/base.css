@@ -1,0 +1,285 @@
+/* Colors, fonts and the plain elements. The highlight color comes from lib/color.ts. */
+:root {
+  --title: 40px;
+  /* Text, pictures and boxes begin and end on this line. Only what marks a whole row goes to the edge. */
+  --edge: 20px;
+  --head: 100px;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-large: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --curve: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  color-scheme: dark;
+  --base: #222426;
+  --text: #f0f1f2;
+  --muted: #bdc0c3;
+  --line: rgb(255 255 255 / 0.09);
+  --seam: rgb(255 255 255 / 0.07);
+  --surface: rgb(0 0 0 / 0.11);
+  --hover: rgb(255 255 255 / 0.05);
+  --field: rgb(0 0 0 / 0.22);
+  --field-edge: rgb(255 255 255 / 0.16);
+  --light-1: 0.07;
+  --light-2: 0.036;
+  --light-3: 0.024;
+  --glow: 0.1;
+  --tip: #34373a;
+  --glass: rgb(37 39 42 / 0.68);
+  --glass-panel: rgb(42 45 48 / 0.88);
+  --rim: rgb(255 255 255 / 0.2);
+  --shadow: 0 28px 70px rgb(0 0 0 / 0.5), 0 4px 14px rgb(0 0 0 / 0.3);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  /* Silver, dark enough that light on it is seen */
+  --base: #c9d0d5;
+  --text: #14181b;
+  --muted: #32383d;
+  --line: rgb(20 30 40 / 0.17);
+  --seam: rgb(20 30 40 / 0.2);
+  --surface: rgb(255 255 255 / 0.4);
+  --hover: rgb(20 30 40 / 0.08);
+  --field: rgb(255 255 255 / 0.55);
+  --field-edge: rgb(20 30 40 / 0.34);
+  --light-1: 0.88;
+  --light-2: 0.6;
+  --light-3: 0.46;
+  --glow: 0.92;
+  --shade: 0.13;
+  --tip: #f7f9fa;
+  --glass: rgb(214 220 225 / 0.66);
+  --glass-panel: rgb(226 231 235 / 0.88);
+  --rim: rgb(255 255 255 / 0.95);
+  --shadow: 0 28px 70px rgb(30 40 50 / 0.4), 0 2px 10px rgb(30 40 50 / 0.2);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  overflow: hidden;
+  background: var(--base);
+  font: 400 14px/1.45 var(--font);
+  color: var(--text);
+  user-select: none;
+  cursor: default;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  padding: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+input[type='text'],
+input[type='search'] {
+  user-select: text;
+}
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  font-weight: inherit;
+}
+ul,
+ol {
+  list-style: none;
+}
+img {
+  -webkit-user-drag: none;
+}
+svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent-text) 35%, transparent);
+}
+:focus {
+  outline: none;
+}
+/* Only for people who use the keyboard, see lib/keys.ts. */
+:root[data-keys] :focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+/* The ring lies inside, so it never touches what is next to it. */
+:root[data-keys] :is(.button, input[type='search']):focus-visible {
+  outline-offset: -2px;
+}
+:root[data-keys] .button.main:focus-visible {
+  outline-color: var(--on-accent);
+  outline-offset: -5px;
+}
+input:is([type='search'], [type='text']):focus {
+  border-color: var(--accent-text);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.button {
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--text) 32%, transparent);
+  transition:
+    background-color 0.15s var(--curve),
+    border-color 0.15s var(--curve);
+}
+.button:hover {
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--text) 55%, transparent);
+}
+.button:active {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.button.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.button.main:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+/* Stays reachable for the keyboard, but does not look clickable. */
+.button[aria-disabled='true'],
+.button[aria-disabled='true']:is(:hover, :active) {
+  background: none;
+  border-color: color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--muted);
+  cursor: default;
+}
+/* The bars of the browser would take room from one side only, see parts/Scroll.svelte. */
+* {
+  scrollbar-width: none;
+}
+#grip {
+  position: fixed;
+  z-index: 7;
+  width: 14px;
+  margin-left: -16px;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.25s,
+    visibility 0.25s;
+  touch-action: none;
+}
+#grip.shown {
+  opacity: 1;
+  visibility: visible;
+}
+#grip::before {
+  content: '';
+  position: absolute;
+  inset: 0 2px 0 auto;
+  width: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 42%, transparent);
+  transition: width 0.15s var(--curve);
+}
+#grip:is(:hover, :active)::before {
+  width: 8px;
+  border-radius: 4px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+input[type='checkbox'] {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  border-radius: 4px;
+  border: 1.5px solid color-mix(in srgb, var(--text) 45%, transparent);
+  background: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+input[type='checkbox']:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+}
+input[type='checkbox']:checked::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: var(--on-accent);
+  mask: url('./check.svg') center / 12px no-repeat;
+}
+input[type='checkbox'][aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Tips in the style of the app instead of the one of the browser */
+#tip {
+  position: fixed;
+  z-index: 50;
+  left: 0;
+  top: 0;
+  max-width: 280px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  background: var(--tip);
+  box-shadow:
+    0 6px 20px rgb(0 0 0 / 0.3),
+    inset 0 0 0 1px var(--field-edge);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

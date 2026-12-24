@@ -1,0 +1,215 @@
+//! What the helper really does. It looks everything up itself, right before it starts it.
+
+use crate::order::{Because, Refusal};
+use crate::serve::Work;
+use crate::{msi, trust};
+use janitor_core::location::is_inside;
+use janitor_core::merge::Context;
+use janitor_core::model::{Program, ProgramId};
+use janitor_core::run::{Live, RunKind, Step as Doing};
+use janitor_packages::catalog::Scope;
+use janitor_packages::run::{arguments, Package};
+use janitor_removal::flow::{Job, State};
+use janitor_removal::plan::{full_path, needs_administrator, step, Step};
+use janitor_removal::process::{Look, StartError, Tree};
+use janitor_removal::system::{state, system_folder};
+use janitor_safety::guard::Held;
+use std::fs::{File, OpenOptions};
+use std::io::Read;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use windows::core::HSTRING;
+use windows::Management::Deployment::PackageManager;
+use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
+
+const WINGET: &str = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe";
+
+/// A file that only administrators can change, and what it is told.
+#[derive(Debug)]
+pub struct Command {
+    pub file: String,
+    pub arguments: String,
+    pub hidden: bool,
+    /// Nobody can swap the files while this lives.
+    _held: Vec<Held>,
+}
+
+fn safe(file: &Path, arguments: String, hidden: bool) -> Result<Command, Refusal> {
+    let held = trust::hold(file).map_err(|_| Refusal::NotMine(Because::File))?;
+    Ok(Command { file: held.path().to_string_lossy().into_owned(), arguments, hidden, _held: vec![held] })
+}
+
+/// How the helper removes a program. `NotMine` for everything the app has to do without these rights.
+pub fn command(p: &Program) -> Result<Command, Refusal> {
+    if !needs_administrator(p) {
+        return Err(Refusal::NotMine(Because::NoNeed));
+    }
+    let system = system_folder();
+    match step(p).map_err(|_| Refusal::NotMine(Because::Entry))? {
+        Step::Msi { product } => {
+            let package = msi::package(&product).ok_or(Refusal::NotMine(Because::Package))?;
+            let line = format!("/x {product} /qn /norestart");
+            let mut command = safe(&Path::new(&system).join("msiexec.exe"), line, true)?;
+            command._held.push(package);
+            Ok(command)
+        }
+        Step::Winget { product } => {
+            safe(&winget_file().ok_or(Refusal::NotMine(Because::NoWinget))?, winget_removal(&product), true)
+        }
+        Step::Vendor { command, silent } => {
+            let file = full_path(&command.file, &system).ok_or(Refusal::NotMine(Because::Entry))?;
+            let found = safe(Path::new(&file), command.arguments, silent)?;
+            // Windows opens anything else, a .bat for example, with a tool that the account can set up.
+            let program = Path::new(&found.file).extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+            // A tool of Windows runs whatever it is told, and nobody has looked at that.
+            let windows = Path::new(&system).parent().unwrap_or(Path::new(&system)).to_string_lossy();
+            if !program || is_inside(&found.file, &windows) || !arguments_are_safe(&found.arguments) {
+                return Err(Refusal::NotMine(Because::Command));
+            }
+            Ok(found)
+        }
+        Step::Entry | Step::Steam { .. } | Step::Store { .. } => Err(Refusal::NotMine(Because::NoNeed)),
+    }
+}
+
+/// Whether the helper will do it, as far as the app can tell. Only administrators can look into the
+/// folder of winget, so the last word there is with the helper.
+pub fn takes(p: &Program) -> bool {
+    match step(p) {
+        Ok(Step::Winget { .. }) => needs_administrator(p) && winget_file().is_some(),
+        _ => command(p).is_ok(),
+    }
+}
+
+/// An uninstaller may read or run what its arguments name, so that must be out of reach as well.
+pub fn arguments_are_safe(arguments: &str) -> bool {
+    if arguments.contains(r"\\") {
+        return false;
+    }
+    let bytes = arguments.as_bytes();
+    let starts = (1..bytes.len().saturating_sub(1))
+        .filter(|&i| bytes[i] == b':' && matches!(bytes[i + 1], b'\\' | b'/') && bytes[i - 1].is_ascii_alphabetic());
+    starts.into_iter().all(|i| {
+        let rest = &arguments[i - 1..];
+        let path = rest.split(['"', ',', ';']).next().unwrap_or(rest).trim();
+        trust::hold(Path::new(path)).is_ok()
+    })
+}
+
+/// `winget.exe` where Windows keeps it. The link in the profile could be swapped.
+pub fn winget_file() -> Option<PathBuf> {
+    let manager = PackageManager::new().ok()?;
+    // An empty text means this account.
+    let found = manager.FindPackagesByUserSecurityIdPackageFamilyName(&HSTRING::new(), &HSTRING::from(WINGET)).ok()?;
+    let folder = found.into_iter().find_map(|p| p.InstalledPath().ok())?;
+    let file = PathBuf::from(folder.to_string()).join("winget.exe");
+    file.to_string_lossy().to_lowercase().contains(r"\windowsapps\").then_some(file)
+}
+
+/// This PC.
+pub struct Machine {
+    /// Only administrators can change it. Whatever starts here unpacks itself there.
+    pub temp: PathBuf,
+}
+
+fn started(result: Result<Tree, StartError>) -> Result<Tree, Refusal> {
+    result.map_err(|e| match e {
+        StartError::Windows(e) => Refusal::Windows(e.code().0),
+        StartError::Denied => Refusal::NotMine(Because::File),
+    })
+}
+
+impl Work for Machine {
+    fn remove(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal> {
+        let program = match state(&Context::system(), id) {
+            State::There(program) => program,
+            State::Gone => return Err(Refusal::Gone),
+            State::Unknown => return Err(Refusal::NotMine(Because::Entry)),
+        };
+        let command = command(&program)?;
+        Ok(Box::new(started(Tree::start(&command.file, &command.arguments, command.hidden))?))
+    }
+
+    fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
+        let line = winget_line(id).ok_or(Refusal::Invalid)?;
+        let settings = winget_settings()?;
+        let command = safe(&winget_file().ok_or(Refusal::NotMine(Because::NoWinget))?, line, true)?;
+        let tree = started(Tree::start(&command.file, &command.arguments, true))?;
+        Ok(Box::new(Winget { tree, before: size(&self.temp), temp: self.temp.clone(), _settings: settings }))
+    }
+}
+
+/// The account can tell winget where to put programs, and that could be a folder of its own.
+/// Afterwards nobody can change the file until winget is done.
+fn winget_settings() -> Result<Option<File>, Refusal> {
+    let folder = std::env::var_os("LOCALAPPDATA").ok_or(Refusal::NotMine(Because::WingetSettings))?;
+    let path = Path::new(&folder).join("Packages").join(WINGET).join(r"LocalState\settings.json");
+    match OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(Refusal::NotMine(Because::WingetSettings)),
+        Ok(mut file) => {
+            let mut text = String::new();
+            file.read_to_string(&mut text).map_err(|_| Refusal::NotMine(Because::WingetSettings))?;
+            settings_are_safe(&text).then_some(Some(file)).ok_or(Refusal::NotMine(Because::WingetSettings))
+        }
+    }
+}
+
+/// All settings with a folder are called "root". Letters can also be written as numbers.
+pub fn settings_are_safe(text: &str) -> bool {
+    !text.to_lowercase().contains("root") && !text.contains(r"\u")
+}
+
+/// For the whole PC as well, see `winget_line`.
+pub fn winget_removal(product: &str) -> String {
+    let product = product.replace('"', "");
+    let rest = "--scope machine --silent --disable-interactivity --accept-source-agreements";
+    format!("uninstall --product-code \"{product}\" {rest}")
+}
+
+/// Always for the whole PC. Without it winget would also take what the account has registered for
+/// itself, and run its command. Nobody sees the window, so it must never ask there.
+pub fn winget_line(id: &str) -> Option<String> {
+    let package =
+        Package { id: id.into(), name: String::new(), from: None, to: None, scope: Scope::Machine, location: None };
+    arguments(RunKind::Update, &package, true)
+}
+
+/// winget without a window. Its numbers are out of sight, but what it does shows from outside.
+struct Winget {
+    tree: Tree,
+    temp: PathBuf,
+    before: u64,
+    _settings: Option<File>,
+}
+
+impl Job for Winget {
+    fn look(&mut self) -> Look {
+        self.tree.look()
+    }
+    fn exit_code(&self) -> Option<u32> {
+        self.tree.exit_code()
+    }
+    fn show(&self) -> bool {
+        self.tree.show()
+    }
+    fn end(&mut self) {
+        self.tree.end()
+    }
+    fn live(&self) -> Option<Live> {
+        let done_kb = size(&self.temp).saturating_sub(self.before) / 1024;
+        let step = match () {
+            _ if self.tree.works_for("winget.exe") => Doing::Installing,
+            _ if done_kb > 0 => Doing::Downloading,
+            _ => Doing::Preparing,
+        };
+        Some(Live { step, done_kb, total_kb: 0 })
+    }
+}
+
+/// Of all files in a folder. Follows no links.
+fn size(folder: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else { return 0 };
+    let each = entries.flatten().filter_map(|e| Some((e.path(), e.metadata().ok()?)));
+    each.map(|(path, data)| if data.is_dir() { size(&path) } else { data.len() }).sum()
+}

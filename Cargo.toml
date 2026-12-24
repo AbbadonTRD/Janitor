@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = ["core", "safety", "removal", "packages", "devices", "helper", "cli", "app", "setup"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+janitor-core = { path = "core" }
+janitor-devices = { path = "devices" }
+janitor-helper = { path = "helper" }
+janitor-packages = { path = "packages" }
+janitor-removal = { path = "removal" }
+janitor-safety = { path = "safety" }
+percent-encoding = "2.3"
+sha2 = "0.10"
+png = "0.18"
+regex = "1"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "=2.13.1", features = ["custom-protocol"] }
+tauri-build = "=2.8.1"
+tauri-plugin-single-instance = "=2.5.5"
+tempfile = "3"
+thiserror = "2"
+windows = "=0.62.2"
+windows-collections = "0.3"
+windows-core = "0.62"
+windows-future = "0.3"
+windows-registry = "=0.6.1"
+
+[profile.release]
+strip = true
+lto = "thin"
+panic = "abort"

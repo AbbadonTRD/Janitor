@@ -1,0 +1,475 @@
+/* The filters need a line of their own in the head. It stays when they are few, so the rows never move. */
+.table {
+  --head: 136px;
+}
+/* Columns that find no room are left out, see lib/widths.ts. */
+.table {
+  position: absolute;
+  inset: 0;
+}
+.table[data-hidden~='1'] .line > :nth-child(2),
+.table[data-hidden~='3'] .line > :nth-child(4) {
+  display: none;
+}
+
+/* The rows run through below the glass head, from edge to edge. What stands in them keeps to the line. */
+.rows {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  padding: var(--head) 0 16px;
+  scroll-padding: calc(var(--head) + 8px) 0 16px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: var(--columns);
+  gap: 20px;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--edge);
+}
+.rows .line {
+  height: 41px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  /* Rows out of sight cost nothing. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 41px;
+}
+.rows .line:hover {
+  background: var(--hover);
+}
+.rows .line.selected {
+  background: var(--row);
+}
+.rows .line.selected:hover {
+  background: var(--choice);
+}
+.rows .line:is(.missing, .locked) {
+  cursor: default;
+}
+.rows .line.locked:not(.selected):hover {
+  background: none;
+}
+.rows .line.locked.selected:hover {
+  background: var(--row);
+}
+.missing b,
+.missing .num {
+  color: var(--muted);
+}
+.missing .icon {
+  opacity: 0.4;
+}
+.rows .line.flash {
+  animation: flash 1.4s var(--curve);
+}
+@keyframes flash {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--accent-text) 38%, transparent);
+  }
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  /* Room for the focus ring, the row cuts off what sticks out. */
+  padding-left: 4px;
+  margin-left: -4px;
+}
+.who b {
+  font-weight: 400;
+}
+.selected .who b {
+  font-weight: 600;
+}
+
+.ram {
+  flex: none;
+  margin-left: auto;
+}
+
+.icon {
+  flex: none;
+  border-radius: 4px;
+  object-fit: contain;
+}
+.icon.letter {
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  font-weight: 600;
+}
+:root[data-theme='light'] .icon.white {
+  background: #4b5054;
+  padding: 2px;
+}
+:root[data-theme='dark'] .icon.black {
+  background: #d6d8da;
+  padding: 2px;
+}
+
+.empty {
+  display: grid;
+  gap: 16px;
+  padding: 28px var(--edge);
+  color: var(--muted);
+}
+.empty .button:not(.main) {
+  color: var(--text);
+}
+
+/* Pages with a title instead of a search */
+.page {
+  --head: 60px;
+}
+.page h1 {
+  font: 600 20px/1.2 var(--font-large);
+  flex: none;
+}
+.page .bar p {
+  flex: 1;
+  min-width: 0;
+  /* On one line with the title */
+  margin-top: 6px;
+}
+.page .rows > .line:first-child {
+  border-top: 0;
+}
+.part {
+  padding: 24px var(--edge) 10px;
+  border-bottom: 1px solid var(--line);
+}
+.part h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* A row with two lines: what it is, a line about it, and on the right how things stand. */
+.entry {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px var(--edge);
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.entry > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+  stroke-width: 1.1;
+}
+.entry .words,
+.entry .words > * {
+  display: block;
+  min-width: 0;
+}
+.entry b {
+  font-weight: 400;
+}
+.entry.selected b {
+  font-weight: 600;
+}
+.entry.selected {
+  background: var(--row);
+}
+.entry.selected:not(.locked):hover {
+  background: var(--choice);
+}
+.entry:not(.selected, .locked):hover {
+  background: var(--hover);
+}
+.entry.locked {
+  cursor: default;
+}
+.entry .fresh {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+:root[data-keys] .entry:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Glass 1: head of the table */
+.head {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: var(--head);
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border-bottom: 1px solid var(--line);
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 4px var(--edge) 0;
+}
+.bar .button {
+  min-height: 36px;
+  padding: 0 14px;
+  flex: none;
+}
+.search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.search input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--field-edge);
+  background: var(--field);
+}
+.search:has(button) input {
+  padding-right: 120px;
+}
+.search input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+.search span {
+  position: absolute;
+  right: 40px;
+  top: 0;
+  line-height: 36px;
+  pointer-events: none;
+}
+.search button {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.search button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.search svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1.4;
+}
+
+/* Switches above the list */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  padding-right: var(--edge);
+}
+.switch {
+  position: relative;
+  display: flex;
+  flex: none;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--hover);
+}
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: 22px;
+  border-radius: 4px;
+  background: var(--accent);
+  translate: calc(var(--choice-at) * 22px);
+  transition: translate 0.28s var(--curve);
+}
+.switch button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--muted);
+  transition: color 0.2s;
+}
+.switch button:hover {
+  color: var(--text);
+}
+.switch button[aria-checked='true'] {
+  color: var(--on-accent);
+}
+.switch svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.4;
+}
+:root[data-keys] .switch button:focus-visible {
+  outline-offset: 0;
+}
+.filters {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 6px;
+  height: 36px;
+  padding: 2px 0 2px var(--edge);
+  overflow: auto hidden;
+}
+.filters button {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--field-edge);
+  font-size: 13px;
+}
+.filters button:hover {
+  background: var(--hover);
+}
+.filters button[aria-pressed='true'] {
+  background: var(--choice);
+  border-color: var(--accent-text);
+}
+.filters span {
+  color: var(--muted);
+}
+:root[data-keys] .filters button:focus-visible {
+  outline-offset: -2px;
+}
+
+.titles {
+  min-height: 39px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.titles > * {
+  position: relative;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* All columns but the name stand the same way: 0 left, 0.5 in the middle, 1 right. As a number, it can glide. */
+@property --at {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+.table {
+  transition: --at 0.32s var(--curve);
+}
+.cell {
+  min-width: 0;
+}
+.cell > :first-child {
+  position: relative;
+  left: calc(var(--at) * 100%);
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  translate: calc(var(--at) * -100%);
+}
+/* The arrow takes no room, so a title stays above its cells. */
+.titles button {
+  position: relative;
+  height: 32px;
+}
+.titles button svg {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: 11px;
+}
+.table[data-align='right'] .cell svg {
+  left: -14px;
+}
+.titles button:hover,
+.titles button[aria-pressed='true'] {
+  color: var(--text);
+}
+.titles button[aria-pressed='true'] {
+  font-weight: 600;
+}
+.titles svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1.8;
+}
+
+/* Line at the right edge of a column, to drag */
+.grip {
+  position: absolute;
+  top: 50%;
+  right: -20px;
+  width: 20px;
+  height: 32px;
+  margin-top: -16px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.grip::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 9px;
+  bottom: 9px;
+  width: 1px;
+  background: color-mix(in srgb, var(--text) 24%, transparent);
+}
+.grip::after {
+  inset-block: 4px;
+}
+
+/* Menu of a row */
+.menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 200px;
+  max-width: 320px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--tip);
+  box-shadow:
+    0 8px 28px rgb(0 0 0 / 0.34),
+    inset 0 0 0 1px var(--field-edge);
+}
+.menu button {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 5px;
+}
+/* The focus is the only mark, the pointer moves it. */
+.menu button:focus:not([aria-disabled]) {
+  background: var(--row);
+}
+:root[data-keys] .menu:focus-visible {
+  outline: none;
+}
+:root[data-keys] .menu button:focus-visible {
+  outline-offset: -2px;
+}
+.menu button[aria-disabled] {
+  color: var(--muted);
+  cursor: default;
+}
+.menu small {
+  display: block;
+  font-size: 12px;
+}

@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "hidden": ["Microsoft.SecHealthUI", "Microsoft.WindowsStore", "Microsoft.DesktopAppInstaller", "Microsoft.MicrosoftEdge.Stable"]
+}

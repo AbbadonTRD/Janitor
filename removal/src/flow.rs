@@ -1,0 +1,423 @@
+//! One run from the backup to the last look. Knows nothing about windows of our own and nothing
+//! about administrator rights, both come from outside.
+
+use crate::plan::{groups, needs_helper, step, Group, Step, Windows};
+use crate::process::{start_note, Look, StartError, LOST};
+use janitor_core::model::{Program, ProgramId, Removal};
+use janitor_core::run::{Answer, Guide, ItemState, Live, Run, RunItem, RunKind, RunPhase};
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+const RESTART: [u32; 2] = [3010, 1641];
+const INSTALLER_BUSY: u32 = 1618;
+
+/// A started uninstaller.
+pub trait Job {
+    fn look(&mut self) -> Look;
+    fn exit_code(&self) -> Option<u32>;
+    fn show(&self) -> bool;
+    fn end(&mut self);
+    /// How far it is, if anybody can tell.
+    fn live(&self) -> Option<Live> {
+        None
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum State {
+    Gone,
+    There(Box<Program>),
+    /// Windows did not let us look. Never counts as gone.
+    Unknown,
+}
+
+/// What a run does to this PC, replaceable in tests.
+pub trait World {
+    /// Reads the program again, never from memory.
+    fn state(&self, id: &ProgramId) -> State;
+    fn everything(&self) -> Vec<(ProgramId, String)>;
+    /// Saves and verifies. Returns the ones that failed with a code.
+    fn save(&self, run: &Run, programs: &[Program]) -> Result<Vec<(ProgramId, String)>, String>;
+    /// Removes a saved entry whose program is gone.
+    fn clear_entry(&self, run: &Run, program: &Program) -> Result<(), String>;
+    fn start(&self, program: &Program, step: &Step) -> Result<Box<dyn Job>, StartError>;
+    /// Label of the button in Steam, if its language is known.
+    fn steam_button(&self) -> Option<String>;
+    fn may_use_helper(&self) -> bool;
+}
+
+pub struct Timing {
+    pub poll: Duration,
+    /// How long an entry may take to disappear.
+    pub settle: Duration,
+    pub busy: Duration,
+    /// Replaces the patience of every step.
+    pub patience: Option<Duration>,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            poll: Duration::from_millis(200),
+            settle: Duration::from_secs(10),
+            busy: Duration::from_secs(15),
+            patience: None,
+        }
+    }
+}
+
+pub fn new_run(id: i64, at: String, programs: &[Program]) -> Run {
+    let item = |p: &Program| RunItem {
+        id: p.id.to_string(),
+        name: p.name.clone(),
+        removal: Some(p.removal),
+        state: ItemState::Waiting,
+        from: p.version.clone(),
+        to: None,
+        note: None,
+    };
+    Run { at, phase: RunPhase::Backup, ..Run::new(id, RunKind::Remove, programs.iter().map(item).collect()) }
+}
+
+/// After a crash or a power cut: looks what really happened. Never goes on by itself.
+pub fn recover(mut run: Run, state: &dyn Fn(&ProgramId) -> State) -> Run {
+    for item in &mut run.items {
+        if !matches!(item.state, ItemState::Waiting | ItemState::Running | ItemState::StillThere) {
+            continue;
+        }
+        let gone = item.id.parse().is_ok_and(|id| state(&id) == State::Gone);
+        item.state = if gone { ItemState::Done } else { ItemState::Skipped };
+        item.note = (!gone).then(|| "interrupted".into());
+    }
+    run.phase = RunPhase::Done;
+    run.current = None;
+    run.guide = None;
+    run.pausing = false;
+    run
+}
+
+pub struct Flow<'a> {
+    pub world: &'a dyn World,
+    pub windows: &'a Windows,
+    pub timing: Timing,
+    pub answers: &'a Receiver<Answer>,
+    /// Gets every change before the step it belongs to happens.
+    pub report: &'a mut dyn FnMut(&Run),
+}
+
+enum End {
+    /// All of its processes ended, with the code of the first.
+    Ended(Option<u32>),
+    /// The person did not want to wait any longer.
+    GivenUp,
+}
+
+impl Flow<'_> {
+    pub fn remove(mut self, mut run: Run, programs: &[Program]) -> Run {
+        let before = self.world.everything();
+        (self.report)(&run);
+
+        // Everything may have changed since the list was read.
+        let mut fresh: Vec<Program> = programs.to_vec();
+        for (i, program) in fresh.iter_mut().enumerate() {
+            match self.world.state(&program.id) {
+                State::Gone => set(&mut run, i, ItemState::Done, Some("alreadyGone")),
+                State::Unknown => set(&mut run, i, ItemState::Failed, Some("unreadable")),
+                State::There(now) if now.name != program.name => {
+                    set(&mut run, i, ItemState::Failed, Some("changed"))
+                }
+                State::There(now) => {
+                    *program = *now;
+                    if let Err(refusal) = step(program) {
+                        set(&mut run, i, ItemState::Failed, Some(refusal.code()));
+                    } else if needs_helper(program) && !self.world.may_use_helper() {
+                        set(&mut run, i, ItemState::Failed, Some("needsSetup"));
+                    }
+                }
+            }
+        }
+        let programs = fresh;
+
+        let open = |run: &Run| -> Vec<usize> {
+            (0..programs.len()).filter(|&i| run.items[i].state == ItemState::Waiting).collect()
+        };
+        let wanted: Vec<Program> = open(&run).into_iter().map(|i| programs[i].clone()).collect();
+        if wanted.is_empty() {
+            return self.finish(run, RunPhase::Done);
+        }
+        match self.world.save(&run, &wanted) {
+            Ok(failed) => {
+                for (id, note) in failed {
+                    if let Some(i) = programs.iter().position(|p| p.id == id) {
+                        set(&mut run, i, ItemState::NotSaved, Some(&note));
+                    }
+                }
+            }
+            Err(note) => {
+                for i in open(&run) {
+                    set(&mut run, i, ItemState::NotSaved, Some(&note));
+                }
+            }
+        }
+        let saved = open(&run);
+        if saved.is_empty() {
+            return self.finish(run, RunPhase::NothingSaved);
+        }
+        run.backup = Some(run.id);
+        run.phase = RunPhase::Working;
+        (self.report)(&run);
+
+        let list: Vec<Program> = saved.iter().map(|&i| programs[i].clone()).collect();
+        for mut group in groups(&list, self.windows) {
+            group.members.iter_mut().for_each(|m| *m = saved[*m]);
+            while let Ok(answer) = self.answers.try_recv() {
+                stop(&mut run, answer);
+            }
+            if run.pausing {
+                break;
+            }
+            self.group(&mut run, &programs, group);
+        }
+        for i in open(&run) {
+            set(&mut run, i, ItemState::Skipped, Some("stopped"));
+        }
+
+        let after: Vec<ProgramId> = self.world.everything().into_iter().map(|(id, _)| id).collect();
+        let asked = |id: &ProgramId| programs.iter().any(|p| p.id == *id);
+        run.also_gone =
+            before.into_iter().filter(|(id, _)| !after.contains(id) && !asked(id)).map(|(_, name)| name).collect();
+        self.finish(run, RunPhase::Done)
+    }
+
+    fn finish(&mut self, mut run: Run, phase: RunPhase) -> Run {
+        run.phase = phase;
+        run.current = None;
+        run.guide = None;
+        run.pausing = false;
+        (self.report)(&run);
+        run
+    }
+
+    /// Removes the programs of one step and asks again while they are still there.
+    fn group(&mut self, run: &mut Run, programs: &[Program], group: Group) {
+        let mut left = group.members;
+        let mut busy = 0;
+        loop {
+            for &i in &left {
+                set(run, i, ItemState::Running, None);
+            }
+            run.current = left.first().copied();
+            // One that disappeared together with another keeps its own command, not a stale one.
+            let program = &programs[left[0]];
+            let Ok(step) = step(program) else { return };
+            run.guide = self.guide(&step, &group.vendor, &left, programs);
+            (self.report)(run);
+
+            let end = if step == Step::Entry {
+                End::Ended(None)
+            } else {
+                match self.world.start(program, &step) {
+                    Ok(job) => self.follow(run, job, &step, &left, programs, &group.vendor),
+                    Err(StartError::Denied) => {
+                        if self.ask(run, &left, "denied") {
+                            continue;
+                        }
+                        return;
+                    }
+                    Err(StartError::Windows(e)) => {
+                        let note = start_note(&e);
+                        left.iter().for_each(|&i| set(run, i, ItemState::Failed, Some(&note)));
+                        return self.done_with_group(run);
+                    }
+                }
+            };
+            run.guide = None;
+            let code = match end {
+                End::Ended(code) => code,
+                End::GivenUp => {
+                    for i in std::mem::take(&mut left) {
+                        let gone = self.world.state(&programs[i].id) == State::Gone;
+                        let (state, note) = if gone { (ItemState::Done, None) } else { (ItemState::Failed, Some("ended")) };
+                        set(run, i, state, note);
+                    }
+                    return self.done_with_group(run);
+                }
+            };
+            if code == Some(INSTALLER_BUSY) && busy < 3 {
+                busy += 1;
+                left.iter().for_each(|&i| set(run, i, ItemState::Running, Some("busy")));
+                (self.report)(run);
+                std::thread::sleep(self.timing.busy);
+                continue;
+            }
+            self.settle(run, &mut left, programs, code);
+            if left.is_empty() {
+                return self.done_with_group(run);
+            }
+            let note = match code {
+                Some(INSTALLER_BUSY) => "installerBusy".into(),
+                Some(LOST) => "helperLost".into(),
+                Some(code) if code != 0 => format!("exit:{code}"),
+                _ => "noEffect".into(),
+            };
+            if !step.has_window() {
+                left.iter().for_each(|&i| set(run, i, ItemState::Failed, Some(&note)));
+                return self.done_with_group(run);
+            }
+            if !self.ask(run, &left, &note) {
+                return;
+            }
+        }
+    }
+
+    fn done_with_group(&mut self, run: &mut Run) {
+        run.guide = None;
+        run.current = None;
+        (self.report)(run);
+    }
+
+    fn guide(&self, step: &Step, vendor: &str, left: &[usize], programs: &[Program]) -> Option<Guide> {
+        step.has_window().then(|| Guide {
+            vendor: vendor.into(),
+            button: matches!(step, Step::Steam { .. }).then(|| self.world.steam_button()).flatten(),
+            quiet: false,
+            window: true,
+            covers: left.iter().map(|&i| programs[i].name.clone()).collect(),
+        })
+    }
+
+    /// Waits for the end of the uninstaller and passes on what the person clicks.
+    fn follow(
+        &mut self,
+        run: &mut Run,
+        mut job: Box<dyn Job>,
+        step: &Step,
+        left: &[usize],
+        programs: &[Program],
+        vendor: &str,
+    ) -> End {
+        let patience = self.timing.patience.unwrap_or(step.patience());
+        let guide = run.guide.clone();
+        let mut waiting_since = Instant::now();
+        let mut looked = Instant::now();
+        let mut gone = false;
+        loop {
+            let look = job.look();
+            if !look.running {
+                return End::Ended(job.exit_code());
+            }
+            // Some leave a helper process behind that never ends.
+            if looked.elapsed() >= Duration::from_secs(1) {
+                looked = Instant::now();
+                gone = left.iter().all(|&i| self.world.state(&programs[i].id) == State::Gone);
+            }
+            let asleep = !look.window && look.idle >= Duration::from_secs(5);
+            if gone && (asleep || matches!(step, Step::Steam { .. })) {
+                return End::Ended(job.exit_code());
+            }
+            let quiet = look.idle.min(waiting_since.elapsed()) >= patience;
+            if quiet != run.guide.as_ref().is_some_and(|g| g.quiet) {
+                run.guide = if quiet {
+                    let names = || left.iter().map(|&i| programs[i].name.clone()).collect();
+                    let known = guide.clone();
+                    let known = known.unwrap_or_else(|| Guide {
+                        vendor: vendor.into(),
+                        button: None,
+                        quiet,
+                        window: look.window,
+                        covers: names(),
+                    });
+                    Some(Guide { quiet, window: look.window, ..known })
+                } else {
+                    guide.clone()
+                };
+                (self.report)(run);
+            }
+            match self.answers.recv_timeout(self.timing.poll) {
+                Ok(Answer::ShowWindow) => {
+                    job.show();
+                }
+                Ok(Answer::Wait) => waiting_since = Instant::now(),
+                Ok(answer @ (Answer::EndAndGoOn | Answer::Cancel)) => {
+                    stop(run, answer);
+                    job.end();
+                    return End::GivenUp;
+                }
+                Ok(answer) => {
+                    if stop(run, answer) {
+                        (self.report)(run);
+                    }
+                }
+                // Without an app that asks, the run still ends properly.
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(self.timing.poll),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
+    /// The exit code never decides alone. What is gone leaves `left`.
+    fn settle(&mut self, run: &mut Run, left: &mut Vec<usize>, programs: &[Program], code: Option<u32>) {
+        let restart = code.is_some_and(|c| RESTART.contains(&c));
+        let start = Instant::now();
+        loop {
+            left.retain(|&i| match self.world.state(&programs[i].id) {
+                State::Gone => {
+                    set(run, i, if restart { ItemState::Restart } else { ItemState::Done }, None);
+                    false
+                }
+                State::There(now) if now.removal == Removal::EntryOnly => {
+                    let cleared = self.world.clear_entry(run, &now);
+                    match cleared {
+                        Ok(()) => set(run, i, ItemState::Done, Some("entry")),
+                        Err(note) => set(run, i, ItemState::Failed, Some(&note)),
+                    }
+                    false
+                }
+                State::There(_) if restart => {
+                    set(run, i, ItemState::Restart, None);
+                    false
+                }
+                _ => true,
+            });
+            if left.is_empty() || start.elapsed() >= self.timing.settle {
+                return;
+            }
+            std::thread::sleep(self.timing.poll);
+        }
+    }
+
+    /// «… is still there.» True if its window should open again.
+    fn ask(&mut self, run: &mut Run, left: &[usize], note: &str) -> bool {
+        left.iter().for_each(|&i| set(run, i, ItemState::StillThere, Some(note)));
+        run.guide = None;
+        run.current = left.first().copied();
+        (self.report)(run);
+        loop {
+            // If nobody can answer any more, nothing else is touched.
+            match self.answers.recv().unwrap_or(Answer::StopAll) {
+                Answer::Again => return true,
+                Answer::Skip => break,
+                Answer::StopAll | Answer::Cancel => {
+                    run.pausing = true;
+                    break;
+                }
+                Answer::Pause => run.pausing = true,
+                _ => {}
+            }
+        }
+        left.iter().for_each(|&i| set(run, i, ItemState::Skipped, Some(note)));
+        self.done_with_group(run);
+        false
+    }
+}
+
+fn stop(run: &mut Run, answer: Answer) -> bool {
+    let stop = matches!(answer, Answer::Pause | Answer::StopAll | Answer::Cancel);
+    run.pausing |= stop;
+    stop
+}
+
+fn set(run: &mut Run, i: usize, state: ItemState, note: Option<&str>) {
+    run.items[i].state = state;
+    run.items[i].note = note.map(str::to_string);
+}

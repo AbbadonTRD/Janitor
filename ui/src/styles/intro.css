@@ -1,0 +1,54 @@
+.behind {
+  display: contents;
+}
+.intro {
+  --veil: rgb(0 0 0 / 0.52);
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  overflow: hidden;
+  pointer-events: none;
+}
+:root[data-theme='light'] .intro {
+  --veil: rgb(20 26 32 / 0.42);
+}
+/* Everything but the place it is about lies in the dark. */
+.intro .ring {
+  position: absolute;
+  border-radius: 5px;
+  box-shadow:
+    0 0 0 2px var(--accent-text),
+    0 0 0 4000px var(--veil);
+}
+.intro .card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: min(360px, calc(100% - 24px));
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--tip);
+  box-shadow:
+    var(--shadow),
+    inset 0 0 0 1px var(--field-edge);
+  pointer-events: auto;
+}
+.intro h2 {
+  padding-right: 28px;
+  font: 600 18px/1.3 var(--font-large);
+}
+.intro p {
+  margin-top: 6px;
+}
+.intro .buttons {
+  align-items: center;
+  margin-top: 18px;
+}
+.intro .buttons .small {
+  margin-right: auto;
+}
+.intro .drop {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}

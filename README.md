@@ -19,13 +19,14 @@
   <a href="#new-apps">New apps</a> &nbsp;·&nbsp;
   <a href="#one-question-from-windows">Admin rights</a> &nbsp;·&nbsp;
   <a href="#where-it-stands">Status</a> &nbsp;·&nbsp;
-  <a href="#roadmap">Roadmap</a>
+  <a href="#roadmap">Roadmap</a> &nbsp;·&nbsp;
+  <a href="#build-it-yourself">Build</a>
 </p>
 
 Janitor keeps a Windows PC in order. You see every program, throw out what you no longer need and bring the rest up to date.
 
 > [!IMPORTANT]
-> **There is nothing to download yet.** Janitor runs and is being tested, and this repository holds the project page while that happens. [Where it stands](#where-it-stands) says what works and what does not. The pictures show the real interface. The installed programs, devices and versions in them are invented.
+> **There is no download yet.** Janitor runs and is being tested. The code is here, and you can [build it yourself](#build-it-yourself). [Where it stands](#where-it-stands) says what works and what does not. The pictures show the real interface. The installed programs, devices and versions in them are invented.
 
 ## Why
 
@@ -132,7 +133,7 @@ As of December 2026, every page in the pictures is built. Built does not mean pr
 | Freeing up space, opening driver programs | built, not yet tried for real |
 | Leftovers after removal | parts of the search exist, there is no page for it yet |
 | Your own AI for unclear leftovers | planned |
-| Installer | a plain one can be built, the finished one is designed |
+| Installer | built, has not yet installed Janitor for real |
 
 ## Roadmap
 
@@ -166,7 +167,38 @@ Scheduled updates, package managers other than winget and installing drivers are
 
 Written from scratch in Rust, with [Tauri 2](https://tauri.app) for the window and Svelte for the interface. Version 1 is meant for Windows 11, 64 bit, and an account with admin rights.
 
+| Folder | What is in it |
+|---|---|
+| `core` | reads the list of programs, their icons and the settings |
+| `removal` | plans a removal, follows it and notices foreign windows |
+| `packages` | updates and new apps through winget |
+| `safety` | backups, and the rules for what may never be touched |
+| `devices` | graphics card, chipset, network and sound |
+| `helper` | the part with admin rights |
+| `app`, `ui` | the window and the interface in it |
+| `setup` | installs and removes Janitor |
+| `cli` | compares the list with the one of Bulk Crap Uninstaller |
+
 The look is yours: light or dark brushed metal, any highlight color, and every area and column as wide as you need it.
+
+## Build it yourself
+
+You need Windows 11, [Rust](https://rustup.rs) with the Visual Studio C++ build tools, and [Node.js](https://nodejs.org) 24.
+
+```powershell
+cd ui
+npm ci
+npm run app
+```
+
+This checks the interface and builds `target\release\janitor.exe`. `npm run setup` builds the installer, `target\release\Janitor Setup.exe`. Without an installation the helper stays off, because any ordinary program could replace its file. Windows then asks for each program.
+
+> [!WARNING]
+> Janitor really removes programs. Until there is a release, try it on a PC or a virtual machine you can restore.
+
+## License
+
+There is none yet. Until one is chosen, you can read the code, but you may not reuse or redistribute it. The licenses of the projects Janitor learned from are in [`licenses`](licenses).
 
 ## Ideas and questions
 

@@ -1,0 +1,438 @@
+//! No test here starts winget to change something. The real tool is only asked to read.
+
+use janitor_core::run::{Answer, ItemState, Live, Run, RunKind, Step};
+use janitor_packages::catalog::Scope;
+use janitor_packages::run::{arguments, for_helper, is_id, new_run, Attempt, Flow, Package, World};
+use janitor_removal::flow::{Job, Timing};
+use janitor_removal::process::{Look, StartError};
+use std::cell::RefCell;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+fn package(id: &str, scope: Scope) -> Package {
+    Package {
+        id: id.into(),
+        name: id.into(),
+        from: Some("1".into()),
+        to: Some("2".into()),
+        scope,
+        location: None,
+    }
+}
+
+struct Ended(Option<u32>, bool);
+
+impl Job for Ended {
+    fn look(&mut self) -> Look {
+        Look {
+            running: self.0.is_none() && !self.1,
+            idle: Duration::from_secs(1000),
+            window: false,
+        }
+    }
+    fn exit_code(&self) -> Option<u32> {
+        self.0
+    }
+    fn show(&self) -> bool {
+        false
+    }
+    fn end(&mut self) {
+        self.1 = true;
+    }
+}
+
+#[derive(Default)]
+struct Fake {
+    /// Codes in the order they are returned. `None` never ends.
+    codes: RefCell<Vec<Option<u32>>>,
+    lines: RefCell<Vec<String>>,
+    /// Whether each start had administrator rights.
+    sides: RefCell<Vec<bool>>,
+    helper: bool,
+    /// Still offers the update afterwards.
+    lies: bool,
+}
+
+impl World for Fake {
+    fn start(&self, attempt: &Attempt) -> Result<Box<dyn Job>, StartError> {
+        self.lines.borrow_mut().push(attempt.arguments.into());
+        self.sides.borrow_mut().push(attempt.administrator);
+        Ok(Box::new(Ended(self.codes.borrow_mut().remove(0), false)))
+    }
+    fn has_helper(&self) -> bool {
+        self.helper
+    }
+    fn look(&self, _: &str) -> Result<(Option<String>, Option<String>), String> {
+        Ok(if self.lies {
+            (Some("1".into()), Some("2".into()))
+        } else {
+            (Some("2".into()), None)
+        })
+    }
+    fn everything(&self) -> Vec<(String, String)> {
+        let mut list = vec![("a".to_string(), "Stays".to_string())];
+        if self.lines.borrow().is_empty() {
+            list.push(("b".into(), "Old runtime".into()));
+        }
+        list
+    }
+}
+
+fn go(world: &Fake, packages: &[Package], each: impl FnMut(&Run) -> Option<Answer>) -> Run {
+    go_as(RunKind::Update, world, packages, each)
+}
+
+fn go_as(kind: RunKind, world: &Fake, packages: &[Package], mut each: impl FnMut(&Run) -> Option<Answer>) -> Run {
+    let (send, answers) = channel();
+    let ms = Duration::from_millis;
+    let flow = Flow {
+        world,
+        timing: Timing {
+            poll: ms(5),
+            settle: ms(30),
+            busy: ms(1),
+            patience: Some(ms(20)),
+        },
+        answers: &answers,
+        report: &mut |run| {
+            if let Some(answer) = each(run) {
+                send.send(answer).unwrap();
+            }
+        },
+    };
+    flow.go(
+        new_run(1, String::new(), kind, packages),
+        packages,
+    )
+}
+
+fn result(run: &Run) -> (ItemState, Option<&str>) {
+    (run.items[0].state, run.items[0].note.as_deref())
+}
+
+fn fake(codes: &[u32]) -> Fake {
+    Fake {
+        codes: RefCell::new(codes.iter().map(|c| Some(*c)).collect()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_command_names_exactly_one_package() {
+    let mut p = package("Git.Git", Scope::User);
+    p.location = Some(r"D:\Tools\Git\".into());
+    let line = arguments(RunKind::Update, &p, true).unwrap();
+    assert!(line.starts_with(
+        "upgrade --id Git.Git --exact --source winget --silent --disable-interactivity"
+    ));
+    assert!(
+        line.ends_with(r#"--scope user --location "D:\Tools\Git""#),
+        "{line}"
+    );
+    // A new app installs in a window somebody watches, so winget may show its progress and ask.
+    let line = arguments(RunKind::Install, &p, false).unwrap();
+    assert!(
+        line.starts_with("install --id Git.Git --exact --source winget --silent --accept"),
+        "{line}"
+    );
+}
+
+#[test]
+fn an_id_can_never_become_a_switch() {
+    assert!(is_id("Notepad++.Notepad++"));
+    for bad in ["", "--all", "A B", "A\"B", "A&B", "A/B"] {
+        assert!(!is_id(bad), "{bad}");
+        assert_eq!(
+            arguments(RunKind::Update, &package(bad, Scope::User), true),
+            None
+        );
+    }
+}
+
+#[test]
+fn success_counts_only_when_it_is_visible() {
+    let p = [package("A.A", Scope::User)];
+    let run = go(&fake(&[0]), &p, |_| None);
+    assert_eq!(result(&run), (ItemState::Done, None));
+    assert_eq!(run.also_gone, ["Old runtime"]);
+    let run = go(
+        &Fake {
+            lies: true,
+            ..fake(&[0])
+        },
+        &p,
+        |_| None,
+    );
+    assert_eq!(result(&run), (ItemState::Failed, Some("noEffect")));
+}
+
+#[test]
+fn retries_end() {
+    let p = [package("A.A", Scope::User)];
+    let busy = fake(&[1618; 9]);
+    assert_eq!(
+        result(&go(&busy, &p, |_| None)),
+        (ItemState::Failed, Some("installerBusy"))
+    );
+    assert_eq!(busy.lines.borrow().len(), 4);
+
+    let scope = fake(&[0x8A15_002B; 9]);
+    assert_eq!(
+        result(&go(&scope, &p, |_| None)),
+        (ItemState::Failed, Some("reinstall"))
+    );
+    let lines = scope.lines.borrow();
+    assert!(lines.len() == 2 && lines[0].contains("--scope") && !lines[1].contains("--scope"));
+}
+
+/// Something the app needs exists only for everybody. Insisting on one account made that fail.
+#[test]
+fn what_an_app_needs_may_come_from_outside_its_scope() {
+    for code in [0x8A15_0104, 0x8A15_0110] {
+        let p = [package("A.A", Scope::User)];
+        let world = fake(&[code, 0]);
+        assert_eq!(result(&go(&world, &p, |_| None)), (ItemState::Done, None));
+        assert!(!world.lines.borrow()[1].contains("--scope"));
+        assert_eq!(result(&go(&fake(&[code; 9]), &p, |_| None)), (ItemState::Failed, Some("needsOther")));
+    }
+}
+
+#[test]
+fn cancelling_ends_this_one_at_once_and_leaves_the_rest() {
+    let world = Fake { codes: RefCell::new(vec![None]), ..Default::default() };
+    let list = [package("A.A", Scope::User), package("B.B", Scope::User)];
+    let mut told = false;
+    let run = go(&world, &list, |run| {
+        let now = run.current.is_some() && !told;
+        told |= now;
+        now.then_some(Answer::Cancel)
+    });
+    assert_eq!(result(&run), (ItemState::Skipped, Some("cancelled")));
+    assert_eq!((run.items[1].state, run.items[1].note.as_deref()), (ItemState::Skipped, Some("stopped")));
+    assert_eq!(world.lines.borrow().len(), 1);
+}
+
+/// Another installation can take minutes. The person must not have to sit that out.
+#[test]
+fn waiting_for_another_installation_can_be_cancelled() {
+    let world = fake(&[1618; 9]);
+    let (send, answers) = channel();
+    let packages = [package("A.A", Scope::User)];
+    let flow = Flow {
+        world: &world,
+        timing: Timing { poll: Duration::from_millis(5), settle: Duration::ZERO, busy: Duration::from_secs(60), patience: None },
+        answers: &answers,
+        report: &mut |run: &Run| {
+            if run.items[0].note.as_deref() == Some("busy") {
+                send.send(Answer::Cancel).unwrap();
+            }
+        },
+    };
+    let start = std::time::Instant::now();
+    let run = flow.go(new_run(1, String::new(), RunKind::Update, &packages), &packages);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert_eq!(result(&run), (ItemState::Skipped, Some("cancelled")));
+}
+
+/// An installer with administrator rights cannot be ended by us. Saying it was would be a lie.
+#[test]
+fn an_installer_that_cannot_be_ended_is_told() {
+    struct Stubborn;
+    impl Job for Stubborn {
+        fn look(&mut self) -> Look {
+            Look { running: true, idle: Duration::ZERO, window: false }
+        }
+        fn exit_code(&self) -> Option<u32> {
+            None
+        }
+        fn show(&self) -> bool {
+            false
+        }
+        fn end(&mut self) {}
+    }
+    struct One;
+    impl World for One {
+        fn start(&self, _: &Attempt) -> Result<Box<dyn Job>, StartError> {
+            Ok(Box::new(Stubborn))
+        }
+        fn look(&self, _: &str) -> Result<(Option<String>, Option<String>), String> {
+            Ok((None, None))
+        }
+        fn everything(&self) -> Vec<(String, String)> {
+            Vec::new()
+        }
+    }
+    let (send, answers) = channel();
+    send.send(Answer::GoOn).unwrap();
+    let packages = [package("A.A", Scope::User)];
+    let flow = Flow {
+        world: &One,
+        timing: Timing { poll: Duration::from_millis(5), settle: Duration::from_millis(30), busy: Duration::ZERO, patience: None },
+        answers: &answers,
+        report: &mut |run: &Run| {
+            if run.current.is_some() {
+                let _ = send.send(Answer::Cancel);
+            }
+        },
+    };
+    let run = flow.go(new_run(1, String::new(), RunKind::Update, &packages), &packages);
+    assert_eq!(result(&run), (ItemState::Skipped, Some("goesOn")));
+}
+
+#[test]
+fn a_wrong_file_is_never_tried_again() {
+    let world = fake(&[0x8A15_0011; 3]);
+    assert_eq!(
+        result(&go(&world, &[package("A.A", Scope::User)], |_| None)),
+        (ItemState::Failed, Some("hash"))
+    );
+    assert_eq!(world.lines.borrow().len(), 1);
+}
+
+#[test]
+fn a_waiting_one_can_be_ended_and_the_rest_stopped() {
+    let world = Fake {
+        codes: RefCell::new(vec![None]),
+        ..Default::default()
+    };
+    let list = [package("A.A", Scope::User), package("B.B", Scope::User)];
+    let mut step = 0;
+    let run = go(&world, &list, |run| {
+        let quiet = run.guide.as_ref().is_some_and(|g| g.quiet);
+        step += usize::from(quiet || run.pausing);
+        match step {
+            1 if quiet && !run.pausing => Some(Answer::Pause),
+            2 if run.pausing => Some(Answer::EndAndGoOn),
+            _ => None,
+        }
+    });
+    assert_eq!(result(&run), (ItemState::Failed, Some("ended")));
+    assert_eq!(run.items[1].state, ItemState::Skipped);
+}
+
+struct Loading(u32);
+
+impl Job for Loading {
+    fn look(&mut self) -> Look {
+        self.0 += 1;
+        Look { running: true, idle: Duration::ZERO, window: false }
+    }
+    fn exit_code(&self) -> Option<u32> {
+        (self.0 > 6).then_some(0)
+    }
+    fn show(&self) -> bool {
+        false
+    }
+    fn end(&mut self) {}
+    fn live(&self) -> Option<Live> {
+        // Twice the same, and once nothing to be read.
+        (self.0 != 3).then_some(Live { step: Step::Downloading, done_kb: u64::from(self.0 / 2), total_kb: 3 })
+    }
+}
+
+struct Loads;
+
+impl World for Loads {
+    fn start(&self, _: &Attempt) -> Result<Box<dyn Job>, StartError> {
+        Ok(Box::new(Loading(0)))
+    }
+    fn look(&self, _: &str) -> Result<(Option<String>, Option<String>), String> {
+        Ok((Some("2".into()), None))
+    }
+    fn everything(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn every_step_is_told_once_and_the_check_at_the_end_too() {
+    let (_send, answers) = channel();
+    let mut told: Vec<Option<Live>> = Vec::new();
+    let packages = [package("A.A", Scope::User)];
+    let flow = Flow {
+        world: &Loads,
+        timing: Timing { poll: Duration::from_millis(1), settle: Duration::ZERO, busy: Duration::ZERO, patience: None },
+        answers: &answers,
+        report: &mut |run| told.push(run.live),
+    };
+    let run = flow.go(new_run(1, String::new(), RunKind::Install, &packages), &packages);
+    let steps: Vec<_> = told.iter().flatten().map(|l| (l.step, l.done_kb)).collect();
+    assert_eq!(
+        steps,
+        [(Step::Downloading, 0), (Step::Downloading, 1), (Step::Downloading, 2), (Step::Downloading, 3), (Step::Checking, 0)]
+    );
+    assert_eq!(run.live, None);
+}
+
+#[test]
+fn a_run_of_an_older_version_can_still_be_read() {
+    let mut old = serde_json::to_value(new_run(1, String::new(), RunKind::Install, &[])).unwrap();
+    old.as_object_mut().unwrap().remove("live").unwrap();
+    assert_eq!(serde_json::from_value::<Run>(old).unwrap().live, None);
+}
+
+const NEEDS: u32 = 0x8A15_0019;
+const REFUSES: u32 = 0x8A15_0056;
+
+fn sides(helper: bool, codes: &[u32], package: Package) -> (Vec<bool>, Run) {
+    sides_of(RunKind::Update, helper, codes, package)
+}
+
+fn sides_of(kind: RunKind, helper: bool, codes: &[u32], package: Package) -> (Vec<bool>, Run) {
+    let world = Fake { helper, ..fake(codes) };
+    let run = go_as(kind, &world, &[package], |_| None);
+    (world.sides.into_inner(), run)
+}
+
+#[test]
+fn what_is_there_for_the_whole_pc_goes_through_the_helper() {
+    assert_eq!(sides(true, &[0], package("A.A", Scope::Machine)).0, [true]);
+    for scope in [Scope::User, Scope::Unknown] {
+        assert_eq!(sides(true, &[0], package("A.A", scope)).0, [false]);
+    }
+    // Without it everything stays as it was.
+    assert_eq!(sides(false, &[0], package("A.A", Scope::Machine)).0, [false]);
+    let own_folder = Package { location: Some(r"D:\Tools".into()), ..package("A.A", Scope::Machine) };
+    assert!(!for_helper(&own_folder));
+    assert_eq!(sides(true, &[NEEDS], own_folder).0, [false]);
+}
+
+#[test]
+fn winget_may_send_it_to_the_other_side_once() {
+    assert_eq!(sides(true, &[NEEDS, 0], package("A.A", Scope::Unknown)).0, [false, true]);
+    assert_eq!(sides(true, &[REFUSES, 0], package("A.A", Scope::Machine)).0, [true, false]);
+    let (sides_of, run) = sides(true, &[NEEDS, REFUSES, NEEDS], package("A.A", Scope::Unknown));
+    assert_eq!((sides_of, result(&run)), (vec![false, true], (ItemState::Failed, Some("refusesAdministrator"))));
+    let (sides_of, run) = sides(false, &[NEEDS], package("A.A", Scope::Unknown));
+    assert_eq!((sides_of, result(&run)), (vec![false], (ItemState::Failed, Some("denied"))));
+}
+
+/// A no is a no. It must not bring up the next question.
+#[test]
+fn a_refusal_is_not_asked_again() {
+    for code in [1223, 0x8007_04C7] {
+        let (sides_of, run) = sides(true, &[code], package("A.A", Scope::Unknown));
+        assert_eq!((sides_of, result(&run)), (vec![false], (ItemState::Failed, Some("denied"))));
+    }
+}
+
+#[test]
+fn a_lost_helper_is_told() {
+    let (_, run) = sides(true, &[janitor_removal::process::LOST], package("A.A", Scope::Machine));
+    assert_eq!(result(&run), (ItemState::Failed, Some("helperLost")));
+}
+
+/// Without a scope winget also takes what the account has registered for itself. Never with these rights.
+#[test]
+fn without_a_scope_the_rights_are_gone() {
+    const DOES_NOT_FIT: u32 = 0x8A15_0010;
+    assert_eq!(sides(true, &[DOES_NOT_FIT, 0], package("A.A", Scope::Machine)).0, [true, false]);
+}
+
+/// The helper only updates.
+#[test]
+fn new_apps_never_go_through_the_helper() {
+    for codes in [&[0][..], &[NEEDS]] {
+        assert_eq!(sides_of(RunKind::Install, true, codes, package("A.A", Scope::Machine)).0, [false]);
+    }
+}

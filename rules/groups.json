@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "rules": [
+    { "group": "runtimes", "name": "^Microsoft (Visual C\\+\\+|\\.NET|ASP\\.NET|Windows Desktop Runtime|GameInput|Windows Application Compatibility)" },
+    { "group": "runtimes", "name": "^(NVIDIA PhysX|oneAPI Level Zero|Python Launcher|vs_CoreEditorFonts|Windows SDK|Windows Software Development Kit)" },
+    { "group": "apps", "key": "^Steam App (431960|993090)$" },
+    { "group": "games", "key": "^Steam App \\d+$" },
+    { "group": "drivers", "name": "Vanguard|Anti-?Cheat" },
+    { "group": "apps", "name": "^(Riot Client|Ubisoft Connect|Epic Games Launcher|Epic Online Services|RØDE UNIFY$)" },
+    { "group": "games", "publisher": "^Riot Games" },
+    { "group": "games", "name": "^Grand Theft Auto" },
+    { "group": "drivers", "name": "^(DaVinci Resolve Control Panels|Blackmagic RAW Common Components)" },
+    { "group": "drivers", "publisher": "^(Advanced Micro Devices|ASUSTeK|Brother|Canon|Conexant|Corsair|Creative Technology|Elgato|Epson|Focusrite|Gigabyte|Hewlett|HP Inc|Intel|Lexmark|Logitech|Micro-Star|NETGEAR|NVIDIA|Qualcomm|Razer|Realtek|RØDE|SteelSeries|Synaptics|THX|TP-Link|Turtle Beach|Wacom)" },
+    { "group": "drivers", "key": "^(B9ECED6F\\.ArmouryCrate|AD2F1837\\.HPPrinterControl)" }
+  ]
+}

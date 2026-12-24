@@ -1,0 +1,12 @@
+//! Updates and new apps through winget. Reads over COM, installs with `winget.exe`.
+
+pub mod apps;
+pub mod catalog;
+pub mod codes;
+pub mod run;
+pub mod window;
+
+/// Generated from `winmd/Microsoft.Management.Deployment.winmd` with windows-bindgen 0.65.
+#[allow(warnings, clippy::all, clippy::pedantic)]
+#[rustfmt::skip]
+mod bindings;

@@ -1,0 +1,200 @@
+/* Smooth metal. The light comes from the top right and meets the edge of the right column, where things happen. */
+#app {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: var(--title) minmax(0, 1fr) auto / var(--left) minmax(0, 1fr) var(--right);
+  overflow: hidden;
+  background-color: var(--base);
+  background-image:
+    radial-gradient(210px 270px at calc(100% - var(--right)) 36%, rgb(255 255 255 / var(--glow)), rgb(255 255 255 / calc(var(--glow) * 0.8)) 25%, rgb(255 255 255 / calc(var(--glow) * 0.38)) 58%, rgb(255 255 255 / calc(var(--glow) * 0.1)) 82%, transparent),
+    linear-gradient(236deg, transparent 300px, rgb(255 255 255 / calc(var(--light-1) * 0.45)) 372px, rgb(255 255 255 / var(--light-1)) 446px, rgb(255 255 255 / calc(var(--light-1) * 0.55)) 512px, transparent 606px),
+    linear-gradient(236deg, transparent 742px, rgb(255 255 255 / calc(var(--light-2) * 0.55)) 822px, rgb(255 255 255 / var(--light-2)) 896px, rgb(255 255 255 / calc(var(--light-2) * 0.5)) 968px, transparent 1050px),
+    linear-gradient(236deg, transparent 1150px, rgb(255 255 255 / var(--light-3)) 1310px, transparent 1470px),
+    linear-gradient(236deg, transparent 1650px, rgb(255 255 255 / var(--light-3)) 1810px, transparent 1970px);
+}
+/* On silver, light alone is not enough. Dark bands beside it make it shine. */
+:root[data-theme='light'] #app {
+  background-image:
+    radial-gradient(230px 300px at calc(100% - var(--right)) 36%, rgb(255 255 255 / var(--glow)), rgb(255 255 255 / calc(var(--glow) * 0.72)) 28%, rgb(255 255 255 / calc(var(--glow) * 0.3)) 60%, rgb(255 255 255 / calc(var(--glow) * 0.08)) 84%, transparent),
+    linear-gradient(236deg, transparent 318px, rgb(255 255 255 / calc(var(--light-1) * 0.5)) 380px, rgb(255 255 255 / var(--light-1)) 440px, rgb(255 255 255 / calc(var(--light-1) * 0.45)) 498px, transparent 570px),
+    linear-gradient(236deg, transparent 770px, rgb(255 255 255 / calc(var(--light-2) * 0.5)) 838px, rgb(255 255 255 / var(--light-2)) 896px, rgb(255 255 255 / calc(var(--light-2) * 0.45)) 950px, transparent 1020px),
+    linear-gradient(236deg, transparent 1190px, rgb(255 255 255 / var(--light-3)) 1310px, transparent 1430px),
+    linear-gradient(236deg, transparent 1690px, rgb(255 255 255 / var(--light-3)) 1810px, transparent 1930px),
+    linear-gradient(236deg, rgb(26 38 50 / calc(var(--shade) * 0.5)), rgb(26 38 50 / var(--shade)) 250px, transparent 380px, transparent 520px, rgb(26 38 50 / var(--shade)) 668px, transparent 830px, transparent 960px, rgb(26 38 50 / var(--shade)) 1105px, transparent 1270px, transparent 1370px, rgb(26 38 50 / var(--shade)) 1560px, transparent 1760px);
+}
+
+.title {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 20px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--seam);
+}
+/* The bar itself has to receive the click, otherwise the window does not move. */
+.title b {
+  font-weight: 600;
+  pointer-events: none;
+}
+.title div {
+  display: flex;
+}
+.title button {
+  width: 46px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+}
+.title button:hover {
+  background: var(--hover);
+}
+:root[data-keys] .title button:focus-visible {
+  outline-offset: -3px;
+}
+.title svg {
+  width: 10px;
+  height: 10px;
+}
+
+.failed {
+  grid-area: 2 / 1 / -1 / -1;
+  place-self: center;
+  padding: 24px;
+}
+
+/* Lines between the areas, to drag */
+.separator {
+  position: absolute;
+  top: var(--title);
+  bottom: var(--strip, 0px);
+  width: 11px;
+  margin-left: -6px;
+  z-index: 8;
+  cursor: col-resize;
+  touch-action: none;
+}
+.separator.left {
+  left: var(--left);
+}
+.separator.right {
+  left: calc(100% - var(--right));
+}
+.separator::after,
+.grip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  width: 2px;
+  background: var(--accent-text);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.separator::after {
+  inset-block: 0;
+}
+.separator:hover::after,
+.separator.dragging::after,
+.grip:hover::after,
+.grip.dragging::after {
+  opacity: 1;
+}
+:root[data-keys] .separator:focus-visible,
+:root[data-keys] .grip:focus-visible {
+  outline-offset: -4px;
+}
+.dragging-x,
+.dragging-x * {
+  cursor: col-resize !important;
+}
+
+/* Left */
+#sections {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+  min-height: 0;
+  overflow: auto;
+}
+#sections button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 36px;
+  flex: none;
+  padding: 0 10px;
+  border-radius: 6px;
+  transition: background-color 0.15s var(--curve);
+}
+#sections button:hover {
+  background: var(--hover);
+}
+#sections button[aria-pressed='true'] {
+  background: var(--choice);
+  font-weight: 600;
+}
+:root[data-keys] #sections button:focus-visible {
+  outline-offset: -2px;
+}
+#sections button span + span {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+#sections .pages {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+#sections .last {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+#sections .last button {
+  width: 100%;
+}
+
+/* The middle is a calm surface in the metal. */
+#middle {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  border-inline: 1px solid var(--seam);
+}
+
+/* Narrow window: the sections move to the top, the right column lies over the list as a glass panel. */
+#app.narrow {
+  grid-template: var(--title) auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+.narrow #sections {
+  flex-flow: row wrap;
+  padding: 6px 10px;
+}
+.narrow #sections .pages {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.narrow #sections .last {
+  margin: 0 0 0 auto;
+  padding: 0 0 0 8px;
+  border-top: 0;
+  border-left: 1px solid var(--line);
+}
+.narrow #sections button {
+  height: 32px;
+}
+.narrow #middle {
+  border: 0;
+  border-top: 1px solid var(--seam);
+}

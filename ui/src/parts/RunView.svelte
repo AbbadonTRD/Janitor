@@ -1,0 +1,116 @@
+<script lang="ts">
+  import type { Run } from '../bridge/types.ts';
+  import { join } from '../lib/format.ts';
+  import { market } from '../lib/market.svelte.ts';
+  import { again, isOver, itemState, note, saysItAll, screen, type Action } from '../lib/removal.ts';
+  import { app, type Queued } from '../lib/state.svelte.ts';
+  import { t } from '../texts/index.svelte.ts';
+  import Back from './Back.svelte';
+  import ItemMark from './ItemMark.svelte';
+  import RunLine from './RunLine.svelte';
+  import Taskbar from './Taskbar.svelte';
+  import Track from './Track.svelte';
+
+  let { run }: { run: Run } = $props();
+
+  const now = $derived(screen(run, join, app.yes, app.outside));
+  const over = $derived(isOver(run));
+  const name = $derived(run.items[run.current ?? 0]?.name ?? '');
+  const failed = $derived(again(run));
+  const next = $derived(over && (app.queue.length > 0 || failed.length > 0));
+
+  /** Cancelling now could leave something half done. */
+  let sure = $state(false);
+  $effect(() => {
+    // Another program, another question.
+    void run.current;
+    void over;
+    sure = false;
+  });
+  function click({ answer, sure: asks }: Action) {
+    if (asks) sure = true;
+    else void app.answer(answer);
+  }
+  function cancel() {
+    sure = false;
+    void app.answer('cancel');
+  }
+
+  const LATER = { remove: 'queueRemove', update: 'queueUpdate', install: 'queueInstall' } as const satisfies Record<Queued['kind'], string>;
+
+  let list = $state<HTMLElement>();
+  // A long list follows the program that has its turn.
+  $effect(() => {
+    if (run.current !== null) list?.children[run.current]?.scrollIntoView({ block: 'nearest' });
+  });
+</script>
+
+<div class="about" aria-live="polite">
+  {#if app.closing}
+    <h2 tabindex="-1">{t('closeTitle')}</h2>
+    <p>{t('closeText', { x: name })}</p>
+  {:else}
+    <h2 tabindex="-1">{t(...now.title)}</h2>
+    {#each now.texts as text (text[0])}<p>{t(...text)}</p>{/each}
+  {/if}
+</div>
+
+{#if !over}
+  <div class="progress">
+    {#if now.asks}<Taskbar />{/if}
+    <!-- While the person has to do something, nothing moves by itself. -->
+    {#if !now.yours}<Track {run} label={t(...now.title)} />{/if}
+    {#if !now.yours || now.asks}<RunLine {run} />{/if}
+    {#if !now.yours && run.items.length > 1 && run.current !== null}<p class="small num">{t('partOf', { n: run.current + 1, m: run.items.length })}</p>{/if}
+  </div>
+{/if}
+
+<div class="do">
+  {#if app.answerFailed}<p class="notice" role="alert">{t('answerFailed')}</p>{/if}
+  {#if app.closing}
+    <div class="buttons">
+      <button class="button main" onclick={() => app.stay()}>{t('openWait')}</button>
+      <button class="button" onclick={() => app.leave()}>{t('closeYes')}</button>
+    </div>
+  {:else if sure}
+    <p><b>{t('cancelText', { x: name })}</b></p>
+    <div class="buttons">
+      <button class="button main" onclick={() => (sure = false)}>{t('keepGoing')}</button>
+      <button class="button" onclick={cancel}>{t('cancelNow')}</button>
+    </div>
+  {:else if now.actions.length}
+    <div class="buttons">
+      {#each now.actions as action (action.answer)}
+        <button class={['button', { main: action.main }]} aria-disabled={app.answering || undefined} onclick={() => click(action)}>{t(action.label)}</button>
+      {/each}
+    </div>
+  {:else if next}
+    <div class="buttons">
+      {#if app.queue.length}<button class="button main" aria-disabled={app.starting || undefined} onclick={() => app.starting || app.next()}>{t('goOnNext')}</button>{/if}
+      {#if failed.length}<button class={['button', { main: !app.queue.length }]} aria-disabled={app.starting || undefined} onclick={() => app.starting || app.retry(market.begin)}>{t('tryAgain')}</button>{/if}
+    </div>
+    {#if app.starting}<p class="small">{t('liveStart')}</p>{:else}<Back />{/if}
+  {/if}
+</div>
+
+<!-- The title names a single one already. -->
+{#if app.queue.length || (over ? !saysItAll(run) : run.items.length > 1)}
+  <ul class="body run" bind:this={list}>
+    {#if over ? !saysItAll(run) : run.items.length > 1}
+      {#each run.items as item, i (item.id)}
+        <li class={{ current: i === run.current }} aria-current={i === run.current ? 'step' : undefined}>
+          <b>{item.name}</b>
+          <ItemMark state={item.state} />
+          <span>{t(itemState(item, run))}{#if item.note && i !== run.current}. {t(...note(item.note, run.kind))}{/if}</span>
+        </li>
+      {/each}
+    {/if}
+    {#each app.queue as waiting (waiting)}
+      <li>
+        <b>{t(LATER[waiting.kind], { n: waiting.ids.length })}</b>
+        <button class="link" onclick={() => app.drop(waiting)}>{t('queueDrop')}</button>
+      </li>
+    {/each}
+  </ul>
+{/if}
+{#if over && !next}<div class="do"><Back /></div>{/if}

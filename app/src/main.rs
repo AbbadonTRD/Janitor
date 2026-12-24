@@ -1,0 +1,70 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+mod devices;
+mod extras;
+mod helper;
+mod outside;
+mod packages;
+mod removal;
+mod timing;
+mod window;
+
+use janitor_core::environment::data_dir;
+use janitor_core::storage::Storage;
+use tauri::Manager;
+
+fn main() {
+    timing::mark("main");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| window::bring_back(app)))
+        // Not on the thread of the window, it would wait while the list is being saved.
+        .register_asynchronous_uri_scheme_protocol("icon", |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(commands::icon(&app, &request)));
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::start,
+            commands::refresh,
+            commands::set_setting,
+            commands::mark,
+            removal::preview_remove,
+            removal::start_remove,
+            removal::answer,
+            removal::current_run,
+            removal::finish_run,
+            window::leave,
+            window::stay,
+            removal::close_program,
+            removal::open_folder,
+            packages::updates,
+            packages::catalog,
+            packages::catalog_at_once,
+            packages::search_catalog,
+            packages::about,
+            packages::open_homepage,
+            packages::start_update,
+            packages::start_install,
+            extras::watch_memory,
+            extras::junk,
+            extras::clean,
+            extras::history,
+            extras::list_backups,
+            extras::restore_settings,
+            extras::delete_backup,
+            devices::devices,
+            devices::check_devices,
+            devices::open_device
+        ])
+        .setup(|app| {
+            app.manage(commands::App::new(Storage::open(&data_dir())));
+            app.manage(removal::Runs::default());
+            app.manage(helper::Rights::default());
+            app.manage(packages::Known::default());
+            app.manage(extras::Watch::default());
+            removal::look_back(app.handle());
+            Ok(window::create(app.handle())?)
+        })
+        .run(tauri::generate_context!())
+        .expect("Janitor could not start");
+}

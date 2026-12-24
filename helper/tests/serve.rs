@@ -1,0 +1,193 @@
+//! What the helper refuses, whoever asks.
+
+use janitor_core::model::ProgramId;
+use janitor_helper::order::{read, write, Answer, Order, Refusal};
+use janitor_helper::serve::{serve, Life, Work};
+use janitor_removal::flow::Job;
+use janitor_removal::process::Look;
+use std::cell::RefCell;
+use std::io::{Cursor, Read, Write};
+use std::time::Duration;
+
+#[derive(Default)]
+struct Seen(RefCell<Vec<String>>);
+
+struct Busy;
+
+impl Job for Busy {
+    fn look(&mut self) -> Look {
+        Look { running: true, idle: Duration::from_secs(3), window: true }
+    }
+    fn exit_code(&self) -> Option<u32> {
+        None
+    }
+    fn show(&self) -> bool {
+        true
+    }
+    fn end(&mut self) {}
+}
+
+impl Work for Seen {
+    fn remove(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal> {
+        self.0.borrow_mut().push(id.to_string());
+        Ok(Box::new(Busy))
+    }
+    fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
+        self.0.borrow_mut().push(format!("update {id}"));
+        Ok(Box::new(Busy))
+    }
+}
+
+/// Orders on one side, answers on the other.
+struct Line(Cursor<Vec<u8>>, Vec<u8>);
+
+impl Read for Line {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buffer)
+    }
+}
+impl Write for Line {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.1.write(data)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn talk(life: &Life, bytes: Vec<u8>) -> (Vec<Answer>, Vec<String>) {
+    let (seen, mut line) = (Seen::default(), Line(Cursor::new(bytes), Vec::new()));
+    let _ = serve(&mut line, &seen, life);
+    let mut answers = Cursor::new(line.1);
+    let answers = std::iter::from_fn(|| read(&mut answers).ok()).collect();
+    (answers, seen.0.into_inner())
+}
+
+fn orders(orders: &[Order]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    orders.iter().for_each(|o| write(&mut bytes, o).unwrap());
+    bytes
+}
+
+fn long() -> Life {
+    Life::new(Duration::from_secs(900), Duration::from_secs(9000))
+}
+
+fn remove(id: &str) -> Order {
+    Order::Remove { id: id.into() }
+}
+
+fn update(id: &str) -> Order {
+    Order::Update { id: id.into() }
+}
+
+#[test]
+fn does_what_it_knows() {
+    let (answers, seen) =
+        talk(&long(), orders(&[Order::Begin, remove("hklm64:{A}"), Order::Look, Order::Show, Order::Stop, Order::End]));
+    assert!(matches!(answers[2], Answer::Look { running: true, idle_ms: 3000, window: true, code: None, live: None }));
+    assert_eq!(answers.len(), 6);
+    assert!(!answers.iter().any(|a| matches!(a, Answer::Refused { .. })));
+    assert_eq!(seen, ["hklm64:{A}"]);
+    let (_, seen) = talk(&long(), orders(&[Order::Begin, update("Git.Git")]));
+    assert_eq!(seen, ["update Git.Git"]);
+}
+
+#[test]
+fn wrong_ids_never_reach_the_work() {
+    let bad = [
+        "", "Git", "hkcu:Own", "store:App", "hklm64:", r"hklm64:A\B", r"hklm64:..\..\Run", "hklm64:A\0B", "hklm:A",
+        r"C:\Windows\System32\cmd.exe",
+    ];
+    for id in bad {
+        let (answers, seen) = talk(&long(), orders(&[Order::Begin, remove(id)]));
+        assert!(matches!(answers[1], Answer::Refused { why: Refusal::Invalid }), "{id}");
+        assert!(seen.is_empty(), "{id}");
+    }
+    for id in ["", "--all", "A B", "A\"B", "A&B", "A/B", r"C:\a.exe"] {
+        let (answers, seen) = talk(&long(), orders(&[Order::Begin, update(id)]));
+        assert!(matches!(answers[1], Answer::Refused { why: Refusal::Invalid }), "{id}");
+        assert!(seen.is_empty(), "{id}");
+    }
+}
+
+#[test]
+fn nothing_starts_outside_a_run_or_too_late() {
+    let (answers, seen) = talk(&long(), orders(&[remove("hklm64:A"), Order::Begin, Order::End, remove("hklm64:A")]));
+    assert!(matches!(answers[0], Answer::Refused { why: Refusal::Late }));
+    assert!(matches!(answers[3], Answer::Refused { why: Refusal::Late }));
+    assert!(seen.is_empty());
+
+    let life = Life::new(Duration::ZERO, Duration::from_secs(900));
+    assert!(life.over());
+    let (answers, seen) = talk(&life, orders(&[Order::Begin, remove("hklm64:A")]));
+    assert!(answers.iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Late })) && answers.len() == 2);
+    assert!(seen.is_empty());
+}
+
+#[test]
+fn the_time_stands_still_during_a_run() {
+    let life = Life::new(Duration::from_millis(30), Duration::from_secs(900));
+    assert!(life.begin());
+    std::thread::sleep(Duration::from_millis(60));
+    assert!(!life.over());
+    life.end();
+    assert!(!life.over());
+    std::thread::sleep(Duration::from_millis(60));
+    assert!(life.over() && !life.begin());
+}
+
+#[test]
+fn one_after_the_other() {
+    let (answers, seen) = talk(&long(), orders(&[Order::Begin, remove("hklm64:A"), remove("hklm64:B")]));
+    assert!(matches!(answers[2], Answer::Refused { why: Refusal::Busy }));
+    assert_eq!(seen, ["hklm64:A"]);
+}
+
+/// Many installers start their program at the end. That must not hold up the rest.
+#[test]
+fn what_stays_behind_holds_up_nobody() {
+    let life = long();
+    let (answers, seen) = talk(&life, orders(&[Order::Begin, remove("hklm64:A"), Order::LetGo, remove("hklm64:B")]));
+    assert!(!answers.iter().any(|a| matches!(a, Answer::Refused { .. })));
+    assert_eq!(seen, ["hklm64:A", "hklm64:B"]);
+    // Both still run when the line breaks, and need their files.
+    assert!(life.leaves());
+    let life = long();
+    talk(&life, orders(&[Order::Begin, Order::End]));
+    assert!(!life.leaves());
+}
+
+/// A run without an end does not keep the rights for good.
+#[test]
+fn a_run_cannot_last_for_ever() {
+    let life = Life::new(Duration::from_secs(900), Duration::from_millis(30));
+    assert!(life.begin());
+    std::thread::sleep(Duration::from_millis(60));
+    let (answers, seen) = talk(&life, orders(&[remove("hklm64:A"), update("Git.Git")]));
+    assert!(answers.iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Late })) && answers.len() == 2);
+    assert!(seen.is_empty());
+    life.end();
+    assert!(life.over());
+}
+
+#[test]
+fn anything_else_ends_the_connection() {
+    let framed = |text: &str| [&(text.len() as u32).to_le_bytes(), text.as_bytes()].concat();
+    let bad = [
+        framed(r#"{"order":"run","file":"C:\\Windows\\System32\\cmd.exe"}"#),
+        framed(r#"{"order":"remove","id":"hklm64:A","arguments":"/x"}"#),
+        framed(r#"{"order":"update","id":"Git.Git","location":"C:\\x"}"#),
+        framed(r#"{"order":"update","id":"Git.Git","kind":"install"}"#),
+        framed(r#"{"order":"install","id":"Git.Git"}"#),
+        framed("nonsense"),
+        u32::MAX.to_le_bytes().to_vec(),
+        vec![1],
+    ];
+    for bytes in bad {
+        let after = [orders(&[Order::Begin]), bytes, orders(&[remove("hklm64:A")])].concat();
+        let (answers, seen) = talk(&long(), after);
+        assert_eq!(answers.len(), 1);
+        assert!(seen.is_empty());
+    }
+}

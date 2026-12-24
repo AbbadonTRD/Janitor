@@ -1,0 +1,613 @@
+#right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* The title stands on one line with the one of the page. */
+  padding: 16px var(--edge) 20px;
+  min-height: 0;
+  overflow: auto;
+}
+#right > * {
+  flex: none;
+}
+#right h2 {
+  font: 600 24px/1.2 var(--font-large);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+/* The name leads to its row. */
+.named {
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+}
+.named:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+#right h2.long {
+  font-size: 17px;
+  letter-spacing: 0;
+}
+.about,
+.do,
+.do [role='group'] {
+  display: grid;
+  gap: 12px;
+}
+.about p + p {
+  margin-top: -8px;
+}
+.do:empty {
+  display: none;
+}
+.do b {
+  font-weight: 600;
+}
+.muted {
+  color: var(--muted);
+}
+
+/* What is read in at the moment */
+.reading p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.track {
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  overflow: hidden;
+}
+.track div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bar);
+  transition: width 0.3s linear;
+}
+.progress {
+  display: grid;
+  gap: 8px;
+}
+.progress .track {
+  height: 6px;
+  border-radius: 3px;
+}
+.progress p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.progress p .small {
+  flex: none;
+}
+/* Nobody knows how long it takes, so the bar only shows that something goes on. */
+.track .unknown {
+  width: 34%;
+  animation: wander 1.7s ease-in-out infinite alternate;
+}
+@keyframes wander {
+  from {
+    translate: -20%;
+  }
+  to {
+    translate: 214%;
+  }
+}
+
+/* What happens now. Its text turns like a cube, so nothing may be cut while it stands out. */
+.progress .now,
+.now {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.now > .small {
+  flex: none;
+}
+.flip {
+  display: grid;
+  min-width: 0;
+  perspective: 260px;
+}
+.flip > span {
+  grid-area: 1 / 1;
+  min-width: 0;
+  backface-visibility: hidden;
+}
+
+/* A small picture of the bar at the bottom of the screen, with the sign that blinks there. */
+.taskbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+.taskbar i {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.taskbar b {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-accent);
+  animation: blink 1.1s ease-in-out infinite alternate;
+}
+.taskbar svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.2;
+}
+@keyframes blink {
+  to {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+}
+
+/* The run while the person does something else: one line at the bottom of the window. */
+.stripped {
+  --strip: 52px;
+}
+#strip {
+  position: relative;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 52px;
+  padding: 0 var(--edge);
+  border-top: 1px solid var(--seam);
+  background: var(--surface);
+}
+#strip > .track {
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 3px;
+  border-radius: 0;
+}
+/* So thin, a light accent would hardly be seen on light metal. */
+#strip > .track div {
+  background: var(--accent-text);
+}
+#strip > b {
+  flex: 0 1 auto;
+  max-width: 38%;
+  font-weight: 600;
+}
+#strip > .now {
+  flex: 1;
+  justify-content: start;
+}
+#strip .flip > span,
+#strip .later {
+  white-space: nowrap;
+}
+#strip > .button {
+  flex: none;
+  min-height: 32px;
+  padding: 3px 16px;
+}
+#strip > .drop {
+  margin-left: -10px;
+}
+.narrow #strip {
+  gap: 14px;
+}
+.narrow #strip .later {
+  display: none;
+}
+
+/* Every line of buttons begins on one side and ends on the other, however many there are. */
+#right .do .buttons {
+  gap: 8px;
+}
+#right .do .button {
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+/* Way out of a result */
+.back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-height: 28px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.back:hover {
+  color: var(--text);
+}
+.back svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.4;
+  transition: translate 0.2s var(--curve);
+}
+.back:hover svg {
+  translate: -2px;
+}
+
+/* Scrolls on its own, title and buttons stay in view. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#right > .body {
+  flex: 0 1 auto;
+  min-height: 96px;
+  overflow: auto;
+}
+
+#right > .body > * {
+  flex: none;
+}
+/* More below fades out instead of being cut. At the end, or when all of it fits, nothing fades. */
+@property --fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+#right > :is(.body, .picked) {
+  mask: linear-gradient(#000 calc(100% - var(--fade)), transparent);
+  animation: fade linear;
+  animation-timeline: scroll(self);
+}
+@keyframes fade {
+  0%,
+  85% {
+    --fade: 36px;
+  }
+  100% {
+    --fade: 0px;
+  }
+}
+/* What happens one after another: a sign for every step, and a thread that leads to the next. */
+.steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 14px;
+  padding-bottom: 14px;
+}
+.steps li:last-child {
+  padding-bottom: 0;
+}
+.steps li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 7.5px;
+  top: 24px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--line);
+}
+.steps svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  stroke-width: 1.2;
+  color: var(--muted);
+}
+/* Here the person has something to do. */
+.steps .yours svg {
+  color: var(--accent-text);
+}
+.steps b,
+.run b {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.steps span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* The programs of a run: the name below the title, on the other side how it went. */
+#right > .run {
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+.run li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 2px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.run li > :not(b, .mark) {
+  grid-column: 1 / -1;
+}
+.run li > span:not(.mark) {
+  font-size: 13px;
+  color: var(--muted);
+}
+.run li:not(.current, :has(.mark)) b {
+  font-weight: 400;
+}
+.run li.current b {
+  color: var(--accent-text);
+}
+.run .link {
+  justify-self: start;
+  font-size: 13px;
+  text-align: left;
+}
+.run .notice {
+  margin-top: 6px;
+}
+.mark {
+  align-self: center;
+  color: var(--muted);
+}
+.mark.good {
+  color: var(--accent-text);
+}
+.mark svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.6;
+}
+.notes {
+  display: grid;
+  gap: 8px;
+}
+/* Stays in the page when empty, so that a new note is read out. */
+.notes:empty {
+  margin-top: -16px;
+}
+.notice {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+/* Something went wrong, a hint has no frame. */
+.notice[role='alert'] {
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+}
+.notice b {
+  font-weight: 600;
+}
+.notice .button {
+  margin-top: 12px;
+}
+
+/* Everything to think about first, in one place: what it is, and beside it what can be done. */
+.heed {
+  padding-block: 4px;
+}
+.heed li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+}
+.heed li + li {
+  border-top: 1px solid var(--line);
+}
+.heed p {
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#right .heed .button {
+  flex: none;
+  min-height: 32px;
+  margin: 0 0 0 auto;
+  padding: 3px 14px;
+}
+
+/* A long selection scrolls on its own, title and buttons stay. */
+.picked {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+#right > .picked {
+  flex: 0 1 auto;
+  min-height: 128px;
+  overflow: auto;
+}
+.picked li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.find {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border-radius: 4px;
+}
+/* Its cross ends on the line, the room around it goes on. */
+.drop {
+  width: 32px;
+  height: 32px;
+  margin-right: -11px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.find:hover .clip {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.drop:hover {
+  color: var(--text);
+}
+:root[data-keys] .find:focus-visible,
+:root[data-keys] .drop:focus-visible {
+  outline-offset: -2px;
+}
+.drop svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1.4;
+}
+
+/* Glass 2: the panel over the list in a narrow window. Title on the left, buttons beside it, the rest below in columns. */
+.narrow #right {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + var(--strip, 0px));
+  z-index: 5;
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+  gap: 0 24px;
+  /* A row of the list stays in sight above it, so that it is clear what this is about. */
+  max-height: min(calc(100% - 316px - var(--strip, 0px)), 440px);
+  padding: 16px var(--edge);
+  border-radius: 12px;
+  background: var(--glass-panel);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow:
+    var(--shadow),
+    inset 0 0 0 1px var(--rim);
+}
+/* A row can end exactly at the edge. This sign says that there is more below, and goes at the end. */
+.narrow #right {
+  timeline-scope: --more;
+}
+.narrow #right > .body {
+  scroll-timeline: --more;
+}
+.narrow #right::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  width: 7px;
+  height: 7px;
+  margin-left: -4px;
+  border: solid var(--muted);
+  border-width: 0 1.4px 1.4px 0;
+  rotate: 45deg;
+  opacity: 0;
+  pointer-events: none;
+  animation: more linear;
+  animation-timeline: --more;
+}
+@keyframes more {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.narrow #right h2 {
+  font-size: 20px;
+}
+.narrow #right h2.long {
+  font-size: 16px;
+}
+.narrow #right > * {
+  grid-column: 1 / -1;
+}
+.narrow #right > .about {
+  grid-area: 1 / 1;
+  gap: 6px;
+  align-content: start;
+  /* The title stands at the height of the first button. */
+  padding-top: 5px;
+}
+.narrow .about p + p {
+  margin-top: -4px;
+}
+.narrow #right:not(:has(> .do)) > .about {
+  grid-column: 1 / -1;
+}
+.narrow #right > .do {
+  grid-area: 1 / 2;
+  align-content: start;
+  justify-items: end;
+  max-width: 340px;
+  gap: 8px;
+}
+/* The way out stands beside the title, however much comes below that. */
+.narrow .back {
+  min-height: 34px;
+}
+.narrow #right > .body {
+  gap: 14px;
+}
+.narrow .heed li {
+  padding: 6px 0;
+}
+.narrow #right .do .buttons {
+  justify-content: end;
+}
+.narrow #right .do .button {
+  flex: 0 1 auto;
+  min-height: 36px;
+  padding: 6px 16px;
+}
+.narrow #right > :is(.progress, .reading) {
+  grid-row: 2;
+  margin-top: 12px;
+}
+.narrow #right > .body {
+  grid-row: 3;
+  min-height: 0;
+  margin-top: 12px;
+}
+.narrow #right > .notes {
+  grid-row: 4;
+  margin-top: 12px;
+}
+.narrow #right .steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 20px;
+}
+.narrow .steps li {
+  gap: 12px;
+  padding: 0;
+}
+.narrow .steps li::before {
+  display: none;
+}
+.narrow #right :is(.run, .picks) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0 24px;
+}
+.narrow #right > :is(.notes:empty, .picked),
+.narrow #right.quiet {
+  display: none;
+}
+.narrow :is(.rows, .settings) {
+  padding-bottom: calc(var(--panel, 0px) + 28px);
+  scroll-padding-bottom: calc(var(--panel, 0px) + 28px);
+}

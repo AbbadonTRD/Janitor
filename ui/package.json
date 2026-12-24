@@ -1,0 +1,27 @@
+{
+  "name": "janitor-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "svelte-check --fail-on-warnings",
+    "test": "vitest run",
+    "build": "npm run check && npm test && vite build",
+    "build:fixture": "vite build --mode fixture --outDir dist-fixture",
+    "app": "npm run build && cd ../app && tauri build --no-bundle",
+    "setup": "node setup.js",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "^24",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

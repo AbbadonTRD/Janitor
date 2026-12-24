@@ -1,0 +1,265 @@
+//! What the page of the setup can ask for. All of it runs without administrator rights.
+
+use crate::payload;
+use crate::place::{self, ENTRY};
+use crate::work::{self, Phase, Stopped, Task};
+use janitor_core::environment::{data_dir, display_language, region};
+use janitor_core::icon;
+use janitor_core::merge::{scan, Context};
+use janitor_core::model::{Group, Program};
+use janitor_core::storage::{Icon, Plate, Settings, Storage};
+use janitor_core::store;
+use janitor_helper::{trust, APP};
+use janitor_removal::process::question;
+use janitor_safety::backup::Backups;
+use janitor_safety::search::Places;
+use percent_encoding::percent_decode_str;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Mutex, PoisonError};
+use tauri::http::{header, Request, Response, StatusCode};
+use tauri::{AppHandle, Emitter, Manager, State};
+use windows::core::HSTRING;
+use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+/// On each side of Janitor. More than fit, the list runs on below its edge.
+const NEIGHBOURS: usize = 9;
+
+#[derive(Default)]
+pub struct Setup {
+    icons: Mutex<Vec<Icon>>,
+    /// The other process changes files right now.
+    pub busy: AtomicBool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    Install,
+    Update,
+    /// The same version again.
+    Repair,
+    /// What is installed is newer than this setup.
+    Newer,
+    Remove,
+    /// The remover, but there is nothing.
+    Nothing,
+}
+
+fn mode(brings: bool, installed: Option<&str>, own: &str) -> Mode {
+    match (brings, installed) {
+        (false, None) => Mode::Nothing,
+        (false, Some(_)) => Mode::Remove,
+        (true, None) => Mode::Install,
+        (true, Some(version)) => match payload::compare(version, own) {
+            Some(std::cmp::Ordering::Equal) => Mode::Repair,
+            Some(std::cmp::Ordering::Greater) => Mode::Newer,
+            _ => Mode::Update,
+        },
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Start {
+    mode: Mode,
+    installed: Option<String>,
+    version: &'static str,
+    folder: String,
+    size_kb: u64,
+    free_kb: u64,
+    /// Janitor runs and will be closed.
+    open: bool,
+    backups: usize,
+    settings: Settings,
+    display_language: String,
+    region: String,
+}
+
+fn installed() -> Option<String> {
+    let key = windows_registry::LOCAL_MACHINE.open(ENTRY).ok()?;
+    Some(key.get_string("DisplayVersion").unwrap_or_default())
+}
+
+fn entry_kb() -> Option<u64> {
+    Some(windows_registry::LOCAL_MACHINE.open(ENTRY).ok()?.get_u32("EstimatedSize").ok()?.into())
+}
+
+fn free_kb(folder: &std::path::Path) -> u64 {
+    let drive = folder.ancestors().last().unwrap_or(folder);
+    let mut free = 0;
+    // SAFETY: Windows fills the number.
+    let _ = unsafe { GetDiskFreeSpaceExW(&HSTRING::from(drive), Some(&mut free), None, None) };
+    free / 1024
+}
+
+#[tauri::command(async)]
+pub fn start() -> Result<Start, String> {
+    let folder = place::folder().map_err(|e| e.to_string())?;
+    let installed = installed();
+    let data = data_dir();
+    let brings = payload::is_there();
+    Ok(Start {
+        mode: mode(brings, installed.as_deref(), payload::VERSION),
+        version: payload::VERSION,
+        size_kb: if brings { payload::size_kb() } else { entry_kb().unwrap_or(0) },
+        free_kb: free_kb(&folder),
+        open: work::is_open(&folder),
+        folder: folder.to_string_lossy().into_owned(),
+        backups: if installed.is_some() {
+            Backups::new(data.join("Backups"), Places::system(), janitor_core::registry::Roots::system()).list().len()
+        } else {
+            0
+        },
+        // Looks like the Janitor somebody has already. Nothing is created here before the person agrees.
+        settings: if Storage::exists(&data) { Storage::open(&data).0.settings() } else { Settings::default() },
+        installed,
+        display_language: display_language(),
+        region: region(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    name: String,
+    size_kb: Option<u64>,
+    /// Number of its picture, see `picture`.
+    icon: usize,
+    plate: Plate,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Programs {
+    count: usize,
+    above: Vec<Row>,
+    below: Vec<Row>,
+}
+
+/// Splits what the page may show into before and after Janitor.
+fn around(mut programs: Vec<Program>) -> (Vec<Program>, Vec<Program>) {
+    programs.retain(|p| matches!(p.group, Group::Apps | Group::Games));
+    programs.sort_by_cached_key(|p| p.name.to_lowercase());
+    let (mut before, after): (Vec<_>, Vec<_>) = programs.into_iter().partition(|p| p.name.to_lowercase().as_str() < "janitor");
+    before.reverse();
+    (before, after)
+}
+
+/// The real programs of this PC, read only.
+#[tauri::command(async)]
+pub fn programs(setup: State<Setup>) -> Programs {
+    let context = Context::system();
+    let mut all = scan(&context).programs;
+    all.extend(store::read(&context.rules, &all).unwrap_or_default());
+    // Janitor itself has its own row.
+    all.retain(|p| p.name != "Janitor");
+    let count = all.len();
+    let (before, after) = around(all);
+    let rows = |programs: Vec<Program>| -> Vec<Row> {
+        let shown = programs.into_iter().filter_map(|p| {
+            let icon = icon::load(&icon::source(&p)?, &*context.files)?;
+            let mut icons = setup.icons.lock().unwrap_or_else(PoisonError::into_inner);
+            let plate = icon.plate;
+            icons.push(icon);
+            Some(Row { name: p.name, size_kb: p.size_kb, icon: icons.len() - 1, plate })
+        });
+        shown.take(NEIGHBOURS).collect()
+    };
+    let mut above = rows(before);
+    above.reverse();
+    Programs { count, above, below: rows(after) }
+}
+
+/// `http://icon.localhost/<number>`
+pub fn picture(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let path = percent_decode_str(request.uri().path().trim_start_matches('/')).decode_utf8_lossy();
+    let setup = app.state::<Setup>();
+    let icons = setup.icons.lock().unwrap_or_else(PoisonError::into_inner);
+    let found = path.parse::<usize>().ok().and_then(|i| icons.get(i));
+    let mut response = Response::new(found.map(|i| i.png.clone()).unwrap_or_default());
+    *response.status_mut() = if found.is_some() { StatusCode::OK } else { StatusCode::NOT_FOUND };
+    response.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("image/png"));
+    response
+}
+
+fn go(app: &AppHandle, task: Task) -> Result<(), Stopped> {
+    let setup = app.state::<Setup>();
+    let folder =
+        place::folder().map_err(|e| Stopped::Failed(crate::place::Failure::Windows(e.to_string())))?;
+    let result = work::run(task, &folder, &mut |phase| {
+        setup.busy.store(matches!(phase, Phase::Working(_)), Relaxed);
+        let _ = app.emit("phase", phase);
+    });
+    setup.busy.store(false, Relaxed);
+    result
+}
+
+#[tauri::command(async)]
+pub fn install(app: AppHandle, desktop: bool) -> Result<(), Stopped> {
+    go(&app, Task::Install { desktop })
+}
+
+/// The settings and backups belong to this account, so they go here, and only after Janitor is gone.
+#[tauri::command(async)]
+pub fn remove(app: AppHandle, all: bool) -> Result<bool, Stopped> {
+    go(&app, Task::Remove)?;
+    let data = data_dir();
+    if !all || !data.exists() {
+        return Ok(true);
+    }
+    // The profile of the browser inside Janitor may need a moment until nobody holds it.
+    for _ in 0..20 {
+        if std::fs::remove_dir_all(&data).is_ok() || !data.exists() {
+            return Ok(true);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    Ok(false)
+}
+
+/// Brings the question of Windows to the front, if it hides behind something.
+#[tauri::command(async)]
+pub fn show_question() -> bool {
+    question().is_some_and(|q| q.show())
+}
+
+/// Without administrator rights, even if somebody started this setup with them.
+#[tauri::command(async)]
+pub fn open_janitor() -> bool {
+    let Ok(folder) = place::folder() else { return false };
+    let program = folder.join(APP);
+    let mut command = if trust::is_administrator() {
+        let mut explorer = std::process::Command::new(PathBuf::from(janitor_removal::system::system_folder()).with_file_name("explorer.exe"));
+        explorer.arg(&program);
+        explorer
+    } else {
+        std::process::Command::new(&program)
+    };
+    command.current_dir(&folder).spawn().is_ok()
+}
+
+#[tauri::command]
+pub fn show(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_what_to_offer() {
+        assert_eq!(mode(true, None, "0.2.0"), Mode::Install);
+        assert_eq!(mode(true, Some("0.1.0"), "0.2.0"), Mode::Update);
+        assert_eq!(mode(true, Some("0.2.0"), "0.2.0"), Mode::Repair);
+        assert_eq!(mode(true, Some("0.10.0"), "0.2.0"), Mode::Newer);
+        // Something is there, but nobody knows which one.
+        assert_eq!(mode(true, Some(""), "0.2.0"), Mode::Update);
+        assert_eq!(mode(false, Some("0.2.0"), "0.2.0"), Mode::Remove);
+        assert_eq!(mode(false, None, "0.2.0"), Mode::Nothing);
+    }
+}

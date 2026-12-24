@@ -1,0 +1,119 @@
+{
+  "displayLanguage": "de-CH",
+  "icons": [
+    {
+      "id": "hklm64:Steam App 10",
+      "plate": "white"
+    }
+  ],
+  "origin": "existing",
+  "programs": [
+    {
+      "command": "\"C:\\Program Files\\Sample\\uninstall.exe\"",
+      "group": "games",
+      "iconSource": "C:\\Program Files\\Sample\\sample.exe,0",
+      "id": "hklm64:Steam App 10",
+      "installed": "2026-08-13",
+      "kind": "steam",
+      "location": "C:\\Program Files\\Sample",
+      "name": "Sample Game",
+      "publisher": "Sample Ltd",
+      "quietCommand": null,
+      "removal": "steam",
+      "sizeKb": 204800,
+      "sizeMeasured": false,
+      "version": "1.2.3"
+    },
+    {
+      "command": "\"C:\\Program Files\\Sample\\uninstall.exe\"",
+      "group": "runtimes",
+      "iconSource": "C:\\Program Files\\Sample\\sample.exe,0",
+      "id": "hklm64:{0}",
+      "installed": "2026-08-13",
+      "kind": "msi",
+      "location": "C:\\Program Files\\Sample",
+      "name": "Sample Runtime",
+      "publisher": "Sample Ltd",
+      "quietCommand": "MsiExec.exe /X{0} /qn",
+      "removal": "silent",
+      "sizeKb": 204800,
+      "sizeMeasured": true,
+      "version": "1.2.3"
+    },
+    {
+      "command": "\"C:\\Program Files\\Sample\\uninstall.exe\"",
+      "group": "drivers",
+      "iconSource": "C:\\Program Files\\Sample\\sample.exe,0",
+      "id": "hklm32:Driver",
+      "installed": "2026-08-13",
+      "kind": "other",
+      "location": "C:\\Program Files\\Sample",
+      "name": "Sample Driver",
+      "publisher": "Sample Ltd",
+      "quietCommand": null,
+      "removal": "ownWindow",
+      "sizeKb": 204800,
+      "sizeMeasured": false,
+      "version": "1.2.3"
+    },
+    {
+      "command": "\"C:\\Program Files\\Sample\\uninstall.exe\"",
+      "group": "apps",
+      "iconSource": "C:\\Program Files\\Sample\\sample.exe,0",
+      "id": "hkcu:Tool_is1",
+      "installed": "2026-08-13",
+      "kind": "inno",
+      "location": "C:\\Program Files\\Sample",
+      "name": "Sample Tool",
+      "publisher": "Sample Ltd",
+      "quietCommand": null,
+      "removal": "driveMissing",
+      "sizeKb": 204800,
+      "sizeMeasured": false,
+      "version": "1.2.3"
+    },
+    {
+      "command": null,
+      "group": "apps",
+      "iconSource": null,
+      "id": "hklm32:Leftover",
+      "installed": null,
+      "kind": "other",
+      "location": null,
+      "name": "Sample Leftover",
+      "publisher": null,
+      "quietCommand": null,
+      "removal": "entryOnly",
+      "sizeKb": null,
+      "sizeMeasured": false,
+      "version": null
+    }
+  ],
+  "region": "de-CH",
+  "settings": {
+    "align": "left",
+    "brightness": "auto",
+    "color": "night",
+    "columns": [
+      96,
+      72,
+      82,
+      136
+    ],
+    "customColor": "#d2478f",
+    "installHelp": true,
+    "introSeen": false,
+    "keepBackups": 30,
+    "language": null,
+    "offUpdates": [],
+    "panes": {
+      "left": 196,
+      "right": 320
+    },
+    "sort": {
+      "ascending": false,
+      "field": "size"
+    },
+    "window": null
+  }
+}

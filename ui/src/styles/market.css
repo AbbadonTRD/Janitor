@@ -1,0 +1,258 @@
+/* Apps to install. The marks sit in the metal like engravings, without a field behind them. */
+.market {
+  --head: 104px;
+  position: absolute;
+  inset: 0;
+}
+.market .rows {
+  padding-inline: var(--edge);
+}
+.market h2 {
+  margin: 24px 0 8px;
+  font: 600 17px/1.3 var(--font-large);
+}
+.over {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.over .link {
+  flex: none;
+  font-size: 13px;
+}
+.market .empty {
+  padding-inline: 0;
+}
+.market .empty:empty {
+  display: none;
+}
+.tiles,
+.sets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 12px;
+  margin-inline: -8px;
+}
+.sets {
+  margin-top: 8px;
+}
+.market .over + .small {
+  margin-top: -4px;
+}
+.market .rows > .tiles:first-child {
+  margin-top: 12px;
+}
+.tile {
+  display: flex;
+  align-items: start;
+  gap: 14px;
+  width: 100%;
+  height: 100%;
+  min-height: 60px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  transition: background-color 0.15s var(--curve);
+}
+.tile .words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.tile .small {
+  overflow-wrap: anywhere;
+}
+.tile b,
+.sets b {
+  font-weight: 600;
+}
+.tile > :first-child {
+  margin-top: 6px;
+}
+.tile > svg:last-child {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 13px;
+  stroke-width: 1.6;
+  color: var(--muted);
+}
+.tile.there {
+  color: var(--muted);
+}
+.tile.there > svg:last-child {
+  color: var(--accent-text);
+}
+:is(button.tile, .sets button):hover {
+  background: var(--hover);
+}
+:is(button.tile, .sets button).chosen {
+  background: var(--row);
+}
+:is(button.tile, .sets button).chosen:not([aria-disabled='true']):hover {
+  background: var(--choice);
+}
+/* Chosen is a filled mark, the mouse over it only a hint of a field. */
+:is(button.tile, .sets button).chosen > svg:last-of-type {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+button.tile.chosen > svg:last-child {
+  margin: 11px -2px 0;
+}
+.sets .chosen > svg {
+  margin-top: 1px;
+}
+:is(button.tile, .sets button)[aria-disabled='true'] {
+  cursor: default;
+}
+:is(button.tile, .sets button)[aria-disabled='true']:not(.chosen) {
+  background: none;
+}
+:root[data-keys] :is(button.tile, .sets button):focus-visible {
+  outline-offset: -2px;
+}
+
+.mark-of {
+  flex: none;
+  fill: currentColor;
+  stroke: none;
+}
+
+.sets button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  align-content: start;
+  gap: 8px 14px;
+  width: 100%;
+  height: 100%;
+  padding: 12px 8px;
+  border-radius: 8px;
+  transition: background-color 0.15s var(--curve);
+}
+.sets button > svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  stroke-width: 1.6;
+  color: var(--muted);
+}
+.sets :is(.chosen, .there) > svg {
+  color: var(--accent-text);
+}
+.sets span {
+  grid-column: 1 / -1;
+}
+.sets .marks {
+  display: flex;
+  gap: 12px;
+  height: 20px;
+}
+.names + .small {
+  margin-top: -4px;
+}
+.sets [aria-disabled='true'] {
+  color: var(--muted);
+}
+
+.shop .body > p {
+  color: var(--muted);
+}
+/* A friend explains it. Whoever knows it puts it away for good. */
+.help {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.help h3 {
+  margin: 0;
+  padding-right: 28px;
+  font: 600 16px/1.3 var(--font-large);
+}
+.help .drop {
+  position: absolute;
+  top: 10px;
+  right: 0;
+}
+dl,
+dd {
+  margin: 0;
+}
+.help dl {
+  padding-top: 12px;
+}
+.help dt {
+  font-weight: 600;
+}
+.help dd {
+  font-size: 13px;
+  color: var(--muted);
+}
+.help dd + dt {
+  margin-top: 12px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+.pick .clip {
+  flex: 1;
+}
+.link {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.shop details {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.link[aria-disabled='true'] {
+  color: var(--muted);
+  text-decoration-color: transparent;
+  cursor: default;
+}
+/* Opens from line to line, with the sign on the right like everywhere else. */
+.shop summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 24px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.shop summary svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  stroke-width: 1.4;
+  color: var(--muted);
+  transition: rotate 0.2s var(--curve);
+}
+.shop [open] > summary svg {
+  rotate: 180deg;
+}
+.shop summary:hover svg {
+  color: var(--text);
+}
+.shop pre {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--field);
+  font: 12px/1.5 'Cascadia Mono', Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}

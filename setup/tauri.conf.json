@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Janitor Setup",
+  "mainBinaryName": "janitor-setup",
+  "version": "0.1.0",
+  "identifier": "ch.janitor.setup",
+  "build": { "frontendDist": "../ui/dist-setup" },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: http://icon.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": { "active": false, "icon": ["../app/icons/icon.ico"] }
+}

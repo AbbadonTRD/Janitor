@@ -1,0 +1,579 @@
+/** What Rust sends, see core/src/start_data.rs and core/src/run.rs. contract/start-data.json keeps both sides honest. */
+
+export const LANGUAGES = ['de', 'en', 'fr', 'it'] as const;
+export const BRIGHTNESS = ['auto', 'light', 'dark'] as const;
+export const COLORS = ['night', 'green', 'indigo', 'blue', 'teal', 'amber', 'coral', 'magenta', 'graphite', 'custom'] as const;
+export const GROUPS = ['games', 'apps', 'drivers', 'runtimes'] as const;
+export const REMOVALS = ['entryOnly', 'steam', 'silent', 'ownWindow', 'driveMissing'] as const;
+export const SORT_FIELDS = ['name', 'version', 'size', 'installed', 'removal'] as const;
+const KINDS = ['msi', 'inno', 'steam', 'store', 'wingetPortable', 'other'] as const;
+const ORIGINS = ['new', 'existing', 'replaced', 'newerVersion', 'locked'] as const;
+const PLATES = ['none', 'white', 'black'] as const;
+const SCOPES = ['user', 'machine', 'unknown'] as const;
+export const APP_GROUPS = ['browsers', 'communication', 'media', 'games', 'office', 'tools', 'code'] as const;
+const DEVICES = ['graphics', 'chipset', 'network', 'sound'] as const;
+const DEVICE_STATES = ['current', 'new', 'nothingNewer', 'notFound', 'couldNotCheck', 'askVendor', 'notChecked'] as const;
+const OPENS = ['adrenalin', 'amdInstallManager', 'intel', 'nvidia', 'windowsUpdate'] as const;
+const JUNK = ['temp', 'browserCaches', 'updaters', 'crashes', 'shaders', 'bin'] as const;
+const STAGES = ['registry', 'store', 'icons', 'sizes', 'done'] as const;
+const RUN_KINDS = ['remove', 'update', 'install', 'restore'] as const;
+const RUN_PHASES = ['consent', 'backup', 'askNoPoint', 'working', 'done', 'denied', 'nothingSaved'] as const;
+const ITEM_STATES = ['waiting', 'running', 'done', 'stillThere', 'skipped', 'failed', 'notSaved', 'restart'] as const;
+const BLOCKED = ['needsSetup', 'driveMissing', 'noCommand', 'itself'] as const;
+const RESTORE_POINTS = ['made', 'exists', 'off', 'failed'] as const;
+
+export type Language = (typeof LANGUAGES)[number];
+export type Brightness = (typeof BRIGHTNESS)[number];
+export type ColorName = (typeof COLORS)[number];
+export type Group = (typeof GROUPS)[number];
+export type Removal = (typeof REMOVALS)[number];
+export type SortField = (typeof SORT_FIELDS)[number];
+export type Origin = (typeof ORIGINS)[number];
+export type Plate = (typeof PLATES)[number];
+export type AppGroup = (typeof APP_GROUPS)[number];
+export type DeviceState = (typeof DEVICE_STATES)[number];
+export type JunkKind = (typeof JUNK)[number];
+export type RunKind = (typeof RUN_KINDS)[number];
+export type RunPhase = (typeof RUN_PHASES)[number];
+export type ItemState = (typeof ITEM_STATES)[number];
+/** `finish` closes the result. It is a command of its own in Rust. */
+export type Answer = 'goOn' | 'cancel' | 'again' | 'skip' | 'stopAll' | 'pause' | 'showWindow' | 'wait' | 'endAndGoOn' | 'finish';
+export type Root = 'hklm64' | 'hklm32' | 'hkcu' | 'store';
+
+export interface Program {
+  id: string;
+  name: string;
+  version: string | null;
+  publisher: string | null;
+  sizeKb: number | null;
+  sizeMeasured: boolean;
+  /** YYYY-MM-DD */
+  installed: string | null;
+  location: string | null;
+  command: string | null;
+  quietCommand: string | null;
+  iconSource: string | null;
+  kind: (typeof KINDS)[number];
+  group: Group;
+  removal: Removal;
+}
+
+export interface Sort {
+  field: SortField;
+  ascending: boolean;
+}
+
+export interface Panes {
+  left: number;
+  right: number;
+}
+
+/** How the columns stand, except for the name. */
+export const ALIGNS = ['left', 'center', 'right'] as const;
+export type Align = (typeof ALIGNS)[number];
+
+export interface WindowState {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized: boolean;
+}
+
+export interface Settings {
+  /** null follows Windows. */
+  language: Language | null;
+  brightness: Brightness;
+  color: ColorName;
+  customColor: string;
+  /** null puts the window back to its first size and place. */
+  window: WindowState | null;
+  panes: Panes;
+  /** Version, size, installed, removal. The name takes the rest. */
+  columns: number[];
+  align: Align;
+  sort: Sort;
+  /** Updates by id the person does not want. */
+  offUpdates: string[];
+  /** Days, null keeps them forever. */
+  keepBackups: 30 | 90 | null;
+  /** The introduction was finished or skipped. */
+  introSeen: boolean;
+  /** The explanation on the page with the apps is still open. */
+  installHelp: boolean;
+}
+
+export interface IconMessage {
+  id: string;
+  plate: Plate;
+}
+
+export interface StartData {
+  programs: Program[];
+  icons: IconMessage[];
+  settings: Settings;
+  displayLanguage: string;
+  region: string;
+  origin: Origin;
+}
+
+export interface Change {
+  added: Program[];
+  changed: Program[];
+  removed: string[];
+}
+
+export interface PreviewItem {
+  id: string;
+  removal: Removal;
+  /** null: no settings found. */
+  settingsKb: number | null;
+  /** Names of its processes that are open. */
+  running: string[];
+  /** Windows asks for permission for this one. */
+  asksAgain: boolean;
+  /** Games that go together with this launcher. */
+  games: string[];
+  /** Why it cannot be removed. needsSetup: only its entry is left, and that belongs to the whole PC. */
+  blocked: (typeof BLOCKED)[number] | null;
+}
+
+/** The numbers count only what is not blocked. */
+export interface RemovePreview {
+  items: PreviewItem[];
+  /** All windows that open, those of Steam included. */
+  windows: number;
+  neededKb: number;
+  freeKb: number;
+  /** One single question at the start. Without it the app asks itself. */
+  asksWindows: boolean;
+}
+
+export interface RunItem {
+  id: string;
+  name: string;
+  removal: Removal | null;
+  state: ItemState;
+  from: string | null;
+  to: string | null;
+  /** A code such as `running:Notes` or `exit:1603`. */
+  note: string | null;
+}
+
+/** What the person has to do in the window of someone else. */
+export interface Guide {
+  vendor: string;
+  /** Exact label, only if it is known. */
+  button: string | null;
+  quiet: boolean;
+  /** There is a window that can be brought to the front. */
+  window: boolean;
+  /** Names of all programs this one window removes. */
+  covers: string[];
+}
+
+export const LIVE_STEPS = ['preparing', 'downloading', 'installing', 'checking'] as const;
+/** What happens to the current item right now. Only what was really seen. */
+export interface Live {
+  step: (typeof LIVE_STEPS)[number];
+  doneKb: number;
+  /** 0: unknown. */
+  totalKb: number;
+}
+
+export interface Run {
+  id: number;
+  kind: RunKind;
+  at: string;
+  phase: RunPhase;
+  items: RunItem[];
+  current: number | null;
+  guide: Guide | null;
+  live: Live | null;
+  pausing: boolean;
+  restorePoint: (typeof RESTORE_POINTS)[number] | null;
+  backup: number | null;
+  /** Programs that disappeared without being asked for. */
+  alsoGone: string[];
+}
+
+/** What happens around a run and that no program tells. */
+export interface Outside {
+  /** Windows waits for an answer, often only blinking in the taskbar. */
+  asks: { file: string | null } | null;
+  /** Another installation has its turn on this PC. */
+  others: boolean;
+}
+
+export interface Reading {
+  stage: (typeof STAGES)[number];
+  done: number;
+  total: number;
+  milliseconds: number;
+}
+
+/** Program ids. */
+export interface Traits {
+  autostart: string[];
+  browsers: string[];
+}
+
+/** KB per program id, only what runs. */
+export type Memory = Record<string, number>;
+
+export interface Update {
+  id: string;
+  source: string;
+  name: string;
+  from: string;
+  to: string;
+  scope: (typeof SCOPES)[number];
+  unknownVersion: boolean;
+  running: string[];
+  /** Its id in the program list. */
+  program: string | null;
+}
+
+export interface CatalogApp {
+  id: string;
+  name: string;
+  group: AppGroup | null;
+  publisher: string | null;
+  version: string | null;
+  /** Installed version, empty if that is unknown. */
+  installed: string | null;
+}
+
+/** What the vendor says about an app. */
+export interface About {
+  text: string | null;
+  license: string | null;
+  homepage: string | null;
+}
+
+/** What the PowerShell window says around the commands. */
+export interface WindowWords {
+  title: string;
+  intro: string;
+  done: string;
+  failed: string;
+}
+
+export interface Junk {
+  id: JunkKind;
+  kb: number;
+  files: number;
+  /** Selected at the start. */
+  usual: boolean;
+  /** Names of open programs whose files stay. */
+  open: string[];
+}
+
+export interface Device {
+  id: string;
+  kind: (typeof DEVICES)[number];
+  name: string;
+  vendor: string;
+  version: string;
+  date: string | null;
+  state: DeviceState;
+  /** A version, or a date where Windows Update offers something. */
+  latest: string | null;
+  /** When the vendor or Windows Update was asked. */
+  checked: string | null;
+  opens: (typeof OPENS)[number];
+}
+
+export interface Cleaned {
+  kb: number;
+  files: number;
+  /** Files in use or not allowed. */
+  kept: number;
+}
+
+export interface BackupProgram {
+  id: string;
+  name: string;
+  version: string | null;
+  hasSettings: boolean;
+  restored: boolean;
+  installed: boolean;
+}
+
+/** `id` is the `backup` of the run it belongs to. */
+export interface Backup {
+  id: number;
+  at: string;
+  sizeKb: number;
+  programs: BackupProgram[];
+}
+
+export interface Listeners {
+  change(change: Change): void;
+  icons(icons: IconMessage[]): void;
+  /** Windows did not return the programs of these. */
+  unreadable(roots: Root[]): void;
+  /** The whole run after every change. */
+  run(run: Run | null): void;
+  outside(outside: Outside): void;
+  /** The person wants to close Janitor in the middle of a run. */
+  closing(): void;
+  /** The list is brought up to date in the background. */
+  reading(reading: Reading): void;
+  traits(traits: Traits): void;
+  /** Every few seconds while it is watched. */
+  memory(memory: Memory): void;
+}
+
+export interface Bridge {
+  start(): Promise<StartData>;
+  refresh(): Promise<void>;
+  mark(name: 'page' | 'list'): void;
+  set<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void>;
+  listen(listeners: Listeners): Promise<void>;
+  previewRemove(ids: string[]): Promise<RemovePreview>;
+  /** Rejects with a code. */
+  startRemove(ids: string[]): Promise<void>;
+  answer(answer: Answer): Promise<void>;
+  /** Ends what can be ended and closes Janitor. */
+  leave(): Promise<void>;
+  /** The answer to `closing` was no. */
+  stay(): Promise<void>;
+  /** The run that is going on. */
+  run(): Promise<Run | null>;
+  /** Asks the program to close. false: it is still open. */
+  closeProgram(id: string): Promise<boolean>;
+  openFolder(id: string): Promise<void>;
+  watchMemory(on: boolean): Promise<void>;
+  updates(): Promise<Update[]>;
+  startUpdate(ids: string[]): Promise<void>;
+  /** The picked apps without asking winget, so without versions. */
+  catalogAtOnce(): Promise<CatalogApp[]>;
+  catalog(): Promise<CatalogApp[]>;
+  searchCatalog(query: string): Promise<CatalogApp[]>;
+  startInstall(ids: string[], words: WindowWords): Promise<void>;
+  /** Nothing if winget does not know it. */
+  about(id: string): Promise<About | null>;
+  /** The page `about` named. */
+  openHomepage(id: string): Promise<void>;
+  junk(): Promise<Junk[]>;
+  /** These three are refused with `busy` during a run. */
+  clean(ids: JunkKind[]): Promise<Cleaned>;
+  restoreSettings(backup: number, program: string): Promise<void>;
+  deleteBackup(id: number): Promise<void>;
+  /** What was found out last, at once. */
+  devices(): Promise<Device[]>;
+  /** Asks the vendors, about half a minute. Without `again` an answer of today is enough. */
+  checkDevices(again: boolean): Promise<Device[]>;
+  openDevice(opens: Device['opens']): Promise<void>;
+  history(): Promise<Run[]>;
+  backups(): Promise<Backup[]>;
+  /** Address of the picture. A new revision makes the page load it again. */
+  icon(id: string, revision: number): string;
+  window: {
+    minimize(): void;
+    maximize(): void;
+    close(): void;
+    onMaximized(tell: (maximized: boolean) => void): void;
+  };
+}
+
+type Check = (value: unknown, path: string) => void;
+
+function fail(path: string): never {
+  throw new TypeError(`Unexpected value: ${path || 'start data'}`);
+}
+const text: Check = (v, path) => typeof v === 'string' || fail(path);
+const flag: Check = (v, path) => typeof v === 'boolean' || fail(path);
+const number: Check = (v, path) => Number.isFinite(v) || fail(path);
+const orNull = (check: Check): Check => (v, path) => v === null || check(v, path);
+const oneOf = (allowed: readonly string[]): Check => (v, path) => allowed.includes(v as string) || fail(path);
+const list = (check: Check, length?: number): Check => (v, path) => {
+  if (!Array.isArray(v) || (length !== undefined && v.length !== length)) fail(path);
+  v.forEach((item, i) => check(item, `${path}[${i}]`));
+};
+const object = (fields: Record<string, Check>): Check => (v, path) => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) fail(path);
+  for (const [key, check] of Object.entries(fields)) check((v as Record<string, unknown>)[key], path ? `${path}.${key}` : key);
+};
+
+const program = object({
+  id: text,
+  name: text,
+  version: orNull(text),
+  publisher: orNull(text),
+  sizeKb: orNull(number),
+  sizeMeasured: flag,
+  installed: orNull(text),
+  location: orNull(text),
+  command: orNull(text),
+  quietCommand: orNull(text),
+  iconSource: orNull(text),
+  kind: oneOf(KINDS),
+  group: oneOf(GROUPS),
+  removal: oneOf(REMOVALS),
+} satisfies Record<keyof Program, Check>);
+
+const settings = object({
+  language: orNull(oneOf(LANGUAGES)),
+  brightness: oneOf(BRIGHTNESS),
+  color: oneOf(COLORS),
+  customColor: text,
+  window: orNull(object({ x: number, y: number, width: number, height: number, maximized: flag } satisfies Record<keyof WindowState, Check>)),
+  panes: object({ left: number, right: number } satisfies Record<keyof Panes, Check>),
+  columns: list(number, 4),
+  align: oneOf(ALIGNS),
+  sort: object({ field: oneOf(SORT_FIELDS), ascending: flag } satisfies Record<keyof Sort, Check>),
+  offUpdates: list(text),
+  introSeen: flag,
+  installHelp: flag,
+  keepBackups: orNull((v, path) => v === 30 || v === 90 || fail(path)),
+} satisfies Record<keyof Settings, Check>);
+
+const startData = object({
+  programs: list(program),
+  icons: list(object({ id: text, plate: oneOf(PLATES) })),
+  settings,
+  displayLanguage: text,
+  region: text,
+  origin: oneOf(ORIGINS),
+} satisfies Record<keyof StartData, Check>);
+
+/** Throws with the name of the first wrong field. */
+export function checkStartData(value: unknown): StartData {
+  startData(value, '');
+  return value as StartData;
+}
+
+const removePreview = object({
+  items: list(
+    object({
+      id: text,
+      removal: oneOf(REMOVALS),
+      settingsKb: orNull(number),
+      running: list(text),
+      asksAgain: flag,
+      games: list(text),
+      blocked: orNull(oneOf(BLOCKED)),
+    } satisfies Record<keyof PreviewItem, Check>),
+  ),
+  windows: number,
+  neededKb: number,
+  freeKb: number,
+  asksWindows: flag,
+} satisfies Record<keyof RemovePreview, Check>);
+
+const outside = object({ asks: orNull(object({ file: orNull(text) })), others: flag } satisfies Record<keyof Outside, Check>);
+export function checkOutside(value: unknown): Outside {
+  outside(value, 'outside');
+  return value as Outside;
+}
+
+const run = object({
+  id: number,
+  kind: oneOf(RUN_KINDS),
+  at: text,
+  phase: oneOf(RUN_PHASES),
+  items: list(
+    object({
+      id: text,
+      name: text,
+      removal: orNull(oneOf(REMOVALS)),
+      state: oneOf(ITEM_STATES),
+      from: orNull(text),
+      to: orNull(text),
+      note: orNull(text),
+    } satisfies Record<keyof RunItem, Check>),
+  ),
+  current: orNull(number),
+  guide: orNull(object({ vendor: text, button: orNull(text), quiet: flag, window: flag, covers: list(text) } satisfies Record<keyof Guide, Check>)),
+  live: orNull(object({ step: oneOf(LIVE_STEPS), doneKb: number, totalKb: number } satisfies Record<keyof Live, Check>)),
+  pausing: flag,
+  restorePoint: orNull(oneOf(RESTORE_POINTS)),
+  backup: orNull(number),
+  alsoGone: list(text),
+} satisfies Record<keyof Run, Check>);
+
+export function checkRemovePreview(value: unknown): RemovePreview {
+  removePreview(value, 'preview');
+  return value as RemovePreview;
+}
+
+export function checkRun(value: unknown): Run | null {
+  orNull(run)(value, 'run');
+  return value as Run | null;
+}
+
+const reading = object({ stage: oneOf(STAGES), done: number, total: number, milliseconds: number } satisfies Record<keyof Reading, Check>);
+const traits = object({ autostart: list(text), browsers: list(text) } satisfies Record<keyof Traits, Check>);
+const memory: Check = (v, path) => {
+  object({})(v, path);
+  for (const [id, kb] of Object.entries(v as object)) number(kb, `${path}.${id}`);
+};
+const updates = list(
+  object({
+    id: text,
+    source: text,
+    name: text,
+    from: text,
+    to: text,
+    scope: oneOf(SCOPES),
+    unknownVersion: flag,
+    running: list(text),
+    program: orNull(text),
+  } satisfies Record<keyof Update, Check>),
+);
+const catalog = list(
+  object({
+    id: text,
+    name: text,
+    group: orNull(oneOf(APP_GROUPS)),
+    publisher: orNull(text),
+    version: orNull(text),
+    installed: orNull(text),
+  } satisfies Record<keyof CatalogApp, Check>),
+);
+const junk = list(object({ id: oneOf(JUNK), kb: number, files: number, usual: flag, open: list(text) } satisfies Record<keyof Junk, Check>));
+const devices = list(
+  object({
+    id: text,
+    kind: oneOf(DEVICES),
+    name: text,
+    vendor: text,
+    version: text,
+    date: orNull(text),
+    state: oneOf(DEVICE_STATES),
+    latest: orNull(text),
+    checked: orNull(text),
+    opens: oneOf(OPENS),
+  } satisfies Record<keyof Device, Check>),
+);
+const cleaned = object({ kb: number, files: number, kept: number } satisfies Record<keyof Cleaned, Check>);
+const backups = list(
+  object({
+    id: number,
+    at: text,
+    sizeKb: number,
+    programs: list(
+      object({ id: text, name: text, version: orNull(text), hasSettings: flag, restored: flag, installed: flag } satisfies Record<keyof BackupProgram, Check>),
+    ),
+  } satisfies Record<keyof Backup, Check>),
+);
+
+const checked =
+  <T>(check: Check, name: string) =>
+  (value: unknown): T => {
+    check(value, name);
+    return value as T;
+  };
+export const checkReading = checked<Reading>(reading, 'reading');
+export const checkTraits = checked<Traits>(traits, 'traits');
+export const checkMemory = checked<Memory>(memory, 'memory');
+export const checkUpdates = checked<Update[]>(updates, 'updates');
+export const checkCatalog = checked<CatalogApp[]>(catalog, 'catalog');
+export const checkAbout = checked<About | null>(orNull(object({ text: orNull(text), license: orNull(text), homepage: orNull(text) } satisfies Record<keyof About, Check>)), 'about');
+export const checkJunk = checked<Junk[]>(junk, 'junk');
+export const checkDeviceList = checked<Device[]>(devices, 'devices');
+export const checkCleaned = checked<Cleaned>(cleaned, 'cleaned');
+export const checkBackups = checked<Backup[]>(backups, 'backups');
+export const checkHistory = checked<Run[]>(list(run), 'history');

@@ -1,0 +1,339 @@
+//! Asks winget what it knows. Installs nothing.
+
+use crate::apps::built_in;
+use crate::bindings::Microsoft::Management::Deployment::*;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED,
+};
+use windows_core::{Interface, GUID, HSTRING};
+
+const MANAGER: GUID = GUID::from_u128(0xC53A4F16_787E_42A4_B304_29EFFB4BF597);
+const FIND: GUID = GUID::from_u128(0x572DED96_9C60_4526_8F92_EE7D91D38C1A);
+const COMPOSITE: GUID = GUID::from_u128(0x526534B8_7E46_47C8_8416_B1685C327D37);
+const FILTER: GUID = GUID::from_u128(0xD02C9DAF_99DC_429C_B503_4E504E4AB000);
+const MOST_HITS: u32 = 20;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("winget did not answer: {0}")]
+    Windows(#[from] windows_core::Error),
+    #[error("the source did not connect: {0}")]
+    Connection(i32),
+    #[error("the search failed: {0}")]
+    Search(i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Scope {
+    User,
+    Machine,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Update {
+    pub id: String,
+    pub source: String,
+    pub name: String,
+    pub from: String,
+    pub to: String,
+    pub scope: Scope,
+    pub unknown_version: bool,
+    /// Names in the registry and the Store that belong to it.
+    #[serde(skip)]
+    pub keys: Vec<String>,
+    /// Only for portable packages: where it lies now.
+    #[serde(skip)]
+    pub location: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub group: Option<String>,
+    pub publisher: Option<String>,
+    pub version: Option<String>,
+    pub installed: Option<String>,
+}
+
+fn create<T: Interface>(class: &GUID) -> windows_core::Result<T> {
+    // SAFETY: COM is ready on this thread, the class belongs to winget. Repeating the first call is harmless.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        CoCreateInstance(class, None, CLSCTX_LOCAL_SERVER)
+    }
+}
+
+fn connect(behavior: CompositeSearchBehavior) -> Result<PackageCatalog, Error> {
+    let manager: PackageManager = create(&MANAGER)?;
+    let options: CreateCompositePackageCatalogOptions = create(&COMPOSITE)?;
+    options.Catalogs()?.Append(
+        &manager.GetPredefinedPackageCatalog(PredefinedPackageCatalog::OpenWindowsCatalog)?,
+    )?;
+    options.SetCompositeSearchBehavior(behavior)?;
+    let result = manager
+        .CreateCompositePackageCatalog(&options)?
+        .ConnectAsync()?
+        .join()?;
+    match result.Status()? {
+        ConnectResultStatus::Ok => Ok(result.PackageCatalog()?),
+        status => Err(Error::Connection(status.0)),
+    }
+}
+
+fn find(
+    catalog: &PackageCatalog,
+    options: &FindPackagesOptions,
+) -> Result<Vec<CatalogPackage>, Error> {
+    let result = catalog.FindPackages(options)?;
+    let status = result.Status()?;
+    if status != FindPackagesResultStatus::Ok {
+        return Err(Error::Search(status.0));
+    }
+    let matches = result.Matches()?;
+    // Going through it with `for` fails with E_NOINTERFACE, winget only answers single questions.
+    (0..matches.Size()?)
+        .map(|i| Ok(matches.GetAt(i)?.CatalogPackage()?))
+        .collect()
+}
+
+fn filter(
+    field: PackageMatchField,
+    option: PackageFieldMatchOption,
+    value: &str,
+) -> windows_core::Result<PackageMatchFilter> {
+    let filter: PackageMatchFilter = create(&FILTER)?;
+    filter.SetField(field)?;
+    filter.SetOption(option)?;
+    filter.SetValue(&HSTRING::from(value))?;
+    Ok(filter)
+}
+
+/// Everything winget has something newer for. An error never means that all is up to date.
+pub fn updates() -> Result<Vec<Update>, Error> {
+    let packages = find(
+        &connect(CompositeSearchBehavior::LocalCatalogs)?,
+        &create(&FIND)?,
+    )?;
+    let next = AtomicUsize::new(0);
+    // Each question goes to another process, so several at once are faster.
+    let parts: Vec<Result<Vec<Update>, Error>> = std::thread::scope(|scope| {
+        let work = || {
+            // SAFETY: once per thread, before anything else.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            let mut found = Vec::new();
+            while let Some(package) = packages.get(next.fetch_add(1, Ordering::Relaxed)) {
+                if package.IsUpdateAvailable()? {
+                    found.push(update(package)?);
+                }
+            }
+            Ok(found)
+        };
+        let threads: Vec<_> = (0..8).map(|_| scope.spawn(work)).collect();
+        threads
+            .into_iter()
+            .map(|t| t.join().expect("no panic while reading"))
+            .collect()
+    });
+    let mut all = Vec::new();
+    for part in parts {
+        all.extend(part?);
+    }
+    all.sort_by_key(|u| u.name.to_lowercase());
+    Ok(all)
+}
+
+fn update(package: &CatalogPackage) -> Result<Update, Error> {
+    let installed = package.InstalledVersion()?;
+    let detail = |field| {
+        installed
+            .GetMetadata(field)
+            .map(|v| v.to_string())
+            .unwrap_or_default()
+    };
+    let from = installed.Version()?.to_string();
+    let mut keys = Vec::new();
+    for list in [installed.ProductCodes(), installed.PackageFamilyNames()]
+        .into_iter()
+        .flatten()
+    {
+        keys.extend(
+            (0..list.Size()?)
+                .filter_map(|i| list.GetAt(i).ok())
+                .map(|k| k.to_string()),
+        );
+    }
+    let portable =
+        detail(PackageVersionMetadataField::InstallerType).eq_ignore_ascii_case("portable");
+    Ok(Update {
+        id: package.Id()?.to_string(),
+        source: "winget".into(),
+        name: package.Name()?.to_string(),
+        to: package.DefaultInstallVersion()?.Version()?.to_string(),
+        scope: match detail(PackageVersionMetadataField::InstalledScope)
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "user" => Scope::User,
+            "machine" => Scope::Machine,
+            _ => Scope::Unknown,
+        },
+        unknown_version: from.is_empty()
+            || from.eq_ignore_ascii_case("unknown")
+            || from.starts_with('<'),
+        location: Some(detail(PackageVersionMetadataField::InstalledLocation))
+            .filter(|l| portable && !l.is_empty()),
+        from,
+        keys,
+    })
+}
+
+/// The hand-picked apps with their newest version, in their own order.
+pub fn picked() -> Result<Vec<Entry>, Error> {
+    let options: FindPackagesOptions = create(&FIND)?;
+    let apps = built_in();
+    for app in &apps {
+        options.Selectors()?.Append(&filter(
+            PackageMatchField::Id,
+            PackageFieldMatchOption::EqualsCaseInsensitive,
+            &app.id,
+        )?)?;
+    }
+    let found = find(
+        &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
+        &options,
+    )?;
+    let mut known: HashMap<String, Entry> = found
+        .iter()
+        .filter_map(|p| entry(p).ok())
+        .map(|e| (e.id.to_lowercase(), e))
+        .collect();
+    Ok(apps
+        .into_iter()
+        .map(|app| {
+            let found = known.remove(&app.id.to_lowercase());
+            let (publisher, version, installed) = found.map_or((None, None, None), |e| {
+                (e.publisher, e.version, e.installed)
+            });
+            Entry {
+                id: app.id,
+                name: app.name,
+                group: Some(app.group),
+                publisher,
+                version,
+                installed,
+            }
+        })
+        .collect())
+}
+
+/// The whole catalog, at most 20 hits.
+pub fn search(query: &str) -> Result<Vec<Entry>, Error> {
+    let query = query.trim();
+    if query.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let options: FindPackagesOptions = create(&FIND)?;
+    options.Selectors()?.Append(&filter(
+        PackageMatchField::CatalogDefault,
+        PackageFieldMatchOption::ContainsCaseInsensitive,
+        query,
+    )?)?;
+    options.SetResultLimit(MOST_HITS)?;
+    let found = find(
+        &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
+        &options,
+    )?;
+    Ok(found.iter().filter_map(|p| entry(p).ok()).collect())
+}
+
+/// Installed version and the newer one, if there is one.
+pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
+    let options: FindPackagesOptions = create(&FIND)?;
+    options.Selectors()?.Append(&filter(
+        PackageMatchField::Id,
+        PackageFieldMatchOption::EqualsCaseInsensitive,
+        id,
+    )?)?;
+    let found = find(
+        &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
+        &options,
+    )?;
+    let Some(package) = found.first() else {
+        return Ok((None, None));
+    };
+    let entry = entry(package)?;
+    let newer = entry.installed.is_some() && package.IsUpdateAvailable()?;
+    Ok((entry.installed, entry.version.filter(|_| newer)))
+}
+
+/// What the vendor says about an app, in the language of Windows if there is one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct About {
+    pub text: Option<String>,
+    pub license: Option<String>,
+    /// Only secure addresses.
+    pub homepage: Option<String>,
+}
+
+pub fn about(id: &str) -> Result<Option<About>, Error> {
+    let options: FindPackagesOptions = create(&FIND)?;
+    options.Selectors()?.Append(&filter(
+        PackageMatchField::Id,
+        PackageFieldMatchOption::EqualsCaseInsensitive,
+        id,
+    )?)?;
+    let found = find(
+        &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
+        &options,
+    )?;
+    let Some(package) = found.first() else {
+        return Ok(None);
+    };
+    let data = package
+        .DefaultInstallVersion()?
+        .GetCatalogPackageMetadata()?;
+    let text = |value: windows_core::Result<HSTRING>| {
+        value
+            .ok()
+            .map(|t| t.to_string().trim().to_owned())
+            .filter(|t| !t.is_empty())
+    };
+    let is_page = |a: &String| {
+        a.starts_with("https://") && !a.contains(|c: char| c.is_whitespace() || c == '"')
+    };
+    Ok(Some(About {
+        text: text(data.ShortDescription()).or_else(|| text(data.Description())),
+        license: text(data.License()),
+        homepage: text(data.PackageUrl())
+            .or_else(|| text(data.PublisherUrl()))
+            .filter(is_page),
+    }))
+}
+
+fn entry(package: &CatalogPackage) -> Result<Entry, Error> {
+    let newest = package.DefaultInstallVersion().ok();
+    let text = |value: windows_core::Result<HSTRING>| {
+        value.ok().map(|t| t.to_string()).filter(|t| !t.is_empty())
+    };
+    Ok(Entry {
+        id: package.Id()?.to_string(),
+        name: package.Name()?.to_string(),
+        group: None,
+        publisher: newest.as_ref().and_then(|v| text(v.Publisher())),
+        version: newest.as_ref().and_then(|v| text(v.Version())),
+        // Not installed is an empty pointer, which arrives as an error.
+        installed: package
+            .InstalledVersion()
+            .ok()
+            .and_then(|v| text(v.Version())),
+    })
+}

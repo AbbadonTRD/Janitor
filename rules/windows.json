@@ -1,0 +1,6 @@
+{
+  "shared": [
+    { "vendor": "Razer", "publisher": "^Razer( Inc\\.?)?$", "file": "\\\\Razer" }
+  ],
+  "launchers": ["^Steam$", "^Riot Game riot_client"]
+}
