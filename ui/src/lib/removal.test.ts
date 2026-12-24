@@ -90,13 +90,17 @@ const waits = { asks: { file: 'tool-setup.exe' }, others: false };
 test('the question of Windows comes before everything else', () => {
   const run = sampleRun({ kind: 'update', guide: guide({ quiet: true }) });
   const now = screen(run, join, 'Yes', waits);
-  expect(now).toMatchObject({ title: ['consent', { b: 'Yes' }], yours: true, asks: true });
-  expect(now.texts).toEqual([['asksFile', { x: 'tool-setup.exe' }], ['asksWhere']]);
+  expect(now).toMatchObject({ title: ['consent', { b: 'Yes' }], yours: true });
+  expect(now.texts).toEqual([['asksFile', { x: 'tool-setup.exe' }]]);
   expect(now.actions.map((a) => a.answer)).toEqual(['showQuestion', 'cancel']);
   // Also while Windows asks for the helper, before anything began.
   expect(screen({ ...run, phase: 'consent' }, join, 'Yes', waits).actions.map((a) => a.answer)).toEqual(['showQuestion']);
   expect(progress(run, String, waits).says).toEqual(['liveAsks']);
-  expect(screen(run, join, 'Yes', { asks: { file: null }, others: false }).texts[0]).toEqual(['asksNoFile']);
+  // Windows does not always name the file, then the program that has its turn says enough.
+  const unnamed = { asks: { file: null }, others: false };
+  const alpha = sampleRun({ kind: 'update', items: [runItem('Alpha', { state: 'running' })] });
+  expect(screen(alpha, join, 'Yes', unnamed).texts).toEqual([['asksFile', { x: 'Alpha' }]]);
+  expect(screen({ ...alpha, current: null }, join, 'Yes', unnamed).texts).toEqual([['asksNoFile']]);
   // The run is over, whatever Windows still shows.
   expect(screen(sampleRun({ phase: 'done', current: null }), join, 'Yes', waits).yours).toBe(false);
 });

@@ -8,7 +8,6 @@
   import Back from './Back.svelte';
   import ItemMark from './ItemMark.svelte';
   import RunLine from './RunLine.svelte';
-  import Taskbar from './Taskbar.svelte';
   import Track from './Track.svelte';
 
   let { run }: { run: Run } = $props();
@@ -57,10 +56,11 @@
 
 {#if !over}
   <div class="progress">
-    {#if now.asks}<Taskbar />{/if}
     <!-- While the person has to do something, nothing moves by itself. -->
-    {#if !now.yours}<Track {run} label={t(...now.title)} />{/if}
-    {#if !now.yours || now.asks}<RunLine {run} />{/if}
+    {#if !now.yours}
+      <Track {run} label={t(...now.title)} />
+      <RunLine {run} />
+    {/if}
     {#if !now.yours && run.items.length > 1 && run.current !== null}<p class="small num">{t('partOf', { n: run.current + 1, m: run.items.length })}</p>{/if}
   </div>
 {/if}

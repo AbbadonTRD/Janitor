@@ -58,7 +58,7 @@ const de = {
   stepClear: 'Verknüpfungen löschen',
   asking: 'Klick im Fenster von Windows auf Ja. Es kann hinter einem anderen Fenster liegen.',
   showQuestion: 'Fenster zeigen',
-  notShown: 'Klick unten in der Taskleiste auf das Symbol mit dem Schild, dann kommt das Fenster nach vorne.',
+  notShown: 'Windows hält die Frage im Hintergrund. Unten am Bildschirm, in der Taskleiste, blinkt ein graues Kästchen. Klick darauf.',
 
   installed: 'Janitor ist installiert',
   installedAfter: 'Er steht jetzt in der Liste, gleich nach {x}.',
@@ -145,7 +145,7 @@ const en: Texts = {
   stepClear: 'Delete shortcuts',
   asking: 'Click Yes in the window of Windows. It may be behind another window.',
   showQuestion: 'Show window',
-  notShown: 'Click the icon with the shield in the taskbar below, then the window comes to the front.',
+  notShown: 'Windows keeps the question in the back. At the bottom of the screen, in the taskbar, a grey square blinks. Click it.',
 
   installed: 'Janitor is installed',
   installedAfter: 'It is in the list now, right after {x}.',
@@ -229,7 +229,7 @@ const fr: Texts = {
   stepClear: 'Supprimer les raccourcis',
   asking: 'Clique sur Oui dans la fenêtre de Windows. Elle peut se trouver derrière une autre fenêtre.',
   showQuestion: 'Montrer la fenêtre',
-  notShown: "Clique en bas dans la barre des tâches sur l'icône avec le bouclier, et la fenêtre passe devant.",
+  notShown: "Windows garde la question à l'arrière-plan. En bas de l'écran, dans la barre des tâches, un carré gris clignote. Clique dessus.",
 
   installed: 'Janitor est installé',
   installedAfter: 'Il est maintenant dans la liste, juste après {x}.',
@@ -313,7 +313,7 @@ const it: Texts = {
   stepClear: 'Elimina i collegamenti',
   asking: "Fai clic su Sì nella finestra di Windows. Può trovarsi dietro un'altra finestra.",
   showQuestion: 'Mostra finestra',
-  notShown: "Fai clic in basso nella barra delle applicazioni sull'icona con lo scudo, così la finestra viene in primo piano.",
+  notShown: "Windows tiene la domanda in secondo piano. In basso sullo schermo, nella barra delle applicazioni, lampeggia un quadrato grigio. Cliccalo.",
 
   installed: 'Janitor è installato',
   installedAfter: "Ora è nell'elenco, subito dopo {x}.",

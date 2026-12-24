@@ -178,8 +178,6 @@ export interface Screen {
   actions: Action[];
   /** The person has to do something now. */
   yours: boolean;
-  /** It is the question of Windows. */
-  asks?: true;
 }
 
 /** Windows only lets the program in front do this, and after a click that is Janitor. */
@@ -220,14 +218,15 @@ export const again = (run: Run): string[] =>
 /** What the right column says about a run. */
 export function screen(run: Run, join: Join, yes: string, outside: Outside = QUIET_OUTSIDE): Screen {
   // Without an answer nothing goes on, so this comes before everything else.
-  if (outside.asks && !isOver(run))
+  if (outside.asks && !isOver(run)) {
+    const about = outside.asks.file ?? (run.current === null ? undefined : run.items[run.current]?.name);
     return {
       title: ['consent', { b: yes }],
-      texts: [outside.asks.file ? ['asksFile', { x: outside.asks.file }] : ['asksNoFile'], ['asksWhere']],
+      texts: [about ? ['asksFile', { x: about }] : ['asksNoFile']],
       actions: [SHOW_QUESTION, ...(run.phase === 'working' ? [cancel(run, false)] : [])],
       yours: true,
-      asks: true,
     };
+  }
   if (run.phase === 'working') return working(run, join, outside);
   return SCREENS[run.phase](run, join, yes);
 }

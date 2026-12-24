@@ -20,8 +20,9 @@ test('a question of Windows is announced at once, wherever the person is', async
   await send(page, 'outside', { asks: { file: 'alpha-setup.exe' }, others: false });
   await expect(right(page).getByRole('heading')).toHaveText('Click “Ja” in the Windows window');
   await expect(right(page)).toContainText('It is about alpha-setup.exe.');
-  await expect(right(page)).toContainText('taskbar');
-  await expect(right(page).locator('.taskbar')).toBeVisible();
+  // Said once is enough, and where to look only matters if the button does not help.
+  await expect(right(page)).not.toContainText('taskbar');
+  await expect(right(page)).not.toContainText('Windows is waiting for your yes');
   await right(page).getByRole('button', { name: 'Show the question' }).click();
   expect(await given(page, 'answer')).toEqual(['showQuestion']);
   // Nobody claims any more that there is nothing to do.
@@ -34,7 +35,7 @@ test('a question that Windows keeps in the back is not passed over in silence', 
   await open(page, { programs, run, settings: en, fail: { answer: 'hidden' } });
   await send(page, 'outside', { asks: { file: null }, others: false });
   await right(page).getByRole('button', { name: 'Show the question' }).click();
-  await expect(right(page).getByRole('alert')).toHaveText('Windows did not let it come forward. Click the grey square in the taskbar.');
+  await expect(right(page).getByRole('alert')).toHaveText('Windows keeps the question in the back. At the bottom of the screen, in the taskbar, a grey square blinks. Click it.');
   await send(page, 'outside', { asks: null, others: false });
   await expect(right(page).getByRole('alert')).toHaveCount(0);
 });
