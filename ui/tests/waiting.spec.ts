@@ -150,11 +150,10 @@ test('what failed can be tried again', async ({ page }) => {
   expect(await given(page, 'startUpdate')).toEqual([['Sample.Alpha']]);
 });
 
-test('an installation that failed is tried again in a window that speaks the language of the person', async ({ page }) => {
+test('an installation that failed is tried again', async ({ page }) => {
   await open(page, { programs, catalog, run: { ...over('failed', 'offline'), kind: 'install' }, settings: en });
   await right(page).getByRole('button', { name: 'Try again' }).click();
-  const [call] = await page.evaluate(() => window.__CALLS__.filter(([name]) => name === 'startInstall'));
-  expect(call).toEqual(['startInstall', ['Sample.Alpha'], expect.objectContaining({ title: 'Janitor is installing apps' })]);
+  expect(await given(page, 'startInstall')).toEqual([['Sample.Alpha']]);
 });
 
 test('a result the person did not watch stays until it was seen', async ({ page }) => {

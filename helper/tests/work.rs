@@ -127,11 +127,14 @@ fn winget_comes_from_the_protected_folder() {
 
 #[test]
 fn winget_stays_with_the_whole_pc_and_never_asks() {
+    use janitor_core::run::RunKind;
     use janitor_helper::work::{winget_line, winget_removal};
-    let line = winget_line("Git.Git").unwrap();
-    assert!(line.starts_with("upgrade --id Git.Git --exact --source winget --silent"), "{line}");
-    assert!(line.contains("--scope machine") && line.contains("--disable-interactivity"), "{line}");
-    assert_eq!(winget_line("--all"), None);
+    for (kind, verb) in [(RunKind::Update, "upgrade"), (RunKind::Install, "install")] {
+        let line = winget_line(kind, "Git.Git").unwrap();
+        assert!(line.starts_with(&format!("{verb} --id Git.Git --exact --source winget --silent")), "{line}");
+        assert!(line.contains("--scope machine") && line.contains("--disable-interactivity"), "{line}");
+        assert_eq!(winget_line(kind, "--all"), None);
+    }
     assert_eq!(
         winget_removal("A\" --all \"B"),
         r#"uninstall --product-code "A --all B" --scope machine --silent --disable-interactivity --accept-source-agreements"#

@@ -130,6 +130,10 @@ impl Helper {
         self.start(&Order::Update { id: id.into() })
     }
 
+    pub fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
+        self.start(&Order::Install { id: id.into() })
+    }
+
     fn start(&self, order: &Order) -> Result<Box<dyn Job>, Refusal> {
         let result = self.ask(order);
         // Only one that Windows let in, not the ones of the tests.

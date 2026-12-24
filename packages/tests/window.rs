@@ -2,7 +2,7 @@
 
 use janitor_packages::codes::{outcome, Outcome};
 use janitor_core::run::{Live, Step};
-use janitor_packages::window::{read_screen, Window, Words};
+use janitor_packages::window::{read_screen, Window};
 use janitor_removal::flow::Job;
 use std::time::{Duration, Instant};
 
@@ -10,18 +10,7 @@ fn window(folder: &std::path::Path) -> Window {
     let winget = folder.join("it's winget.cmd");
     // Repeats what it got and ends with a code that winget really uses.
     std::fs::write(&winget, "@echo %*>>\"%~dp0got.txt\"\r\n@if \"%3\"==\"Bad.App\" exit /b -1978335189\r\n@if \"%3\"==\"Slow.App\" ping -n 30 127.0.0.1 >nul\r\n@if \"%3\"==\"Big.App\" (echo Downloading & echo   ####  5.20 MB / 9.30 MB & ping -n 3 127.0.0.1 >nul & echo   ########  9.30 MB / 9.30 MB & echo Starting & ping -n 3 127.0.0.1 >nul)\r\n@exit /b 0\r\n").unwrap();
-    let words = Words {
-        title: "Janitor".into(),
-        intro: "It’s Janitor's \"window\"; exit".into(),
-        done: "Done".into(),
-        failed: "Not everything worked".into(),
-    };
-    Window::new(
-        winget.to_str().unwrap().into(),
-        folder.join("queue"),
-        words,
-        true,
-    )
+    Window::new(winget.to_str().unwrap().into(), folder.join("queue"))
     .unwrap()
 }
 
@@ -52,7 +41,7 @@ fn one_window_for_all_apps() {
             "install --id Bad.App --exact"
         ]
     );
-    window.finish(true);
+    window.finish();
 }
 
 fn wait(job: &mut dyn Job, mut until: impl FnMut(&mut dyn Job) -> bool) {
@@ -90,7 +79,7 @@ fn ending_one_app_goes_on_with_the_next_in_a_new_window() {
     wait(&mut *job, |_| got.is_file());
     job.end();
     assert_eq!(code(&window, "install --id Good.App"), 0);
-    window.finish(true);
+    window.finish();
 }
 
 #[test]

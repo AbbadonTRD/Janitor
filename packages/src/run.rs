@@ -33,13 +33,9 @@ pub fn arguments(kind: RunKind, p: &Package, exact: bool) -> Option<String> {
     if !is_id(&p.id) {
         return None;
     }
-    let (verb, hidden) = if kind == RunKind::Update {
-        ("upgrade", " --disable-interactivity")
-    } else {
-        ("install", "")
-    };
+    let verb = if kind == RunKind::Update { "upgrade" } else { "install" };
     let mut line = format!(
-        "{verb} --id {} --exact --source winget --silent{hidden} \
+        "{verb} --id {} --exact --source winget --silent --disable-interactivity \
          --accept-source-agreements --accept-package-agreements",
         p.id
     );
@@ -104,7 +100,7 @@ pub fn new_run(id: i64, at: String, kind: RunKind, packages: &[Package]) -> Run 
     }
 }
 
-/// An update of what is there for the whole PC goes through the helper. A folder of its own is a path, and those
+/// What is or will be there for the whole PC goes through the helper. A folder of its own is a path, and those
 /// never travel there.
 pub fn for_helper(p: &Package) -> bool {
     p.scope == Scope::Machine && p.location.is_none()
@@ -165,7 +161,7 @@ impl Flow<'_> {
         let failed = |note: String| (ItemState::Failed, Some(note));
         let (mut busy, mut exact) = (0, true);
         let helper = self.world.has_helper();
-        let mut administrator = helper && run.kind == RunKind::Update && for_helper(package);
+        let mut administrator = helper && for_helper(package);
         let mut swapped = false;
         loop {
             let Some(line) = arguments(run.kind, package, exact) else {
@@ -201,7 +197,7 @@ impl Flow<'_> {
                     (exact, administrator) = (false, false);
                 }
                 // winget itself says that it is the wrong side. Once, or it would go back and forth.
-                Outcome::NeedsAdministrator if helper && run.kind == RunKind::Update && !administrator && !swapped && package.location.is_none() => {
+                Outcome::NeedsAdministrator if helper && !administrator && !swapped && package.location.is_none() => {
                     (administrator, swapped) = (true, true);
                 }
                 Outcome::RefusesAdministrator if administrator && !swapped => {
@@ -295,7 +291,7 @@ impl Flow<'_> {
                     vendor: package.name.clone(),
                     button: None,
                     quiet: true,
-                    window: look.window || run.kind == RunKind::Install,
+                    window: look.window,
                     covers: vec![package.name.clone()],
                 });
                 (self.report)(run);

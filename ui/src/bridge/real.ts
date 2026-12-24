@@ -49,7 +49,7 @@ export function createReal(): Bridge {
     catalogAtOnce: async () => checkCatalog(await invoke('catalog_at_once')),
     catalog: async () => checkCatalog(await invoke('catalog')),
     searchCatalog: async (query) => checkCatalog(await invoke('search_catalog', { query })),
-    startInstall: (ids, words) => invoke('start_install', { ids, words }),
+    startInstall: (ids) => invoke('start_install', { ids }),
     about: async (id) => checkAbout(await invoke('about', { id })),
     openHomepage: (id) => invoke('open_homepage', { id }),
     junk: async () => checkJunk(await invoke('junk')),

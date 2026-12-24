@@ -24,6 +24,8 @@ export const catalog: CatalogApp[] = rules.apps.map((a) => ({
   publisher: 'Maker',
   version: '1.2.3',
   installed: ['Valve.Steam', 'Git.Git'].includes(a.id) ? '1' : null,
+  scope: ['Mozilla.Firefox', 'VideoLAN.VLC'].includes(a.id) ? 'machine' : 'unknown',
+  asksOnce: ['Mozilla.Firefox', 'VideoLAN.VLC'].includes(a.id),
 }));
 
 const items = [
@@ -239,7 +241,7 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
     },
   },
   marketFound: {
-    fixture: { catalog, found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: '3' }] },
+    fixture: { catalog, found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: '3', scope: 'unknown', asksOnce: false }] },
     go: async (page) => {
       await section(page, INSTALL).click();
       await page.keyboard.type('fire');

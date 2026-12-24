@@ -162,16 +162,16 @@ test('no scroll bar until somebody scrolls, then it can be dragged and closes no
 test('the explanation can be closed for good and comes back when asked', async ({ page }) => {
   await open(page, { catalog, settings: { language: 'en' } });
   await page.getByRole('button', { name: 'Install apps' }).click();
-  await expect(page.locator('#right')).toContainText('PowerShell');
+  await expect(page.locator('#right')).toContainText('How it works');
   await page.getByRole('button', { name: 'Hide this explanation' }).click();
-  await expect(page.locator('#right')).not.toContainText('PowerShell');
+  await expect(page.locator('#right')).not.toContainText('How it works');
   expect(await savedValue(page, 'installHelp')).toBe(false);
   // Nor does it come back as soon as something is chosen.
   await page.locator('.tiles').getByRole('checkbox', { name: 'VLC' }).click();
-  await expect(page.locator('#right')).not.toContainText('A text window');
+  await expect(page.locator('#right')).not.toContainText('How it works');
   await page.locator('.tiles').getByRole('checkbox', { name: 'VLC' }).click();
   await page.getByRole('button', { name: 'How does this work?' }).click();
-  await expect(page.locator('#right')).toContainText('PowerShell');
+  await expect(page.locator('#right')).toContainText('How it works');
   expect((await calls(page)).filter((c) => c === 'set installHelp')).toHaveLength(2);
 });
 

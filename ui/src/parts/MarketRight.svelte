@@ -19,6 +19,9 @@
   const about = $derived(only && market.about?.id === only.id ? market.about.is : null);
   const text = $derived(only ? (about?.text ?? describe(only.id)) : null);
 
+  /** Through the helper: then it is known for sure. */
+  const once = $derived(chosen.filter((c) => c.asksOnce).length);
+
   let copy = $state<'copy' | 'copied' | 'copyFailed'>('copy');
   $effect(() => {
     if (only) void market.ask(only.id);
@@ -29,7 +32,7 @@
   });
 
   async function copyCommands() {
-    copy = await navigator.clipboard.writeText(chosen.map((c) => command(c.id)).join('\r\n')).then(
+    copy = await navigator.clipboard.writeText(chosen.map(command).join('\r\n')).then(
       () => 'copied' as const,
       () => 'copyFailed' as const,
     );
@@ -66,8 +69,9 @@
     <div class="body">
       <Steps
         steps={[
-          ...(app.settings.installHelp ? [{ glyph: 'shell' as const, title: t('opensWindow'), text: t('opensWindowText') }] : []),
-          { glyph: 'ask', title: t('mayAskTitle'), text: t(chosen.length > 1 ? 'mayAskEach' : 'mayAskOnce'), yours: true },
+          once
+            ? { glyph: 'ask', title: t('asksOnce'), text: t(once === chosen.length ? 'asksOnceText' : 'asksOnceSome'), yours: true }
+            : { glyph: 'ask', title: t('mayAskTitle'), text: t(chosen.length > 1 ? 'mayAskEach' : 'mayAskOnce'), yours: true },
         ]}
       />
       <!-- Arrives later than the rest, so it stands where it moves no button. -->
@@ -89,7 +93,7 @@
       <p class="small">{t('terms')}</p>
       <details ontoggle={show}>
         <summary>{t('seeCommands', { n: chosen.length })}<Glyph name="down" /></summary>
-        <pre>{chosen.map((c) => command(c.id)).join('\n')}</pre>
+        <pre>{chosen.map(command).join('\n')}</pre>
         <button class="button" aria-live="polite" onclick={copyCommands}>{t(copy)}</button>
       </details>
     </div>
@@ -106,8 +110,8 @@
           <Steps
             steps={[
               { glyph: 'install', title: t('helpClick'), text: t('helpClickText'), yours: true },
-              { glyph: 'shell', title: t('opensWindow'), text: t('opensWindowText') },
-              { glyph: 'done', title: t('helpCloses'), text: t('helpClosesText') },
+              { glyph: 'ask', title: t('helpAsk', { b: app.yes }), text: t('helpAskText'), yours: true },
+              { glyph: 'done', title: t('helpDone'), text: t('helpDoneText') },
             ]}
           />
           <details ontoggle={show}>
@@ -115,8 +119,6 @@
             <dl>
               <dt>winget</dt>
               <dd>{t('whatWingetText')}</dd>
-              <dt>PowerShell</dt>
-              <dd>{t('whyShellText')}</dd>
               <dt>{t('isSafe')}</dt>
               <dd>{t('isSafeText')}</dd>
             </dl>

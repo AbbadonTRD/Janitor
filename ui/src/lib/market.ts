@@ -20,9 +20,9 @@ export const SETS: { name: Key; ids: string[] }[] = [
   { name: 'setCode', ids: ['Git.Git', 'Microsoft.VisualStudioCode', 'OpenJS.NodeJS.LTS', 'Python.Python.3.14', 'Docker.DockerDesktop'] },
 ];
 
-/** What runs in the window, word for word as in `packages/src/run.rs`. */
-export const command = (id: string): string =>
-  `winget install --id ${id} --exact --source winget --silent --accept-source-agreements --accept-package-agreements`;
+/** What runs, word for word as in `packages/src/run.rs`. */
+export const command = ({ id, scope }: Pick<CatalogApp, 'id' | 'scope'>): string =>
+  `winget install --id ${id} --exact --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements${scope === 'machine' ? ' --scope machine' : ''}`;
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 

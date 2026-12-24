@@ -131,7 +131,17 @@ impl Work for Machine {
     }
 
     fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
-        let line = winget_line(id).ok_or(Refusal::Invalid)?;
+        self.winget(RunKind::Update, id)
+    }
+
+    fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
+        self.winget(RunKind::Install, id)
+    }
+}
+
+impl Machine {
+    fn winget(&self, kind: RunKind, id: &str) -> Result<Box<dyn Job>, Refusal> {
+        let line = winget_line(kind, id).ok_or(Refusal::Invalid)?;
         let settings = winget_settings()?;
         let command = safe(&winget_file().ok_or(Refusal::NotMine(Because::NoWinget))?, line, true)?;
         let tree = started(Tree::start(&command.file, &command.arguments, true))?;
@@ -169,10 +179,10 @@ pub fn winget_removal(product: &str) -> String {
 
 /// Always for the whole PC. Without it winget would also take what the account has registered for
 /// itself, and run its command. Nobody sees the window, so it must never ask there.
-pub fn winget_line(id: &str) -> Option<String> {
+pub fn winget_line(kind: RunKind, id: &str) -> Option<String> {
     let package =
         Package { id: id.into(), name: String::new(), from: None, to: None, scope: Scope::Machine, location: None };
-    arguments(RunKind::Update, &package, true)
+    arguments(kind, &package, true)
 }
 
 /// winget without a window. Its numbers are out of sight, but what it does shows from outside.

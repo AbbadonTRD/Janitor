@@ -244,6 +244,9 @@ export interface CatalogApp {
   version: string | null;
   /** Installed version, empty if that is unknown. */
   installed: string | null;
+  scope: (typeof SCOPES)[number];
+  /** As with the updates. */
+  asksOnce: boolean;
 }
 
 /** What the vendor says about an app. */
@@ -251,14 +254,6 @@ export interface About {
   text: string | null;
   license: string | null;
   homepage: string | null;
-}
-
-/** What the PowerShell window says around the commands. */
-export interface WindowWords {
-  title: string;
-  intro: string;
-  done: string;
-  failed: string;
 }
 
 export interface Junk {
@@ -353,7 +348,7 @@ export interface Bridge {
   catalogAtOnce(): Promise<CatalogApp[]>;
   catalog(): Promise<CatalogApp[]>;
   searchCatalog(query: string): Promise<CatalogApp[]>;
-  startInstall(ids: string[], words: WindowWords): Promise<void>;
+  startInstall(ids: string[]): Promise<void>;
   /** Nothing if winget does not know it. */
   about(id: string): Promise<About | null>;
   /** The page `about` named. */
@@ -534,6 +529,8 @@ const catalog = list(
     publisher: orNull(text),
     version: orNull(text),
     installed: orNull(text),
+    scope: oneOf(SCOPES),
+    asksOnce: flag,
   } satisfies Record<keyof CatalogApp, Check>),
 );
 const junk = list(object({ id: oneOf(JUNK), kb: number, files: number, usual: flag, open: list(text) } satisfies Record<keyof Junk, Check>));

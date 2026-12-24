@@ -19,6 +19,8 @@ pub enum Order {
     Remove { id: String },
     /// Updates a package of winget that is there for the whole PC. It never installs anything new.
     Update { id: String },
+    /// Installs a package of winget for the whole PC, only from its own source.
+    Install { id: String },
     /// The app does not wait any longer for what was started last, for example because it left a
     /// program running.
     LetGo,

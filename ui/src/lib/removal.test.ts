@@ -147,7 +147,7 @@ test('updates and installs have words of their own', () => {
   const join = (names: string[]) => names.join();
   const items = [runItem('Alpha', { state: 'done' }), runItem('Beta', { state: 'failed', note: 'noEffect' })];
   expect(screen(sampleRun({ kind: 'update' }), join, 'Ja').title).toEqual(['updatingIt', { x: 'Alpha' }]);
-  expect(screen(sampleRun({ kind: 'install' }), join, 'Ja').texts).toContainEqual(['installInWindow']);
+  expect(screen(sampleRun({ kind: 'install' }), join, 'Ja').texts).toContainEqual(['nothingToDo']);
   const done = screen(sampleRun({ kind: 'install', phase: 'done', current: null, items }), join, 'Ja');
   expect([done.title, done.texts]).toEqual([['installedCount', { n: 1 }], [['notDone', { n: 1 }]]]);
   expect(itemState(items[0]!, sampleRun({ kind: 'update' }))).toBe('itemUpdated');

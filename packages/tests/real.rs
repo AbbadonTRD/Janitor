@@ -2,7 +2,7 @@
 
 use janitor_core::environment::winget;
 use janitor_packages::catalog::{Scope, about, look, picked, search, updates};
-use janitor_packages::window::{Window, Words};
+use janitor_packages::window::Window;
 
 /// Without this file next to the program the first call fails with 0x80073D54.
 fn prepare() {
@@ -46,6 +46,13 @@ fn reads_updates_and_finds_apps() {
         apps.iter().filter(|a| a.installed.is_some()).count()
     );
     assert!(missing.len() < 5);
+    // Decides who goes through the helper. These four stand for the ways vendors do it.
+    let scope = |id: &str| apps.iter().find(|a| a.id == id).unwrap().scope;
+    assert_eq!(scope("7zip.7zip"), Scope::Machine);
+    assert_eq!(scope("VideoLAN.VLC"), Scope::Machine);
+    assert_eq!(scope("Discord.Discord"), Scope::Unknown);
+    assert_eq!(scope("Microsoft.VisualStudioCode"), Scope::Unknown);
+    println!("for the whole PC: {}", apps.iter().filter(|a| a.scope == Scope::Machine).count());
 
     println!("{:?}", start.elapsed());
     let found = search("inkscape").unwrap();
@@ -71,18 +78,12 @@ fn describes_an_app() {
     assert!(about("No.Such.App.Anywhere").unwrap().is_none());
 }
 
-/// Opens the window for a moment and only asks winget about packages.
+/// Only asks winget about packages, out of sight.
 #[test]
-#[ignore = "opens a window, needs winget and the network"]
+#[ignore = "needs winget and the network"]
 fn the_real_winget_answers_in_the_window() {
     let folder = tempfile::tempdir().unwrap();
-    let words = Words {
-        title: "Janitor test".into(),
-        intro: "Only asks, installs nothing. Geprüft: ä ö ü é".into(),
-        done: "Done".into(),
-        failed: "Failed".into(),
-    };
-    let window = Window::new(winget().unwrap(), folder.path().join("queue"), words, false).unwrap();
+    let window = Window::new(winget().unwrap(), folder.path().join("queue")).unwrap();
     let code = |line: &str| {
         let mut job = window.start(line).unwrap();
         let start = std::time::Instant::now();
@@ -103,7 +104,7 @@ fn the_real_winget_answers_in_the_window() {
         code("show --id No.Such.App --exact --source winget"),
         0x8A15_0014
     );
-    window.finish(true);
+    window.finish();
     std::thread::sleep(std::time::Duration::from_secs(6));
 }
 
@@ -112,7 +113,6 @@ fn the_real_winget_answers_in_the_window() {
 #[ignore = "downloads one small installer into a temp folder"]
 fn progress_is_seen_out_of_sight_and_ending_leaves_nothing_behind() {
     let folder = tempfile::tempdir().unwrap();
-    let words = || Words { title: "Janitor test".into(), ..Default::default() };
     let line = |to: &str| {
         format!(
             "download --id Git.Git --exact --source winget --disable-interactivity \
@@ -120,7 +120,7 @@ fn progress_is_seen_out_of_sight_and_ending_leaves_nothing_behind() {
             folder.path().join(to).display()
         )
     };
-    let queue = Window::new(winget().unwrap(), folder.path().join("queue"), words(), true).unwrap();
+    let queue = Window::new(winget().unwrap(), folder.path().join("queue")).unwrap();
     let job = queue.start(&line("whole")).unwrap();
     let start = std::time::Instant::now();
     let mut seen = Vec::new();

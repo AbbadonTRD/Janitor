@@ -129,11 +129,13 @@ fn the_command_names_exactly_one_package() {
         line.ends_with(r#"--scope user --location "D:\Tools\Git""#),
         "{line}"
     );
-    // A new app installs in a window somebody watches, so winget may show its progress and ask.
-    let line = arguments(RunKind::Install, &p, false).unwrap();
-    assert!(
-        line.starts_with("install --id Git.Git --exact --source winget --silent --accept"),
-        "{line}"
+    // Nobody sees the window of a new app either, so winget must not ask there.
+    p.location = None;
+    p.scope = Scope::Unknown;
+    assert_eq!(
+        arguments(RunKind::Install, &p, true).unwrap(),
+        "install --id Git.Git --exact --source winget --silent --disable-interactivity \
+         --accept-source-agreements --accept-package-agreements"
     );
 }
 
@@ -429,12 +431,30 @@ fn without_a_scope_the_rights_are_gone() {
     assert_eq!(sides(true, &[DOES_NOT_FIT, 0], package("A.A", Scope::Machine)).0, [true, false]);
 }
 
-/// The helper only updates.
+/// The same rules as for updates, so several new apps bring up only one question.
 #[test]
-fn new_apps_never_go_through_the_helper() {
-    for codes in [&[0][..], &[NEEDS]] {
-        assert_eq!(sides_of(RunKind::Install, true, codes, package("A.A", Scope::Machine)).0, [false]);
-    }
+fn new_apps_for_the_whole_pc_go_through_the_helper() {
+    let install = |helper, codes: &[u32], scope| sides_of(RunKind::Install, helper, codes, package("A.A", scope));
+    let (sides, run) = install(true, &[0], Scope::Machine);
+    assert_eq!((sides, result(&run)), (vec![true], (ItemState::Done, None)));
+    assert_eq!(install(true, &[0], Scope::Unknown).0, [false]);
+    assert_eq!(install(false, &[0], Scope::Machine).0, [false]);
+    // Some do not want these rights, and winget only finds out while it installs.
+    assert_eq!(install(true, &[REFUSES, 0], Scope::Machine).0, [true, false]);
+    assert_eq!(install(true, &[NEEDS, 0], Scope::Unknown).0, [false, true]);
+}
+
+/// There is no window any more that somebody could look at.
+#[test]
+fn a_quiet_install_does_not_promise_a_window() {
+    let world = Fake { codes: RefCell::new(vec![None]), ..Default::default() };
+    let mut guides = Vec::new();
+    go_as(RunKind::Install, &world, &[package("A.A", Scope::Unknown)], |run| {
+        let guide = run.guide.as_ref()?;
+        guides.push(guide.window);
+        Some(Answer::EndAndGoOn)
+    });
+    assert_eq!(guides.first(), Some(&false));
 }
 
 /// Without "System" nothing for the whole PC ever went through the helper.

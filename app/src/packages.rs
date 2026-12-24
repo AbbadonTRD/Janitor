@@ -7,7 +7,7 @@ use janitor_core::environment::winget;
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Program, ProgramId};
 use janitor_core::refresh::lock;
-use janitor_core::run::{ItemState, Run, RunKind};
+use janitor_core::run::{Run, RunKind};
 use janitor_packages::apps::built_in;
 use janitor_packages::catalog::{self, About, Entry, Scope, Update};
 use janitor_helper::client::Helper;
@@ -16,7 +16,7 @@ use janitor_packages::run::{for_helper, new_run, Attempt, Flow, Package, World};
 use janitor_removal::flow::{Job, Timing};
 use janitor_removal::preview::open_programs;
 use janitor_removal::process::StartError;
-use janitor_packages::window::{Window, Words};
+use janitor_packages::window::Window;
 use serde::Serialize;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -76,7 +76,7 @@ fn show(update: &Update, programs: &[Program]) -> ShownUpdate {
 
 /// The picked apps without asking winget, so that the page is never empty.
 #[tauri::command(async)]
-pub fn catalog_at_once(app: State<App>, known: State<Known>) -> Vec<Entry> {
+pub fn catalog_at_once(app: State<App>, known: State<Known>, rights: State<Rights>) -> Vec<ShownEntry> {
     let entry = |a: janitor_packages::apps::App| Entry {
         id: a.id,
         name: a.name,
@@ -84,19 +84,46 @@ pub fn catalog_at_once(app: State<App>, known: State<Known>) -> Vec<Entry> {
         publisher: None,
         version: None,
         installed: None,
+        scope: Scope::Unknown,
     };
     let mut apps = built_in().into_iter().map(entry).collect::<Vec<_>>();
     find_installed(&mut apps, &lock(&app.storage).programs());
     remember(&known, &apps);
-    apps
+    offer(apps, &rights)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownEntry {
+    #[serde(flatten)]
+    entry: Entry,
+    /// As with the updates.
+    asks_once: bool,
+}
+
+fn offer(apps: Vec<Entry>, rights: &Rights) -> Vec<ShownEntry> {
+    let usable = rights.usable();
+    apps.into_iter().map(|entry| ShownEntry { asks_once: usable && for_helper(&new(&entry)), entry }).collect()
+}
+
+/// To be installed for the first time.
+fn new(e: &Entry) -> Package {
+    Package {
+        id: e.id.clone(),
+        name: e.name.clone(),
+        from: None,
+        to: e.version.clone(),
+        scope: e.scope,
+        location: None,
+    }
 }
 
 #[tauri::command(async)]
-pub fn catalog(app: State<App>, known: State<Known>) -> Result<Vec<Entry>, String> {
+pub fn catalog(app: State<App>, known: State<Known>, rights: State<Rights>) -> Result<Vec<ShownEntry>, String> {
     let mut apps = catalog::picked().map_err(|e| e.to_string())?;
     find_installed(&mut apps, &lock(&app.storage).programs());
     remember(&known, &apps);
-    Ok(apps)
+    Ok(offer(apps, &rights))
 }
 
 /// winget does not recognize everything, the names in the program list help.
@@ -112,10 +139,10 @@ fn find_installed(apps: &mut [Entry], programs: &[Program]) {
 }
 
 #[tauri::command(async)]
-pub fn search_catalog(known: State<Known>, query: String) -> Result<Vec<Entry>, String> {
+pub fn search_catalog(known: State<Known>, rights: State<Rights>, query: String) -> Result<Vec<ShownEntry>, String> {
     let found = catalog::search(&query).map_err(|e| e.to_string())?;
     remember(&known, &found);
-    Ok(found)
+    Ok(offer(found, &rights))
 }
 
 #[tauri::command(async)]
@@ -151,47 +178,36 @@ pub fn start_update(handle: AppHandle, known: State<Known>, ids: Vec<String>) ->
     }
     let chosen = ids.iter().filter_map(|id| all.iter().find(|u| u.id == *id)).map(package).collect();
     drop(all);
-    start(handle, RunKind::Update, chosen, None)
+    start(handle, RunKind::Update, chosen)
 }
 
 #[tauri::command(async)]
-pub fn start_install(handle: AppHandle, known: State<Known>, ids: Vec<String>, words: Words) -> Result<(), String> {
-    // Tried again after Janitor was opened: what a search found then is not known any more.
-    for id in &ids {
-        let is_known = known.apps.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|e| e.id == *id);
-        if !is_known {
-            let mut found = catalog::search(id).map_err(|e| e.to_string())?;
-            found.retain(|e| e.id == *id);
-            remember(&known, &found);
-        }
+pub fn start_install(handle: AppHandle, known: State<Known>, ids: Vec<String>) -> Result<(), String> {
+    // Clicked before winget had answered, or tried again after Janitor was opened. Without the version it is
+    // not known either whether the helper can do it.
+    let is_known = |id: &&str| known.apps.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|e| e.id == **id && e.version.is_some());
+    let missing: Vec<&str> = ids.iter().map(String::as_str).filter(|id| !is_known(id)).collect();
+    if !missing.is_empty() {
+        // If winget does not answer, the start itself says what is wrong.
+        remember(&known, &catalog::entries(missing).unwrap_or_default());
     }
     let all = known.apps.lock().unwrap_or_else(PoisonError::into_inner);
-    let package = |e: &Entry| Package {
-        id: e.id.clone(),
-        name: e.name.clone(),
-        from: None,
-        to: e.version.clone(),
-        scope: Scope::Unknown,
-        location: None,
-    };
-    let chosen = ids.iter().filter_map(|id| all.iter().find(|e| e.id == *id)).map(package).collect();
+    let chosen = ids.iter().filter_map(|id| all.iter().find(|e| e.id == *id)).map(new).collect();
     drop(all);
-    start(handle, RunKind::Install, chosen, Some(words))
+    start(handle, RunKind::Install, chosen)
 }
 
-fn start(handle: AppHandle, kind: RunKind, packages: Vec<Package>, words: Option<Words>) -> Result<(), String> {
+fn start(handle: AppHandle, kind: RunKind, packages: Vec<Package>) -> Result<(), String> {
     if packages.is_empty() {
         return Err("nothing".into());
     }
     let (id, at) = now();
-    // Updates run out of sight. The window still tells how far they are.
-    let hidden = words.is_none();
-    let window = open_window(id, words.unwrap_or_default(), hidden)?;
+    let window = open_window(id)?;
     let run = new_run(id, at, kind, &packages);
     let answers = handle.state::<Runs>().begin(run.clone())?;
     crate::outside::watch(&handle, id);
     std::thread::spawn(move || {
-        let wanted = kind == RunKind::Update && packages.iter().any(for_helper);
+        let wanted = packages.iter().any(for_helper);
         let Ok(helper) = helper::ask(&handle, &run, wanted) else { return };
         let world = Winget { window, handle: handle.clone(), helper: RefCell::new(helper) };
         let flow = Flow {
@@ -200,20 +216,20 @@ fn start(handle: AppHandle, kind: RunKind, packages: Vec<Package>, words: Option
             answers: &answers,
             report: &mut |run: &Run| report(&handle, run),
         };
-        let run = flow.go(run, &packages);
+        flow.go(run, &packages);
         if let Some(helper) = world.helper.take() {
             helper.end();
         }
-        world.window.finish(run.items.iter().all(|i| matches!(i.state, ItemState::Done | ItemState::Restart)));
+        world.window.finish();
         handle.state::<Runs>().end(id);
         crate::commands::read_again(&handle);
     });
     Ok(())
 }
 
-fn open_window(id: i64, words: Words, hidden: bool) -> Result<Window, String> {
+fn open_window(id: i64) -> Result<Window, String> {
     let folder: PathBuf = std::env::temp_dir().join(format!("janitor-install-{}-{id}", std::process::id()));
-    Window::new(winget().ok_or("noWinget")?, folder, words, hidden).map_err(|e| e.to_string())
+    Window::new(winget().ok_or("noWinget")?, folder).map_err(|e| e.to_string())
 }
 
 struct Winget {
@@ -231,7 +247,8 @@ impl World for Winget {
                 *helper = self.handle.state::<Rights>().open().map_err(|Denied| StartError::Denied)?;
             }
             if let Some(helper) = &*helper {
-                match helper.update(&attempt.package.id) {
+                let id = &attempt.package.id;
+                match if attempt.kind == RunKind::Install { helper.install(id) } else { helper.update(id) } {
                     Err(Refusal::NotMine(_)) => {}
                     result => return result.map_err(StartError::from),
                 }

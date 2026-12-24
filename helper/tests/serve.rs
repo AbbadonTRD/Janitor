@@ -36,6 +36,10 @@ impl Work for Seen {
         self.0.borrow_mut().push(format!("update {id}"));
         Ok(Box::new(Busy))
     }
+    fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
+        self.0.borrow_mut().push(format!("install {id}"));
+        Ok(Box::new(Busy))
+    }
 }
 
 /// Orders on one side, answers on the other.
@@ -81,6 +85,10 @@ fn update(id: &str) -> Order {
     Order::Update { id: id.into() }
 }
 
+fn install(id: &str) -> Order {
+    Order::Install { id: id.into() }
+}
+
 #[test]
 fn does_what_it_knows() {
     let (answers, seen) =
@@ -91,6 +99,8 @@ fn does_what_it_knows() {
     assert_eq!(seen, ["hklm64:{A}"]);
     let (_, seen) = talk(&long(), orders(&[Order::Begin, update("Git.Git")]));
     assert_eq!(seen, ["update Git.Git"]);
+    let (_, seen) = talk(&long(), orders(&[Order::Begin, install("Git.Git")]));
+    assert_eq!(seen, ["install Git.Git"]);
 }
 
 #[test]
@@ -105,17 +115,17 @@ fn wrong_ids_never_reach_the_work() {
         assert!(seen.is_empty(), "{id}");
     }
     for id in ["", "--all", "A B", "A\"B", "A&B", "A/B", r"C:\a.exe"] {
-        let (answers, seen) = talk(&long(), orders(&[Order::Begin, update(id)]));
-        assert!(matches!(answers[1], Answer::Refused { why: Refusal::Invalid }), "{id}");
-        assert!(seen.is_empty(), "{id}");
+        let (answers, seen) = talk(&long(), orders(&[Order::Begin, update(id), install(id)]));
+        assert!(answers[1..].iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Invalid })), "{id}");
+        assert!(answers.len() == 3 && seen.is_empty(), "{id}");
     }
 }
 
 #[test]
 fn nothing_starts_outside_a_run_or_too_late() {
-    let (answers, seen) = talk(&long(), orders(&[remove("hklm64:A"), Order::Begin, Order::End, remove("hklm64:A")]));
-    assert!(matches!(answers[0], Answer::Refused { why: Refusal::Late }));
-    assert!(matches!(answers[3], Answer::Refused { why: Refusal::Late }));
+    let (answers, seen) = talk(&long(), orders(&[install("Git.Git"), remove("hklm64:A"), Order::Begin, Order::End, remove("hklm64:A"), install("Git.Git")]));
+    let late = |i: usize| matches!(answers[i], Answer::Refused { why: Refusal::Late });
+    assert!([0, 1, 4, 5].into_iter().all(late));
     assert!(seen.is_empty());
 
     let life = Life::new(Duration::ZERO, Duration::from_secs(900));
@@ -139,8 +149,8 @@ fn the_time_stands_still_during_a_run() {
 
 #[test]
 fn one_after_the_other() {
-    let (answers, seen) = talk(&long(), orders(&[Order::Begin, remove("hklm64:A"), remove("hklm64:B")]));
-    assert!(matches!(answers[2], Answer::Refused { why: Refusal::Busy }));
+    let (answers, seen) = talk(&long(), orders(&[Order::Begin, remove("hklm64:A"), remove("hklm64:B"), install("Git.Git")]));
+    assert!(answers[2..].iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Busy })) && answers.len() == 4);
     assert_eq!(seen, ["hklm64:A"]);
 }
 
@@ -164,8 +174,8 @@ fn a_run_cannot_last_for_ever() {
     let life = Life::new(Duration::from_secs(900), Duration::from_millis(30));
     assert!(life.begin());
     std::thread::sleep(Duration::from_millis(60));
-    let (answers, seen) = talk(&life, orders(&[remove("hklm64:A"), update("Git.Git")]));
-    assert!(answers.iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Late })) && answers.len() == 2);
+    let (answers, seen) = talk(&life, orders(&[remove("hklm64:A"), update("Git.Git"), install("Git.Git")]));
+    assert!(answers.iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Late })) && answers.len() == 3);
     assert!(seen.is_empty());
     life.end();
     assert!(life.over());
@@ -179,7 +189,8 @@ fn anything_else_ends_the_connection() {
         framed(r#"{"order":"remove","id":"hklm64:A","arguments":"/x"}"#),
         framed(r#"{"order":"update","id":"Git.Git","location":"C:\\x"}"#),
         framed(r#"{"order":"update","id":"Git.Git","kind":"install"}"#),
-        framed(r#"{"order":"install","id":"Git.Git"}"#),
+        framed(r#"{"order":"install","id":"Git.Git","source":"other"}"#),
+        framed(r#"{"order":"install","id":"Git.Git","override":"/x"}"#),
         framed("nonsense"),
         u32::MAX.to_le_bytes().to_vec(),
         vec![1],

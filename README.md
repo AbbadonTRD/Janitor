@@ -86,7 +86,7 @@ When something goes wrong, you read the reason in plain words and get a button t
 
 The page offers 40 popular apps, sorted into groups. That helps most on a new PC. If something is missing, search the whole winget catalog.
 
-New apps are installed in a PowerShell window, so you can watch every command. Janitor explains what that window is before it opens.
+One click installs everything you picked. Before that, Janitor says how often Windows will ask, and you can read the exact winget commands. The progress is shown in Janitor, no other window opens for it.
 
 ## Free up space
 
@@ -110,14 +110,14 @@ Version and date for graphics, chipset, network and sound. If a newer version ca
 
 Windows asks for permission whenever a program changes something for the whole PC. With ten programs that can mean ten questions, and some of them hide behind other windows.
 
-Janitor itself runs without admin rights. When a removal or an update needs them, it starts a small helper, and Windows asks once for the whole run. The helper is kept narrow on purpose:
+Janitor itself runs without admin rights. When a removal, an update or a new app needs them, it starts a small helper, and Windows asks once for the whole run. The helper is kept narrow on purpose:
 
-- It removes programs and updates them, and that is all. It never takes a command, a path or an argument from the app, it looks those up itself.
+- It removes, updates and installs programs, and that is all. For a new app it takes only the name of a package in the official winget catalog. It never takes a command, a path or an argument from the app, it looks those up itself.
 - It only starts uninstallers that no ordinary program on your PC could have replaced. For all others, Windows asks as usual.
 - It talks only to the Janitor it was installed with, opens no network port and ends by itself.
 
 > [!NOTE]
-> A few programs ask a second time on their own. Janitor cannot prevent that. When Windows is waiting for an answer in the background, Janitor says so, and brings the question to the front as soon as you come back to Janitor. New apps do not use the helper yet, so Windows may ask once per app there.
+> A few programs ask a second time on their own. Janitor cannot prevent that. When Windows is waiting for an answer in the background, Janitor says so, and brings the question to the front as soon as you come back to Janitor. Apps that install only for your own account do not need the helper.
 
 ## Where it stands
 
@@ -126,9 +126,9 @@ As of December 2026, every page in the pictures is built. Built does not mean pr
 | Part | State |
 |---|---|
 | Program list, search, settings, four languages | works on the developer's PC |
-| Installing, updating and removing | tried for real with small programs, larger ones and many at once come next |
+| Installing, updating and removing | tried for real with small programs, up to three in one run, larger ones and many at once come next |
 | Entries whose uninstaller is missing | those of your own account can go, those of the whole PC cannot yet |
-| Helper with admin rights | has updated and removed WinDirStat for real, with one question from Windows for each run |
+| Helper with admin rights | has installed, updated and removed small programs for real, with one question from Windows for each run |
 | Saving settings and putting them back | built, putting them back has not been tried outside of tests |
 | Freeing up space, opening driver programs | built, not yet tried for real |
 | Leftovers after removal | parts of the search exist, there is no page for it yet |

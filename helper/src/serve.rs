@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 pub trait Work {
     fn remove(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal>;
     fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal>;
+    fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal>;
 }
 
 /// How long the rights last: during a run, and a while after it for another try.
@@ -139,6 +140,15 @@ fn obey(order: Order, jobs: &mut Jobs, work: &dyn Work, life: &Life) -> Result<A
                 return Err(Refusal::Invalid);
             }
             *job = Some(work.update(&id)?);
+            life.set_leaves(true);
+            Ok(Answer::Done)
+        }
+        Order::Install { id } => {
+            free()?;
+            if !is_id(&id) {
+                return Err(Refusal::Invalid);
+            }
+            *job = Some(work.install(&id)?);
             life.set_leaves(true);
             Ok(Answer::Done)
         }

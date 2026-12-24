@@ -1,6 +1,5 @@
 import { bridge } from '../bridge/index.ts';
 import type { About, CatalogApp } from '../bridge/types.ts';
-import { t } from '../texts/index.svelte.ts';
 import type { APP_GROUPS } from './market.ts';
 import { isGone } from './removal.ts';
 import { app } from './state.svelte.ts';
@@ -106,8 +105,7 @@ class Market {
     if (waits) this.chosen = [];
   }
 
-  /** The window speaks the language of the app. */
-  begin = (ids: string[]): Promise<void> => bridge.startInstall(ids, { title: t('windowTitle'), intro: t('windowIntro'), done: t('windowDone'), failed: t('windowFailed') });
+  begin = (ids: string[]): Promise<void> => bridge.startInstall(ids);
 }
 
 export const market = new Market();

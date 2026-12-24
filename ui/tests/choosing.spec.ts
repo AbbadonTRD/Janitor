@@ -104,7 +104,7 @@ test('install: what is there can be found and removed', async ({ page }) => {
 });
 
 test('install: what was removed does not count as installed any more, also in a search', async ({ page }) => {
-  const own = { id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: null, version: '3', installed: '3' };
+  const own = { id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: null, version: '3', installed: '3', scope: 'unknown' as const, asksOnce: false };
   await shop(page, { found: [own] });
   await page.keyboard.type('fire');
   await expect(row(page, 'Fire Tool')).toContainText('Installed');

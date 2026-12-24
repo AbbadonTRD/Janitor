@@ -14,6 +14,7 @@ const MANAGER: GUID = GUID::from_u128(0xC53A4F16_787E_42A4_B304_29EFFB4BF597);
 const FIND: GUID = GUID::from_u128(0x572DED96_9C60_4526_8F92_EE7D91D38C1A);
 const COMPOSITE: GUID = GUID::from_u128(0x526534B8_7E46_47C8_8416_B1685C327D37);
 const FILTER: GUID = GUID::from_u128(0xD02C9DAF_99DC_429C_B503_4E504E4AB000);
+const INSTALL: GUID = GUID::from_u128(0x1095F097_EB96_453B_B4E6_1613637F3B14);
 const MOST_HITS: u32 = 20;
 
 #[derive(Debug, thiserror::Error)]
@@ -73,6 +74,22 @@ pub struct Entry {
     pub publisher: Option<String>,
     pub version: Option<String>,
     pub installed: Option<String>,
+    /// For whom winget would install it. `Machine` only if that is what winget chooses by itself.
+    pub scope: Scope,
+}
+
+/// Many vendors also offer an installer for the whole PC, but then Windows would ask where it does not have to.
+fn scope_of(chosen: PackageInstallerScope, elevation: ElevationRequirement) -> Scope {
+    if chosen == PackageInstallerScope::System && elevation != ElevationRequirement::ElevationProhibited {
+        Scope::Machine
+    } else {
+        Scope::Unknown
+    }
+}
+
+fn scope(version: &PackageVersionInfo) -> windows_core::Result<Scope> {
+    let chosen = version.GetApplicableInstaller(&create::<InstallOptions>(&INSTALL)?)?;
+    Ok(scope_of(chosen.Scope()?, chosen.ElevationRequirement()?))
 }
 
 fn create<T: Interface>(class: &GUID) -> windows_core::Result<T> {
@@ -200,33 +217,38 @@ fn update(package: &CatalogPackage) -> Result<Update, Error> {
     })
 }
 
-/// The hand-picked apps with their newest version, in their own order.
-pub fn picked() -> Result<Vec<Entry>, Error> {
+/// Those of these ids that winget has, in any order.
+pub fn entries<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<Vec<Entry>, Error> {
     let options: FindPackagesOptions = create(&FIND)?;
-    let apps = built_in();
-    for app in &apps {
+    for id in ids {
         options.Selectors()?.Append(&filter(
             PackageMatchField::Id,
             PackageFieldMatchOption::EqualsCaseInsensitive,
-            &app.id,
+            id,
         )?)?;
     }
     let found = find(
         &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
         &options,
     )?;
-    let mut known: HashMap<String, Entry> = found
-        .iter()
-        .filter_map(|p| entry(p).ok())
+    Ok(found.iter().filter_map(|p| entry(p).ok()).collect())
+}
+
+/// The hand-picked apps with their newest version, in their own order.
+pub fn picked() -> Result<Vec<Entry>, Error> {
+    let apps = built_in();
+    let mut known: HashMap<String, Entry> = entries(apps.iter().map(|a| a.id.as_str()))?
+        .into_iter()
         .map(|e| (e.id.to_lowercase(), e))
         .collect();
     Ok(apps
         .into_iter()
         .map(|app| {
             let found = known.remove(&app.id.to_lowercase());
-            let (publisher, version, installed) = found.map_or((None, None, None), |e| {
-                (e.publisher, e.version, e.installed)
-            });
+            let (publisher, version, installed, scope) = found
+                .map_or((None, None, None, Scope::Unknown), |e| {
+                    (e.publisher, e.version, e.installed, e.scope)
+                });
             Entry {
                 id: app.id,
                 name: app.name,
@@ -234,6 +256,7 @@ pub fn picked() -> Result<Vec<Entry>, Error> {
                 publisher,
                 version,
                 installed,
+                scope,
             }
         })
         .collect())
@@ -335,10 +358,29 @@ fn entry(package: &CatalogPackage) -> Result<Entry, Error> {
         group: None,
         publisher: newest.as_ref().and_then(|v| text(v.Publisher())),
         version: newest.as_ref().and_then(|v| text(v.Version())),
+        // An older winget does not know this question. Everything still works, Windows just asks more often.
+        scope: newest.as_ref().and_then(|v| scope(v).ok()).unwrap_or(Scope::Unknown),
         // Not installed is an empty pointer, which arrives as an error.
         installed: package
             .InstalledVersion()
             .ok()
             .and_then(|v| text(v.Version())),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_winget_itself_would_install_for_the_whole_pc() {
+        type On = PackageInstallerScope;
+        type Rights = ElevationRequirement;
+        for rights in [Rights::Unknown, Rights::ElevationRequired, Rights::ElevatesSelf] {
+            assert_eq!(scope_of(On::System, rights), Scope::Machine);
+            assert_eq!(scope_of(On::User, rights), Scope::Unknown);
+            assert_eq!(scope_of(On::Unknown, rights), Scope::Unknown);
+        }
+        assert_eq!(scope_of(On::System, Rights::ElevationProhibited), Scope::Unknown);
+    }
 }

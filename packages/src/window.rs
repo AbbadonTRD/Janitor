@@ -1,25 +1,12 @@
-//! One PowerShell window that installs in plain sight. It shows every command before it runs it.
-//! The window gets one app after the other through a folder, so stopping in between works.
+//! One PowerShell window that nobody sees. winget only tells how far it is where it has a window.
+//! It gets one app after the other through a folder, so stopping in between works.
 
 use janitor_core::run::{Live, Step as Doing};
 use janitor_removal::flow::Job;
-use janitor_removal::process::{bring_forward, Look, StartError, Tree};
+use janitor_removal::process::{Look, StartError, Tree};
 use regex::Regex;
-use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
-
-/// What the window says around the commands, in the language of the app.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Words {
-    pub title: String,
-    pub intro: String,
-    /// Everything worked, the window closes by itself.
-    pub done: String,
-    /// Something failed, the window stays until Enter.
-    pub failed: String,
-}
 
 /// What Windows itself reports for a console that was closed or stopped with Ctrl+C.
 const CLOSED: u32 = 0xC000_013A;
@@ -27,8 +14,6 @@ const CLOSED: u32 = 0xC000_013A;
 pub struct Window {
     winget: String,
     folder: PathBuf,
-    words: Words,
-    hidden: bool,
     inner: Mutex<Inner>,
 }
 
@@ -49,19 +34,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Window {
-    /// `folder` must be new and empty. `hidden` for updates, which nobody has to watch.
-    pub fn new(
-        winget: String,
-        folder: PathBuf,
-        words: Words,
-        hidden: bool,
-    ) -> std::io::Result<Self> {
+    /// `folder` must be new and empty.
+    pub fn new(winget: String, folder: PathBuf) -> std::io::Result<Self> {
         std::fs::create_dir(&folder)?;
         Ok(Self {
             winget,
             folder,
-            words,
-            hidden,
             inner: Mutex::default(),
         })
     }
@@ -85,7 +63,7 @@ impl Window {
                     windows_folder()
                 );
                 let open = Arc::new(Mutex::new(Open {
-                    tree: Tree::start(&shell, &self.script(number), self.hidden)?,
+                    tree: Tree::start(&shell, &self.script(number), true)?,
                     ended: false,
                 }));
                 inner.tree.insert(open).clone()
@@ -95,19 +73,17 @@ impl Window {
             tree,
             answer: self.folder.join(format!("{number}.code")),
             screen: self.folder.join(format!("{number}.screen")),
-            title: self.words.title.clone(),
             winget: runs_as(&self.winget),
         }))
     }
 
-    /// Nothing follows any more. Out of sight nobody could press Enter.
-    pub fn finish(&self, worked: bool) {
-        let worked = worked || self.hidden;
+    /// Nothing follows any more.
+    pub fn finish(&self) {
         let inner = lock(&self.inner);
         if inner.tree.is_some() {
             let _ = hand_over(
                 &self.folder.join(format!("{}.job", inner.count + 1)),
-                if worked { "done" } else { "failed" },
+                "done",
             );
         }
     }
@@ -137,8 +113,6 @@ impl Window {
         let script = [
             &format!("$folder = {}", text(&self.folder.to_string_lossy())),
             &format!("$winget = {}", text(&self.winget)),
-            &format!("$Host.UI.RawUI.WindowTitle = {}", text(&self.words.title)),
-            &format!("Write-Host; Write-Host {}", text(&self.words.intro)),
             "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
             &format!("$n = {}", first - 1),
             WATCH,
@@ -147,9 +121,8 @@ impl Window {
             // If Janitor is gone, nobody hands over anything any more.
             &format!("while (-not (Test-Path -LiteralPath $job)) {{ if (-not (Get-Process -Id {} -ErrorAction SilentlyContinue)) {{ exit }}; Start-Sleep -Milliseconds 100 }}", std::process::id()),
             "$line = [IO.File]::ReadAllText($job)",
-            &format!("if ($line -eq 'done') {{ Write-Host; Write-Host {} -ForegroundColor Green; Start-Sleep -Seconds 4; exit }}", text(&self.words.done)),
-            &format!("if ($line -eq 'failed') {{ Write-Host; Write-Host {} -ForegroundColor Yellow; $null = Read-Host; exit }}", text(&self.words.failed)),
-            "Write-Host; Write-Host ('> winget ' + $line) -ForegroundColor Cyan",
+            "if ($line -eq 'done') { exit }",
+            "Write-Host; Write-Host ('> winget ' + $line)",
             "$words = $line.Split(' ')",
             "$now.file = $folder + '\\' + $n",
             "& $winget @words",
@@ -221,22 +194,6 @@ fn runs_as(winget: &str) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// On Windows 11 the window belongs to Windows Terminal and not to PowerShell, so only its title leads there.
-fn by_title(title: &str) -> bool {
-    // Without a title any window would do.
-    if title.is_empty() {
-        return false;
-    }
-    // SAFETY: plain call, the text lives until it returns.
-    let found = unsafe {
-        windows::Win32::UI::WindowsAndMessaging::FindWindowW(
-            None,
-            &windows::core::HSTRING::from(title),
-        )
-    };
-    found.is_ok_and(bring_forward)
-}
-
 /// Complete or not there at all.
 fn hand_over(file: &Path, text: &str) -> std::io::Result<()> {
     let draft = file.with_extension("draft");
@@ -253,7 +210,6 @@ struct Step {
     tree: Arc<Mutex<Open>>,
     answer: PathBuf,
     screen: PathBuf,
-    title: String,
     winget: String,
 }
 
@@ -273,8 +229,7 @@ impl Job for Step {
     }
 
     fn show(&self) -> bool {
-        // An installer in front comes first.
-        lock(&self.tree).tree.show() || by_title(&self.title)
+        lock(&self.tree).tree.show()
     }
 
     fn end(&mut self) {

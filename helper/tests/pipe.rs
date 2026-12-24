@@ -111,6 +111,9 @@ impl Work for Fake {
     fn remove(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal> {
         if id.name == "Mine" { Ok(Box::new(Running(true))) } else { Err(Refusal::NotMine(janitor_helper::order::Because::File)) }
     }
+    fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
+        self.update(id)
+    }
     fn update(&self, _: &str) -> Result<Box<dyn Job>, Refusal> {
         Err(Refusal::Windows(-2147024891))
     }
@@ -149,6 +152,7 @@ fn the_app_sees_a_job_as_if_it_were_its_own() {
     assert!(helper.begin());
     assert!(matches!(helper.remove(&id("Other")), Err(Refusal::NotMine(_))));
     assert!(matches!(helper.update("A.A"), Err(Refusal::Windows(-2147024891))));
+    assert!(matches!(helper.install("A.A"), Err(Refusal::Windows(-2147024891))));
     let mut job = helper.remove(&id("Mine")).unwrap();
     assert_eq!(job.look(), Look { running: true, idle: Duration::from_millis(1500), window: true });
     assert_eq!((job.exit_code(), job.live().unwrap().step), (None, Step::Installing));

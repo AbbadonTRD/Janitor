@@ -213,8 +213,8 @@ export function createFixture(): Bridge {
       return checkAbout(window.__FIXTURE__.about ?? null);
     },
     openHomepage: async (id) => call('openHomepage', id),
-    startInstall: async (ids, words) => {
-      call('startInstall', ids, words);
+    startInstall: async (ids) => {
+      call('startInstall', ids);
       failing('start');
     },
     devices: async () => {

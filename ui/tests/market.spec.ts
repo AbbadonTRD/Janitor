@@ -9,10 +9,10 @@ const shop = async (page: import('@playwright/test').Page, fixture = {}) => {
   await page.getByRole('button', { name: 'Install apps' }).click();
 };
 
-test('explains winget and PowerShell before anything is chosen', async ({ page }) => {
+test('explains winget before anything is chosen', async ({ page }) => {
   await shop(page);
-  await expect(page.locator('#right')).toContainText('It is called PowerShell');
-  await page.getByText('What is winget, and why PowerShell?').click();
+  await expect(page.locator('#right')).toContainText('For most apps, once is enough.');
+  await page.getByText('What is winget?').click();
   await expect(page.locator('#right')).toContainText('made by Microsoft');
   await expect(page.locator('#right .button')).toHaveCount(0);
 });
@@ -32,6 +32,20 @@ test('installs what was chosen, in one go', async ({ page }) => {
   await expect(tile(page, 'Steam').or(tile(page, 'Discord')).first()).not.toHaveAttribute('aria-disabled', 'true');
 });
 
+test('says how often Windows asks, and shows what really runs', async ({ page }) => {
+  await shop(page);
+  const right = page.locator('#right');
+  await tile(page, 'Discord').click();
+  await expect(right).toContainText('Windows may ask');
+  await tile(page, 'VLC').click();
+  await expect(right).toContainText('Windows asks once');
+  await expect(right).toContainText('A few apps may still ask');
+  await page.getByText('Show the commands').click();
+  await expect(right.locator('pre')).toHaveText(/--id Discord\.Discord [^\n]*agreements\n.*--id VideoLAN\.VLC .* --scope machine$/);
+  await tile(page, 'Discord').click();
+  await expect(right).toContainText('After that everything runs by itself.');
+});
+
 test('what is there cannot be chosen, and a collection skips it', async ({ page }) => {
   await shop(page);
   await expect(tile(page, 'Steam')).toHaveCount(0);
@@ -42,7 +56,7 @@ test('what is there cannot be chosen, and a collection skips it', async ({ page 
 });
 
 test('what a search found is no longer chosen once it is installed', async ({ page }) => {
-  await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null }] });
+  await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null, scope: 'unknown', asksOnce: false }] });
   await page.keyboard.type('fire');
   await tile(page, 'Fire Tool').click();
   await expect(page.locator('#right h2')).toHaveText('Fire Tool');
@@ -55,7 +69,7 @@ test('what a search found is no longer chosen once it is installed', async ({ pa
 });
 
 test('a search also looks through the whole catalog', async ({ page }) => {
-  await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null }] });
+  await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null, scope: 'unknown', asksOnce: false }] });
   await page.keyboard.type('fire');
   await expect(tile(page, 'Firefox').first()).toBeVisible();
   await tile(page, 'Fire Tool').click();
@@ -104,6 +118,6 @@ for (const [what, apps] of [['empty', []], ['full', catalog]] as const)
 test('what is opened comes into sight, also in a narrow window', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 600 });
   await shop(page);
-  await page.getByText('What is winget, and why PowerShell?').click();
+  await page.getByText('What is winget?').click();
   await expect(page.getByText('The app service of Windows')).toBeInViewport({ ratio: 1 });
 });

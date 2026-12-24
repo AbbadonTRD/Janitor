@@ -146,7 +146,7 @@ const WORDS: Record<RunKind, Words> = {
   install: {
     doing: 'installing',
     doingIt: 'installingIt',
-    calm: 'installInWindow',
+    calm: 'nothingToDo',
     quiet: 'quietWarningInstall',
     done: 'installedCount',
     one: 'installedIt',

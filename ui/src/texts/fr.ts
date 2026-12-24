@@ -305,7 +305,6 @@ export const fr = {
   itemUpdated: 'À jour',
   installing: 'Installation en cours',
   installingIt: 'Installation de {x}',
-  installInWindow: "Tout se passe dans la fenêtre PowerShell qui vient de s'ouvrir. Si Windows a besoin de toi, ce sera écrit ici.",
   installedCount: { one: '{n} app est installée', other: '{n} apps sont installées' },
   installedIt: '{x} est installée',
   nothingInstalled: "Rien d'installé",
