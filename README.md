@@ -110,7 +110,13 @@ Version and date for graphics, chipset, network and sound. If a newer version ca
 
 Windows asks for permission whenever a program changes something for the whole PC. With ten programs that can mean ten questions, and some of them hide behind other windows.
 
-Janitor itself runs without admin rights. When a removal, an update or a new app needs them, it starts a small helper, and Windows asks once for the whole run. The helper is kept narrow on purpose:
+### The Janitor Helper
+
+<img src="docs/images/helper.svg" width="72" height="72" alt="A key, the icon of the Janitor Helper">
+
+Janitor itself runs without admin rights. When a removal, an update or a new app needs them, it calls the Janitor Helper, the one with the key. Windows asks once for the whole run, and in that window the helper is called `janitor-helper.exe`.
+
+The helper is kept narrow on purpose:
 
 - It removes, updates and installs programs, and that is all. For a new app it takes only the name of a package in the official winget catalog. It never takes a command, a path or an argument from the app, it looks those up itself.
 - It only starts uninstallers that no ordinary program on your PC could have replaced. For all others, Windows asks as usual.
