@@ -7,132 +7,165 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square" alt="Windows 11">
-  <img src="https://img.shields.io/badge/status-stage_1_in_progress-15233F?style=flat-square" alt="Status: stage 1 in progress">
+  <img src="https://img.shields.io/badge/status-in_testing,_no_download_yet-15233F?style=flat-square" alt="Status: in testing, no download yet">
   <img src="https://img.shields.io/badge/Rust_and_Tauri_2-15233F?style=flat-square" alt="Rust and Tauri 2">
   <img src="https://img.shields.io/badge/English,_Deutsch,_Français,_Italiano-15233F?style=flat-square" alt="English, German, French and Italian">
 </p>
 
 <p align="center">
   <a href="#why">Why</a> &nbsp;·&nbsp;
-  <a href="#how-removal-works">Removal</a> &nbsp;·&nbsp;
-  <a href="#leftovers-with-evidence">Leftovers</a> &nbsp;·&nbsp;
-  <a href="#updates-and-new-apps">Updates</a> &nbsp;·&nbsp;
-  <a href="#your-data">Your data</a> &nbsp;·&nbsp;
+  <a href="#removing-programs">Removal</a> &nbsp;·&nbsp;
+  <a href="#updates">Updates</a> &nbsp;·&nbsp;
+  <a href="#new-apps">New apps</a> &nbsp;·&nbsp;
+  <a href="#one-question-from-windows">Admin rights</a> &nbsp;·&nbsp;
+  <a href="#where-it-stands">Status</a> &nbsp;·&nbsp;
   <a href="#roadmap">Roadmap</a>
 </p>
 
-> [!IMPORTANT]
-> **There is nothing to download yet.** The design is done and the first stage is being built. This page describes what version 1 is meant to do. The pictures come from the clickable prototype, and the installed programs in them are invented.
+Janitor keeps a Windows PC in order. You see every program, throw out what you no longer need and bring the rest up to date.
 
-Janitor is meant to be the one app that keeps your PC in order. You see every program, throw out what you no longer need and bring the rest up to date.
+> [!IMPORTANT]
+> **There is nothing to download yet.** Janitor runs and is being tested, and this repository holds the project page while that happens. [Where it stands](#where-it-stands) says what works and what does not. The pictures show the real interface. The installed programs in them are invented.
 
 ## Why
 
 [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) removes many programs in one go and finds what they leave behind. [UniGetUI](https://github.com/Devolutions/UniGetUI) keeps programs up to date and installs new ones. Both are good at what they do. Janitor brings the two jobs together in one window.
 
-It also takes on a problem of its own. Some uninstallers open their own window, then another one, and nobody tells you whether you are clicking the right thing. Janitor does.
+It also takes on a problem of its own. Some uninstallers open a window, then another one, and nobody tells you whether you are clicking the right thing. Janitor does.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/origins-dark.webp">
-  <img src="docs/images/origins-light.webp" width="100%" alt="From Bulk Crap Uninstaller: many programs in one go, leftovers after removal, entries without an uninstaller. From UniGetUI: all updates in one list, new apps through winget, search the whole catalog. New in Janitor: Windows asks once at the start, guidance for foreign windows, a backup before every deletion.">
+  <img src="docs/images/origins-light.webp" width="100%" alt="From Bulk Crap Uninstaller: many programs in one go, leftovers after removal, entries without an uninstaller. From UniGetUI: all updates in one list, new apps through winget, search the whole catalog. New in Janitor: Windows asks once at the start, guidance for foreign windows, a backup before every removal.">
 </picture>
 
-## The list
+## Removing programs
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/programs-dark.webp">
-  <img src="docs/images/programs-light.webp" width="100%" alt="Program list with six programs selected. The right side shows step by step what will happen during removal.">
+  <img src="docs/images/programs-light.webp" width="100%" alt="The program list with four programs selected. The right side shows step by step what will happen, with the button Remove 4 programs below.">
 </picture>
 
-Everything that is installed sits in one list: regular programs, Steam games and Store apps. The column "On removal" tells you before you click whether a program goes away by itself or opens its own window.
+Regular programs, Steam games and Store apps sit in one list. The column "On removal" tells you before you click whether a program goes away by itself or opens its own window.
 
-Janitor is a normal window. Drag its areas and columns as wide as you need them.
-
-## How removal works
-
-1. **You select and click once.** The right side shows the whole plan before anything happens.
-2. **Windows asks once.** After that, one program after the other is removed.
-3. **The backup comes first.** If the settings of a program cannot be backed up, that program stays and you are told why.
-4. **When a vendor opens its own window, Janitor tells you what to click there.** For windows it knows, it names the button.
+1. **Select and look at the plan.** The right side shows every step before anything happens.
+2. **The settings are saved first.** If the settings of a program cannot be saved, that program stays and you are told why.
+3. **One program after the other goes.** You can stop after the current one at any time.
+4. **When a vendor opens a window, Janitor tells you what to click there.** For windows it knows, it names the button. If the window hides behind others, one click brings it to the front.
+5. **Janitor checks the result.** A program counts as gone when it really is gone, whatever its uninstaller claims.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/foreign-window-dark.webp">
-  <img src="docs/images/foreign-window-light.webp" width="100%" alt="A vendor opens its own window. The right side says in large type: Click Uninstall in the Voltra window.">
+  <img src="docs/images/foreign-window-light.webp" width="100%" alt="A vendor has opened its own window. The right side says in large type: Click Uninstall in the Voltra window. Below it is a button that shows the window.">
 </picture>
 
-> [!NOTE]
-> A few programs ask for admin rights a second time on their own. Janitor cannot prevent that. Where it can be known in advance, the plan says so.
-
-Changed your mind? Bring a program back under "History". Janitor installs it again through winget and puts your settings back. If winget does not have it, you install it yourself and the settings are waiting for you. The folders of programs and games are not part of the backup, they would be too large.
-
-## Leftovers with evidence
+Everything is written down under "History". Once a program is installed again, its saved settings can be put back from there. The program folders themselves are not saved, they would be too large.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/leftovers-dark.webp">
-  <img src="docs/images/leftovers-light.webp" width="100%" alt="Leftovers in groups: definitely belongs to it, settings and logins, unclear. Every find comes with a reason.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.webp">
+  <img src="docs/images/history-light.webp" width="100%" alt="The history with a removal, an update and an installation. The right side shows the programs of the removal and its backup.">
 </picture>
 
-Removing a program often leaves folders and entries behind. For every find, Janitor shows why it should belong to the program. Only finds with clear evidence are ticked. The app never cleans up in your pictures and documents.
-
-Whatever you clear away goes into the backup first and can be brought back.
-
-## Updates and new apps
+## Updates
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/updates-dark.webp">
-  <img src="docs/images/updates-light.webp" width="100%" alt="Nine updates in one list with their current and new version.">
+  <img src="docs/images/updates-light.webp" width="100%" alt="Nine updates in one list with their current and new version. A bar at the bottom shows the update that is running and how much of it is downloaded.">
 </picture>
 
-All winget updates are in one list, and one click installs them together. What you deselect stays deselected.
+All winget updates are in one list, and one click installs them together. What you untick stays unticked next time. The bar at the bottom shows what is happening right now, also while you do something else in Janitor.
 
-The page "Install" offers 40 popular apps, sorted into groups. That helps most on a new PC. If something is missing, search the whole winget catalog.
+When something goes wrong, you read the reason in plain words and get a button that helps.
+
+## New apps
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/install-dark.webp">
-  <img src="docs/images/install-light.webp" width="100%" alt="The page Install with popular apps, grouped into browsers, communication and media. Three are selected.">
+  <img src="docs/images/install-light.webp" width="100%" alt="The page Install apps with popular apps, grouped into browsers, communication and media. Three are selected.">
 </picture>
 
-## What else belongs to it
+The page offers 40 popular apps, sorted into groups. That helps most on a new PC. If something is missing, search the whole winget catalog.
 
-- **Drivers:** version and date for graphics, chipset, network and sound. If a newer version can be looked up, it is shown. Installing happens in the vendor's own program.
-- **Your own AI, if you want one:** you connect your own account, and the AI explains unclear leftovers. It selects nothing and deletes nothing.
-- **Four languages:** English, German, French and Italian.
-- **Your look:** light or dark, with any highlight color you like. The default is dark blue.
-- **Introduction:** on the first start, the app briefly shows you where everything is.
+New apps are installed in a PowerShell window, so you can watch every command. Janitor explains what that window is before it opens.
 
-Scheduled updates, package managers other than winget and installing drivers are not part of version 1.
+## Free up space
 
-## Your data
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/space-dark.webp">
+  <img src="docs/images/space-light.webp" width="100%" alt="The page Free up space with temporary files, browser caches, old installers and crash reports selected. Shaders of games and the recycle bin are not selected.">
+</picture>
 
-- Janitor needs no account and sends neither statistics nor crash reports.
-- The app is meant to connect only to winget and its sources, to Windows Update, to the product pages of driver vendors, and to the AI if you set one up.
-- Backups stay on your PC. Only your own account and admins can read them.
+Temporary files, browser caches, old installers and crash reports can go. Each entry says what it is and what you will notice afterwards. Your documents, pictures and saved games are not touched. What you clear here is gone for good, so nothing happens without a second click.
+
+## Drivers
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/drivers-dark.webp">
+  <img src="docs/images/drivers-light.webp" width="100%" alt="The page Check drivers with graphics card, chipset, network and sound. A newer version is available for the graphics card.">
+</picture>
+
+Version and date for graphics, chipset, network and sound. If a newer version can be looked up, it is shown. Janitor does not install drivers itself, the button opens the program or the page of the vendor.
+
+## One question from Windows
+
+Windows asks for permission whenever a program changes something for the whole PC. With ten programs that can mean ten questions, and some of them hide behind other windows.
+
+Janitor itself runs without admin rights. When a removal or an update needs them, it starts a small helper, and Windows asks once for the whole run. The helper is kept narrow on purpose:
+
+- It accepts a short list of orders. It never takes a command, a path or an argument from the app, it looks those up itself.
+- It only starts uninstallers that no ordinary program on your PC could have replaced. For all others, Windows asks as usual.
+- It talks only to the Janitor it was installed with, opens no network port and ends by itself.
+
+> [!NOTE]
+> A few programs ask a second time on their own. Janitor cannot prevent that. When Windows is waiting for an answer in the background, Janitor says so. New apps do not use the helper yet, so Windows may ask once per app there.
+
+## Where it stands
+
+As of December 2026, every page in the pictures is built. Built does not mean proven, so here is the difference:
+
+| Part | State |
+|---|---|
+| Program list, search, settings, four languages | works on the developer's PC |
+| Installing, updating and removing | tried for real with a small test program, larger programs come next |
+| Helper with admin rights | built and tested in parts, has not yet run with admin rights |
+| Saving settings and putting them back | built, putting them back has not been tried outside of tests |
+| Freeing up space, opening driver programs | built, not yet tried for real |
+| Leftovers after removal | parts of the search exist, there is no page for it yet |
+| Your own AI for unclear leftovers | planned |
+| Installer | a plain one can be built, the finished one is designed |
 
 ## Roadmap
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/roadmap-dark.webp">
-  <img src="docs/images/roadmap-light.webp" width="100%" alt="Roadmap: the design is done, stage 1 is in progress, stages 2 to 6 follow.">
+  <img src="docs/images/roadmap-light.webp" width="100%" alt="Roadmap: the list works. Updates, removal and drivers are in testing. Leftovers are started. AI and release come next.">
 </picture>
 
-Janitor is built in six stages. Each one ends with something you can use.
-
-| Stage | What works afterwards | Done when |
+| Stage | What belongs to it | Done when |
 |---|---|---|
-| **1. List** (in progress) | See and search all programs, settings, four languages | the list appears within one second and all settings survive a restart |
-| **2. Updates and install** | Updates and new apps with a single question from Windows, plus the history | mixed updates run through with one question and the history is correct |
-| **3. Removal** | Remove with a backup, verify the result, bring programs back | no program disappears without a verified backup, and one comes back with its settings |
+| **1. List** | All programs, search, settings, four languages | the list appears within one second and all settings survive a restart |
+| **2. Updates and new apps** | Updates and new apps through winget, the history | mixed updates run through with one question from Windows |
+| **3. Removal** | Remove with a backup, check the result, put settings back | no program disappears without a verified backup, and one comes back with its settings |
 | **4. Drivers** | The driver page | its versions match those of the vendor |
-| **5. Leftovers** | Look at leftovers, then clear them away | tests show that nothing unrelated disappears |
-| **6. AI and release** | Your own AI, the introduction, the finished installer | the installer works on a fresh Windows 11 |
+| **5. Leftovers** | Show leftovers with a reason for each, then clear them away | tests show that nothing unrelated disappears |
+| **6. AI and release** | Your own AI, the finished installer | the installer works on a fresh Windows 11 |
 
-Clearing leftovers comes late on purpose. The backup and the way back have to work first. There are no dates.
+Clearing leftovers comes late on purpose. The backup and the way back have to work first. For every find, Janitor will show why it should belong to the program, and only finds with clear evidence will be ticked.
+
+The AI is optional and uses your own account. It will explain unclear leftovers. It will select nothing and delete nothing.
+
+Scheduled updates, package managers other than winget and installing drivers are not part of version 1. There are no dates.
+
+## Your data
+
+- Janitor needs no account and sends neither statistics nor crash reports.
+- It connects to winget and its sources, to Windows Update and to the driver pages of the vendors. An AI joins only if you set one up.
+- Backups stay on your PC.
 
 ## Technology
 
-Janitor is written from scratch in Rust, with [Tauri 2](https://tauri.app) for the window and Svelte for the interface. The app itself runs without admin rights. When a task needs more, a small helper starts, and that is what Windows asks about.
+Written from scratch in Rust, with [Tauri 2](https://tauri.app) for the window and Svelte for the interface. Version 1 is meant for Windows 11, 64 bit, and an account with admin rights.
 
-Version 1 is meant for Windows 11, 64 bit, and an account with admin rights.
+The look is yours: light or dark brushed metal, any highlight color, and every area and column as wide as you need it.
 
 ## Ideas and questions
 
@@ -143,4 +176,4 @@ Put them in the [discussions](https://github.com/AbbadonTRD/Janitor/discussions)
 - [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) by Marcin Szeniak, Apache License 2.0. Its rules for detecting and removing programs are the model for Janitor. Where code follows them, the file names its origin.
 - [UniGetUI](https://github.com/Devolutions/UniGetUI) by Martí Climent, now maintained by Devolutions, MIT License. It is the model for handling updates.
 
-<sub>Janitor is an independent project and not affiliated with Bulk Crap Uninstaller, UniGetUI, Devolutions or Microsoft. All names and trademarks belong to their owners.</sub>
+<sub>Janitor is an independent project and not affiliated with Bulk Crap Uninstaller, UniGetUI, Devolutions, Microsoft or the makers of the apps it lists. All names, logos and trademarks belong to their owners.</sub>
