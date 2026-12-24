@@ -172,7 +172,7 @@ export interface Guide {
   covers: string[];
 }
 
-export const LIVE_STEPS = ['preparing', 'downloading', 'installing', 'checking'] as const;
+export const LIVE_STEPS = ['preparing', 'downloading', 'installing', 'checking', 'saving', 'removing'] as const;
 /** What happens to the current item right now. Only what was really seen. */
 export interface Live {
   step: (typeof LIVE_STEPS)[number];

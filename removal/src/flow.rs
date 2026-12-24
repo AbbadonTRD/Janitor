@@ -4,8 +4,12 @@
 use crate::plan::{groups, needs_helper, step, Group, Step, Windows};
 use crate::process::{start_note, Look, StartError, LOST};
 use janitor_core::model::{Program, ProgramId, Removal};
-use janitor_core::run::{Answer, Guide, ItemState, Live, Run, RunItem, RunKind, RunPhase};
+use janitor_core::run::{Answer, Guide, ItemState, Live, Run, RunItem, RunKind, RunPhase, Step as Doing};
+use janitor_core::size::folder_kb;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 const RESTART: [u32; 2] = [3010, 1641];
@@ -36,8 +40,18 @@ pub trait World {
     /// Reads the program again, never from memory.
     fn state(&self, id: &ProgramId) -> State;
     fn everything(&self) -> Vec<(ProgramId, String)>;
-    /// Saves and verifies. Returns the ones that failed with a code.
-    fn save(&self, run: &Run, programs: &[Program]) -> Result<Vec<(ProgramId, String)>, String>;
+    /// Saves and verifies. Returns the ones that failed with a code. `step` gets the program and how many of
+    /// its bytes are copied.
+    fn save(
+        &self,
+        run: &Run,
+        programs: &[Program],
+        step: &mut dyn FnMut(&ProgramId, u64, u64),
+    ) -> Result<Vec<(ProgramId, String)>, String>;
+    /// The folder that belongs to this program alone.
+    fn folder(&self, _program: &Program) -> Option<PathBuf> {
+        None
+    }
     /// Removes a saved entry whose program is gone.
     fn clear_entry(&self, run: &Run, program: &Program) -> Result<(), String>;
     fn start(&self, program: &Program, step: &Step) -> Result<Box<dyn Job>, StartError>;
@@ -92,6 +106,7 @@ pub fn recover(mut run: Run, state: &dyn Fn(&ProgramId) -> State) -> Run {
     run.phase = RunPhase::Done;
     run.current = None;
     run.guide = None;
+    run.live = None;
     run.pausing = false;
     run
 }
@@ -145,7 +160,19 @@ impl Flow<'_> {
         if wanted.is_empty() {
             return self.finish(run, RunPhase::Done);
         }
-        match self.world.save(&run, &wanted) {
+        let mut shown = run.clone();
+        let mut last = Instant::now();
+        let saved = self.world.save(&run, &wanted, &mut |id, done, total| {
+            let current = programs.iter().position(|p| p.id == *id);
+            if current == shown.current && last.elapsed() < Duration::from_millis(150) {
+                return;
+            }
+            last = Instant::now();
+            shown.current = current;
+            shown.live = Some(Live { step: Doing::Saving, done_kb: done / 1024, total_kb: total.div_ceil(1024) });
+            (self.report)(&shown);
+        });
+        match saved {
             Ok(failed) => {
                 for (id, note) in failed {
                     if let Some(i) = programs.iter().position(|p| p.id == id) {
@@ -193,6 +220,7 @@ impl Flow<'_> {
         run.phase = phase;
         run.current = None;
         run.guide = None;
+        run.live = None;
         run.pausing = false;
         (self.report)(&run);
         run
@@ -216,8 +244,10 @@ impl Flow<'_> {
             let end = if step == Step::Entry {
                 End::Ended(None)
             } else {
+                let folders = left.iter().filter_map(|&i| self.world.folder(&programs[i])).collect();
+                let shrinks = Shrinks::watch(folders);
                 match self.world.start(program, &step) {
-                    Ok(job) => self.follow(run, job, &step, &left, programs, &group.vendor),
+                    Ok(job) => self.follow(run, job, &step, &left, programs, &group.vendor, &shrinks),
                     Err(StartError::Denied) => {
                         if self.ask(run, &left, "denied") {
                             continue;
@@ -232,6 +262,7 @@ impl Flow<'_> {
                 }
             };
             run.guide = None;
+            run.live = None;
             let code = match end {
                 End::Ended(code) => code,
                 End::GivenUp => {
@@ -287,6 +318,7 @@ impl Flow<'_> {
     }
 
     /// Waits for the end of the uninstaller and passes on what the person clicks.
+    #[allow(clippy::too_many_arguments)]
     fn follow(
         &mut self,
         run: &mut Run,
@@ -295,6 +327,7 @@ impl Flow<'_> {
         left: &[usize],
         programs: &[Program],
         vendor: &str,
+        shrinks: &Shrinks,
     ) -> End {
         let patience = self.timing.patience.unwrap_or(step.patience());
         let guide = run.guide.clone();
@@ -310,6 +343,11 @@ impl Flow<'_> {
             if looked.elapsed() >= Duration::from_secs(1) {
                 looked = Instant::now();
                 gone = left.iter().all(|&i| self.world.state(&programs[i].id) == State::Gone);
+            }
+            let live = shrinks.live();
+            if live.is_some() && live != run.live {
+                run.live = live;
+                (self.report)(run);
             }
             let asleep = !look.window && look.idle >= Duration::from_secs(5);
             if gone && (asleep || matches!(step, Step::Steam { .. })) {
@@ -408,6 +446,58 @@ impl Flow<'_> {
         left.iter().for_each(|&i| set(run, i, ItemState::Skipped, Some(note)));
         self.done_with_group(run);
         false
+    }
+}
+
+/// Looks at the folders of the programs while they are removed. In its own thread, because a large game takes
+/// longer to add up than an answer of the person may wait.
+struct Shrinks {
+    stop: Arc<AtomicBool>,
+    /// At the beginning and now, in kB.
+    sizes: Arc<Mutex<Option<(u64, u64)>>>,
+}
+
+impl Shrinks {
+    fn watch(folders: Vec<PathBuf>) -> Self {
+        let this = Self { stop: Arc::default(), sizes: Arc::default() };
+        if folders.is_empty() {
+            return this;
+        }
+        let (stop, sizes) = (this.stop.clone(), this.sizes.clone());
+        std::thread::spawn(move || loop {
+            let start = Instant::now();
+            let now = folders.iter().filter_map(|f| folder_kb(f, &stop)).sum();
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            {
+                let mut sizes = sizes.lock().unwrap_or_else(PoisonError::into_inner);
+                let first = sizes.map_or(now, |(first, _)| first);
+                *sizes = Some((first, now));
+            }
+            // Never more than a fifth of the time goes into looking.
+            let rest = Duration::from_millis(400).max(start.elapsed() * 4);
+            let until = Instant::now() + rest;
+            while Instant::now() < until {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        this
+    }
+
+    fn live(&self) -> Option<Live> {
+        let sizes = *self.sizes.lock().unwrap_or_else(PoisonError::into_inner);
+        let (first, now) = sizes.filter(|(first, _)| *first > 0)?;
+        Some(Live { step: Doing::Removing, done_kb: first.saturating_sub(now), total_kb: first })
+    }
+}
+
+impl Drop for Shrinks {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

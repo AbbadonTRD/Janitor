@@ -204,13 +204,14 @@ impl Backups {
     }
 
     /// Copies and verifies. `at` is local time `YYYY-MM-DDTHH:MM:SS`. A program that cannot be saved lands in
-    /// `failed`, the others go on. If none can be saved, there is a report but no backup.
+    /// `failed`, the others go on. If none can be saved, there is a report but no backup. `step` gets the program
+    /// and how many of its bytes are copied.
     pub fn create(
         &self,
         id: i64,
         at: &str,
         programs: &[Program],
-        step: &mut dyn FnMut(&ProgramId),
+        step: &mut dyn FnMut(&ProgramId, u64, u64),
     ) -> Result<Report, Error> {
         if id <= 0 || !is_time(at) || !self.folder.is_absolute() {
             return Err(Error::Invalid(format!("{id}, {at}")));
@@ -246,7 +247,7 @@ impl Backups {
         id: i64,
         at: &str,
         programs: &[Program],
-        step: &mut dyn FnMut(&ProgramId),
+        step: &mut dyn FnMut(&ProgramId, u64, u64),
     ) -> Result<Report, Error> {
         std::fs::create_dir(partial.join(DATA))?;
         let mut report = Report { saved: vec![], failed: vec![], size_kb: 0 };
@@ -256,12 +257,12 @@ impl Backups {
             if report.saved.contains(&program.id) || report.failed.iter().any(|(id, _)| *id == program.id) {
                 continue;
             }
-            step(&program.id);
+            step(&program.id, 0, 0);
             let data = partial.join(DATA).join(manifest.programs.len().to_string());
-            let mut saved = self.save(program, &data);
+            let mut saved = self.save(program, &data, step);
             if matches!(saved, Err(Fault::Changed(_))) {
                 discard(&data)?;
-                saved = self.save(program, &data);
+                saved = self.save(program, &data, step);
             }
             match saved {
                 Ok(entry) => {
@@ -283,7 +284,12 @@ impl Backups {
         Ok(report)
     }
 
-    fn save(&self, program: &Program, data: &Path) -> Result<Entry, Fault> {
+    fn save(
+        &self,
+        program: &Program,
+        data: &Path,
+        step: &mut dyn FnMut(&ProgramId, u64, u64),
+    ) -> Result<Entry, Fault> {
         let unreadable = |e: tree::Error| match e {
             tree::Error::Changed => Fault::Changed(program.name.clone()),
             e => Fault::Unreadable(e.to_string()),
@@ -316,13 +322,18 @@ impl Backups {
                 }
             }
         }
-        let needed = folders.iter().map(|(.., listing)| listing.bytes()).sum::<u64>().div_ceil(1024);
+        let bytes = folders.iter().map(|(.., listing)| listing.bytes()).sum::<u64>();
+        let needed = bytes.div_ceil(1024);
+        let mut copied = 0;
         if needed.saturating_add(self.reserve_kb) > self.free_kb() {
             return Err(Fault::Space);
         }
         std::fs::create_dir(long(data)).map_err(|e| Fault::writing(data, e))?;
         for (n, (place, path, full, listing)) in folders.iter().enumerate() {
-            let items = copy::save(full, listing, &data.join(n.to_string()))?;
+            let items = copy::save(full, listing, &data.join(n.to_string()), &mut |more| {
+                copied += more;
+                step(&program.id, copied, bytes);
+            })?;
             let inside = |p: &String| format!(r"{}\{p}", full.display());
             entry.skipped.extend(listing.skipped.iter().map(inside));
             entry.caches.extend(listing.caches.iter().map(inside));

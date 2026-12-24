@@ -29,7 +29,7 @@ struct Notes {
 }
 
 impl Vault for Notes {
-    fn save(&self, _: i64, _: &str, programs: &[Program]) -> Result<Vec<(ProgramId, String)>, String> {
+    fn save(&self, _: i64, _: &str, programs: &[Program], _: &mut dyn FnMut(&ProgramId, u64, u64)) -> Result<Vec<(ProgramId, String)>, String> {
         if self.broken {
             return Err("space".into());
         }
@@ -294,7 +294,7 @@ fn bare_entries_of_the_whole_pc_are_refused_without_the_helper() {
         fn everything(&self) -> Vec<(ProgramId, String)> {
             Vec::new()
         }
-        fn save(&self, _: &Run, _: &[Program]) -> Result<Vec<(ProgramId, String)>, String> {
+        fn save(&self, _: &Run, _: &[Program], _: &mut dyn FnMut(&ProgramId, u64, u64)) -> Result<Vec<(ProgramId, String)>, String> {
             panic!("nothing to save")
         }
         fn clear_entry(&self, _: &Run, _: &Program) -> Result<(), String> {
@@ -363,7 +363,7 @@ fn what_the_helper_starts_is_not_started_again() {
 
     struct Nowhere;
     impl Vault for Nowhere {
-        fn save(&self, _: i64, _: &str, _: &[Program]) -> Result<Vec<(ProgramId, String)>, String> {
+        fn save(&self, _: i64, _: &str, _: &[Program], _: &mut dyn FnMut(&ProgramId, u64, u64)) -> Result<Vec<(ProgramId, String)>, String> {
             panic!()
         }
         fn clear_entry(&self, _: i64, _: &ProgramId) -> Result<(), String> {

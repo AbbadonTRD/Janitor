@@ -156,7 +156,7 @@ const WORDS: Record<RunKind, Words> = {
     states: { done: 'itemInstalled', restart: 'itemAfterRestart' },
   },
 };
-const isPackage = (kind: RunKind) => kind === 'update' || kind === 'install';
+export const isPackage = (kind: RunKind) => kind === 'update' || kind === 'install';
 
 const ENDED: Record<RunPhase, boolean> = { consent: false, backup: false, askNoPoint: false, working: false, done: true, denied: true, nothingSaved: true };
 /** Nothing happens any more, only the result is left to read. */
@@ -178,14 +178,18 @@ export interface Screen {
   actions: Action[];
   /** The person has to do something now. */
   yours: boolean;
+  /** Windows asks about the helper of Janitor. */
+  helper?: true;
 }
+
+const HELPER = 'janitor-helper.exe';
 
 /** Windows only lets the program in front do this, and after a click that is Janitor. */
 const SHOW_QUESTION: Action = { answer: 'showQuestion', label: 'showQuestion', main: true };
 const SHOW: Action = { answer: 'showWindow', label: 'showWindow', main: true };
 
 const QUIET_OUTSIDE: Outside = { asks: null, others: false };
-const LIVE: Record<Live['step'], Key> = { preparing: 'livePreparing', downloading: 'liveDownloading', installing: 'liveInstalling', checking: 'liveChecking' };
+const LIVE: Record<Live['step'], Key> = { preparing: 'livePreparing', downloading: 'liveDownloading', installing: 'liveInstalling', checking: 'liveChecking', saving: 'liveBackup', removing: 'liveRemoving' };
 
 /** Another installation is in the way. Once ours has begun to do something, that is over. */
 const blocked = (run: Run, { others }: Outside): boolean =>
@@ -194,18 +198,16 @@ const blocked = (run: Run, { others }: Outside): boolean =>
 export interface Progress {
   says: Said;
   amount: Said | null;
-  /** No share means that nobody knows. */
-  share: number | null;
 }
 /** What happens right now, only what was really seen. */
 export function progress(run: Run, size: (kb: number) => string, outside: Outside = QUIET_OUTSIDE): Progress {
   const { live, phase, kind } = run;
-  const plain = (key: Key): Progress => ({ says: [key], amount: null, share: null });
+  const plain = (key: Key): Progress => ({ says: [key], amount: null });
   if (outside.asks) return plain('liveAsks');
   if (blocked(run, outside)) return plain('liveOthers');
   if (!live) return plain(phase === 'backup' ? 'liveBackup' : isPackage(kind) ? 'liveStart' : 'liveRemoving');
-  const loading = live.step === 'downloading' && live.totalKb > 0;
-  return { says: [LIVE[live.step]], amount: loading ? ['liveSize', { x: size(live.doneKb), y: size(live.totalKb) }] : null, share: loading ? Math.min(1, live.doneKb / live.totalKb) : null };
+  const loading = (live.step === 'downloading' || live.step === 'saving') && live.totalKb > 0;
+  return { says: [LIVE[live.step]], amount: loading ? ['liveSize', { x: size(live.doneKb), y: size(live.totalKb) }] : live.step === 'downloading' && live.doneKb > 0 ? ['liveLoaded', { x: size(live.doneKb) }] : null };
 }
 
 /** Cancelling is always possible. While something is being changed it asks back. */
@@ -219,12 +221,14 @@ export const again = (run: Run): string[] =>
 export function screen(run: Run, join: Join, yes: string, outside: Outside = QUIET_OUTSIDE): Screen {
   // Without an answer nothing goes on, so this comes before everything else.
   if (outside.asks && !isOver(run)) {
+    const helper = outside.asks.file?.toLowerCase() === HELPER || run.phase === 'consent';
     const about = outside.asks.file ?? (run.current === null ? undefined : run.items[run.current]?.name);
     return {
       title: ['consent', { b: yes }],
-      texts: [about ? ['asksFile', { x: about }] : ['asksNoFile']],
+      texts: [helper ? ['asksHelper'] : about ? ['asksFile', { x: about }] : ['asksNoFile']],
       actions: [SHOW_QUESTION, ...(run.phase === 'working' ? [cancel(run, false)] : [])],
       yours: true,
+      ...(helper && { helper }),
     };
   }
   if (run.phase === 'working') return working(run, join, outside);
@@ -232,7 +236,7 @@ export function screen(run: Run, join: Join, yes: string, outside: Outside = QUI
 }
 
 const SCREENS: Record<Exclude<RunPhase, 'working'>, (run: Run, join: Join, yes: string) => Screen> = {
-  consent: (_run, _join, yes) => ({ title: ['consent', { b: yes }], texts: [['consentText']], actions: [], yours: true }),
+  consent: (_run, _join, yes) => ({ title: ['consent', { b: yes }], texts: [['asksHelper']], actions: [], yours: true, helper: true }),
   backup: () => ({ title: ['backup'], texts: [['backupText']], actions: [], yours: false }),
   askNoPoint: () => ({
     title: ['noPoint'],

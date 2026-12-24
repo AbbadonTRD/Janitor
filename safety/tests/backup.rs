@@ -10,7 +10,7 @@ use std::path::Path;
 const AT: &str = "2026-12-23T10:00:00";
 
 fn create(backups: &Backups, id: i64, programs: &[Program]) -> Report {
-    backups.create(id, AT, programs, &mut |_| {}).unwrap()
+    backups.create(id, AT, programs, &mut |_, _, _| {}).unwrap()
 }
 
 fn all_saved(backups: &Backups, id: i64, programs: &[Program]) {
@@ -36,8 +36,9 @@ fn settings_go_there_and_back() {
     let backups = world.backups();
     assert_eq!(backups.settings_kb(&probe), Some(1));
     let mut steps = Vec::new();
-    let report = backups.create(1, AT, std::slice::from_ref(&probe), &mut |id| steps.push(id.clone())).unwrap();
+    let report = backups.create(1, AT, std::slice::from_ref(&probe), &mut |id, _, _| steps.push(id.clone())).unwrap();
     assert_eq!((report.saved, report.failed.len(), report.size_kb), (vec![probe.id.clone()], 0, 1));
+    steps.dedup();
     assert_eq!(steps, std::slice::from_ref(&probe.id));
     let saved = backups.list();
     assert_eq!((saved[0].id, saved[0].at.as_str(), saved[0].size_kb), (1, AT, 1));
@@ -398,7 +399,7 @@ fn an_unfinished_or_existing_backup_is_left_alone() {
     let world = World::new();
     let probe = probe(&world);
     let backups = world.backups();
-    let ask = |id, at: &str| backups.create(id, at, std::slice::from_ref(&probe), &mut |_| {});
+    let ask = |id, at: &str| backups.create(id, at, std::slice::from_ref(&probe), &mut |_, _, _| {});
     world.write(r"backups\3.partial\manifest.json", "{}");
     assert!(matches!(ask(3, AT), Err(Error::Exists)));
     assert_eq!(world.read(r"backups\3.partial\manifest.json"), "{}");
@@ -417,7 +418,7 @@ fn newest_first_and_damaged_ones_skipped() {
     let backups = world.backups();
     assert!(backups.list().is_empty());
     for (id, at) in [(1, "2026-12-01T10:00:00"), (2, "2026-12-03T10:00:00"), (3, "2026-12-02T10:00:00"), (4, AT), (5, AT)] {
-        backups.create(id, at, std::slice::from_ref(&probe), &mut |_| {}).unwrap();
+        backups.create(id, at, std::slice::from_ref(&probe), &mut |_, _, _| {}).unwrap();
     }
     std::fs::write(world.folder().join(r"4\manifest.json"), "{").unwrap();
     std::fs::remove_dir_all(world.folder().join(r"5\data\0")).unwrap();
@@ -500,7 +501,7 @@ fn expire_counts_days_and_keeps_when_in_doubt() {
     let world = World::new();
     let probe = probe(&world);
     let backups = world.backups();
-    let make = |id, at: &str| backups.create(id, at, std::slice::from_ref(&probe), &mut |_| {}).unwrap();
+    let make = |id, at: &str| backups.create(id, at, std::slice::from_ref(&probe), &mut |_, _, _| {}).unwrap();
     make(1, "2020-01-01T23:59:59");
     make(2, "2020-02-01T00:00:00");
     make(3, "2020-01-01T00:00:00");

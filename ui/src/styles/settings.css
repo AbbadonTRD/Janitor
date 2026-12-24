@@ -16,6 +16,10 @@
   color: var(--muted);
   margin-bottom: 12px;
 }
+/* As long as a line can be read well */
+.settings p {
+  max-width: 64ch;
+}
 .strong {
   color: var(--text);
 }

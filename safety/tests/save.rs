@@ -12,7 +12,7 @@ fn a_real_program_is_saved() {
     assert_eq!(programs.len(), 1);
     let folder = tempfile::tempdir().unwrap();
     let backups = Backups::new(folder.path().join("Backups"), Places::system(), Roots::system());
-    let report = backups.create(1, "2026-12-24T12:00:00", &programs, &mut |_| {}).unwrap();
+    let report = backups.create(1, "2026-12-24T12:00:00", &programs, &mut |_, _, _| {}).unwrap();
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(report.size_kb, backups.settings_kb(&programs[0]).unwrap());
 }

@@ -80,6 +80,10 @@ pub enum Step {
     Installing,
     /// Janitor looks whether it really is there.
     Checking,
+    /// The settings are copied into the backup.
+    Saving,
+    /// The folder of the program gets smaller.
+    Removing,
 }
 
 /// What happens to the current item right now. Only what was really seen.

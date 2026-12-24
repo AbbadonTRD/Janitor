@@ -101,6 +101,11 @@ test('the question of Windows comes before everything else', () => {
   const alpha = sampleRun({ kind: 'update', items: [runItem('Alpha', { state: 'running' })] });
   expect(screen(alpha, join, 'Yes', unnamed).texts).toEqual([['asksFile', { x: 'Alpha' }]]);
   expect(screen({ ...alpha, current: null }, join, 'Yes', unnamed).texts).toEqual([['asksNoFile']]);
+  // The helper is introduced with its key, no other program is.
+  const helper = { asks: { file: 'Janitor-Helper.exe' }, others: false };
+  expect(screen(run, join, 'Yes', helper)).toMatchObject({ helper: true, texts: [['asksHelper']] });
+  expect(screen({ ...run, phase: 'consent' }, join, 'Yes')).toMatchObject({ helper: true, texts: [['asksHelper']] });
+  expect(now.helper).toBeUndefined();
   // The run is over, whatever Windows still shows.
   expect(screen(sampleRun({ phase: 'done', current: null }), join, 'Yes', waits).yours).toBe(false);
 });
@@ -110,7 +115,9 @@ test('it says when another installation is in the way, but only while nothing el
   const run = (step?: 'downloading') => sampleRun({ kind: 'update', live: step ? { step, doneKb: 1, totalKb: 2 } : null });
   expect(progress(run(), String, others).says).toEqual(['liveOthers']);
   expect(screen(run(), join, 'Yes', others).texts).toContainEqual(['othersText']);
-  expect(progress(run('downloading'), String, others)).toEqual({ says: ['liveDownloading'], amount: ['liveSize', { x: '1', y: '2' }], share: 0.5 });
+  expect(progress(run('downloading'), String, others)).toEqual({ says: ['liveDownloading'], amount: ['liveSize', { x: '1', y: '2' }] });
+  // The helper sees what arrives, but not how much there will be.
+  expect(progress(sampleRun({ kind: 'update', live: { step: 'downloading', doneKb: 7, totalKb: 0 } }), String).amount).toEqual(['liveLoaded', { x: '7' }]);
   const busy = sampleRun({ kind: 'update', items: [runItem('Alpha', { state: 'running', note: 'busy' })] });
   expect(progress(busy, String).says).toEqual(['liveOthers']);
 });

@@ -251,6 +251,7 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
   installed: { fixture: { run: sampleRun({ kind: 'install', phase: 'done', current: null, items: [runItem('Alpha', { state: 'done' })] }) } },
   // Windows asks behind everything else, and the person hears about it.
   asksWindows: { fixture: { run: sampleRun({ kind: 'update', items: packages, current: 1 }), updates }, go: (page) => send(page, 'outside', { asks: { file: 'space-farm-4.4.3-setup.exe' }, others: false }) },
+  asksHelper: { fixture: { run: sampleRun({ kind: 'install', phase: 'consent', items: packages, current: null }) }, go: (page) => send(page, 'outside', { asks: { file: 'janitor-helper.exe' }, others: false }) },
   others: { fixture: { run: sampleRun({ kind: 'update', items: [runItem('Alpha', { state: 'running' })] }), updates }, go: (page) => send(page, 'outside', { asks: null, others: true }) },
   sure: { fixture: { run: sampleRun({ kind: 'update', items: [runItem('Alpha', { state: 'running' })], live: { step: 'installing', doneKb: 9, totalKb: 9 } }) }, go: (page) => page.locator('#right .buttons .button').last().click() },
   closing: { fixture: { run: sampleRun({ kind: 'update', items: packages, current: 1 }) }, go: (page) => send(page, 'closing', undefined) },

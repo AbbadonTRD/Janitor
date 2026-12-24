@@ -83,8 +83,14 @@ pub fn backups() -> Backups {
 struct Kept(Backups);
 
 impl Vault for Kept {
-    fn save(&self, id: i64, at: &str, programs: &[Program]) -> Result<Vec<(ProgramId, String)>, String> {
-        self.0.create(id, at, programs, &mut |_| {}).map(|report| report.failed).map_err(|e| e.to_string())
+    fn save(
+        &self,
+        id: i64,
+        at: &str,
+        programs: &[Program],
+        step: &mut dyn FnMut(&ProgramId, u64, u64),
+    ) -> Result<Vec<(ProgramId, String)>, String> {
+        self.0.create(id, at, programs, step).map(|report| report.failed).map_err(|e| e.to_string())
     }
 
     fn clear_entry(&self, id: i64, program: &ProgramId) -> Result<(), String> {

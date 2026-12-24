@@ -139,8 +139,14 @@ pub(crate) fn list(top: &Path) -> Result<Listing, Fault> {
     Ok(all)
 }
 
-/// Copies everything in the listing into a new folder. Returns the items with their checksums.
-pub(crate) fn save(top: &Path, listing: &Listing, to: &Path) -> Result<Vec<Item>, Fault> {
+/// Copies everything in the listing into a new folder. Returns the items with their checksums. `copied` gets the
+/// bytes as they are written.
+pub(crate) fn save(
+    top: &Path,
+    listing: &Listing,
+    to: &Path,
+    copied: &mut dyn FnMut(u64),
+) -> Result<Vec<Item>, Fault> {
     std::fs::create_dir(long(to)).map_err(|e| Fault::writing(to, e))?;
     let copy = |item: &Item| {
         let target = to.join(&item.path);
@@ -148,7 +154,8 @@ pub(crate) fn save(top: &Path, listing: &Listing, to: &Path) -> Result<Vec<Item>
             std::fs::create_dir(long(&target)).map_err(|e| Fault::writing(&target, e))?;
             return Ok(item.clone());
         }
-        file(&top.join(&item.path), &target, None).map(|done| Item { path: item.path.clone(), ..done })
+        let done = file(&top.join(&item.path), &target, None, copied)?;
+        Ok(Item { path: item.path.clone(), ..done })
     };
     listing.items.iter().map(copy).collect()
 }
@@ -162,7 +169,7 @@ pub(crate) fn put_back(from: &Path, items: &[Item], to: &Path, like: Option<&Pat
             create_folder(&target, like.map(|l| l.join(&item.path)).as_deref())?;
             continue;
         }
-        let done = file(&from.join(&item.path), &target, Some(item.modified))?;
+        let done = file(&from.join(&item.path), &target, Some(item.modified), &mut |_| {})?;
         if (done.size, &done.sha256) != (item.size, &item.sha256) {
             return Err(Fault::Unreadable(format!("{}: damaged", name(&target))));
         }
@@ -186,7 +193,7 @@ pub(crate) fn put_back(from: &Path, items: &[Item], to: &Path, like: Option<&Pat
 }
 
 /// Copies one file into a new one and reads the copy again. While it is open, nobody can write to the source.
-fn file(from: &Path, to: &Path, modified: Option<u64>) -> Result<Item, Fault> {
+fn file(from: &Path, to: &Path, modified: Option<u64>, copied: &mut dyn FnMut(u64)) -> Result<Item, Fault> {
     let reading = |e| Fault::reading(from, e);
     let writing = |e| Fault::writing(to, e);
     let mut source = open_source(from).map_err(reading)?;
@@ -204,6 +211,7 @@ fn file(from: &Path, to: &Path, modified: Option<u64>) -> Result<Item, Fault> {
         hash.update(&buffer[..length]);
         size += length as u64;
         target.write_all(&buffer[..length]).map_err(writing)?;
+        copied(length as u64);
     }
     // 0 means that the file has no date. Windows does not take it back, today is close enough.
     if let Some(time) = modified.filter(|t| *t > 0) {
@@ -310,7 +318,7 @@ mod tests {
         let mut link = std::process::Command::new("cmd");
         let done = link.args(["/c", "mklink", "/J"]).arg(base.join(r"App\Sub")).arg(base.join("Victim")).output().unwrap();
         assert!(done.status.success());
-        let copied = save(&base.join("App"), &listing, &base.join("copy"));
+        let copied = save(&base.join("App"), &listing, &base.join("copy"), &mut |_| {});
         assert_eq!(copied, Err(Fault::Changed("a.txt".into())));
         assert!(!base.join(r"copy\Sub\a.txt").exists());
         assert_eq!(listing.difference(&list(&base.join("App")).unwrap()), Some("Sub".into()));
@@ -334,7 +342,7 @@ mod tests {
         let (_temp, base) = world();
         std::fs::create_dir(base.join("App")).unwrap();
         std::fs::write(base.join(r"App\a.txt"), "one").unwrap();
-        let items = save(&base.join("App"), &list(&base.join("App")).unwrap(), &base.join("copy")).unwrap();
+        let items = save(&base.join("App"), &list(&base.join("App")).unwrap(), &base.join("copy"), &mut |_| {}).unwrap();
         std::fs::write(base.join(r"copy\a.txt"), "two").unwrap();
         assert!(matches!(put_back(&base.join("copy"), &items, &base.join("back"), None), Err(Fault::Unreadable(_))));
     }
@@ -349,7 +357,7 @@ mod tests {
                 assert_eq!(file.metadata().unwrap().last_write_time(), time);
             }
             drop(file);
-            super::file(&base.join("a"), &base.join("b"), Some(0)).unwrap();
+            super::file(&base.join("a"), &base.join("b"), Some(0), &mut |_| {}).unwrap();
         }
     }
 

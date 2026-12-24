@@ -4,10 +4,12 @@ use crate::flow::{Job, State, World};
 use crate::plan::{full_path, needs_administrator, Step};
 use crate::process::{Look, StartError, Tree};
 use janitor_core::classify::classify;
+use janitor_core::location::{clean, is_program_folder};
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Program, ProgramId, Root};
 use janitor_core::run::Run;
 use janitor_core::{registry, steam, store};
+use std::path::PathBuf;
 use std::time::Instant;
 use windows::core::{h, HRESULT, HSTRING, PCWSTR};
 use windows::ApplicationModel::Package;
@@ -21,7 +23,13 @@ use windows_registry::CURRENT_USER;
 
 /// Where the settings of a program are kept safe before it goes.
 pub trait Vault {
-    fn save(&self, id: i64, at: &str, programs: &[Program]) -> Result<Vec<(ProgramId, String)>, String>;
+    fn save(
+        &self,
+        id: i64,
+        at: &str,
+        programs: &[Program],
+        step: &mut dyn FnMut(&ProgramId, u64, u64),
+    ) -> Result<Vec<(ProgramId, String)>, String>;
     fn clear_entry(&self, id: i64, program: &ProgramId) -> Result<(), String>;
 }
 
@@ -47,8 +55,19 @@ impl<V: Vault> World for System<V> {
         scan(&self.context).programs.into_iter().map(|p| (p.id, p.name)).collect()
     }
 
-    fn save(&self, run: &Run, programs: &[Program]) -> Result<Vec<(ProgramId, String)>, String> {
-        self.vault.save(run.id, &run.at, programs)
+    fn save(
+        &self,
+        run: &Run,
+        programs: &[Program],
+        step: &mut dyn FnMut(&ProgramId, u64, u64),
+    ) -> Result<Vec<(ProgramId, String)>, String> {
+        self.vault.save(run.id, &run.at, programs, step)
+    }
+
+    fn folder(&self, program: &Program) -> Option<PathBuf> {
+        let folder = clean(program.location.as_deref()?)?;
+        let own = is_program_folder(&folder, &self.context.protected) && !folder.starts_with(r"\\");
+        own.then(|| folder.into())
     }
 
     fn clear_entry(&self, run: &Run, program: &Program) -> Result<(), String> {

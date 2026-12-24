@@ -211,8 +211,8 @@ test('the line turns to the next step like a cube, and only then', async ({ page
   const live = (step: 'downloading' | 'installing', doneKb: number) => ({ ...run, live: { step, doneKb, totalKb: 9 } });
   await send(page, 'run', live('downloading', 1));
   // For a moment both sides are there: the old one turns away over the top.
-  await expect(flip.locator('span')).toHaveCount(2);
-  await expect(flip.locator('span')).toHaveCount(1);
+  await expect(flip.locator('> span')).toHaveCount(2);
+  await expect(flip.locator('> span')).toHaveCount(1);
   await expect(flip).toHaveText('Downloading');
   await page.evaluate(() => {
     const seen: number[] = [];
@@ -220,7 +220,7 @@ test('the line turns to the next step like a cube, and only then', async ({ page
     new MutationObserver((all) => seen.push(all.length)).observe(document.querySelector('#right .flip')!, { childList: true });
   });
   await send(page, 'run', live('downloading', 5));
-  await expect(right(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '56');
+  await expect(right(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '38');
   expect(await page.evaluate(() => (window as unknown as { turns: number[] }).turns.length)).toBe(0);
 });
 
@@ -228,6 +228,6 @@ test('less motion means no turning', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, { programs, run, settings: en });
   await send(page, 'run', { ...run, live: { step: 'installing', doneKb: 0, totalKb: 0 } });
-  await expect(right(page).locator('.flip span')).toHaveCount(1, { timeout: 150 });
+  await expect(right(page).locator('.flip > span')).toHaveCount(1, { timeout: 150 });
   await answerWith(page, {});
 });

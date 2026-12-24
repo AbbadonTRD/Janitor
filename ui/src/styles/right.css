@@ -42,6 +42,19 @@
 .about p + p {
   margin-top: -8px;
 }
+/* The helper with its key */
+.helper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.helper img {
+  width: 40px;
+  height: 40px;
+}
+.helper b {
+  font-weight: 600;
+}
 .do:empty {
   display: none;
 }
@@ -69,15 +82,50 @@
   height: 100%;
   border-radius: inherit;
   background: var(--bar);
-  transition: width 0.3s linear;
+  transition: width 0.45s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
+/* How far a run is: the number, the bar, and what happens now */
 .progress {
   display: grid;
-  gap: 8px;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+.progress > :is(.track, p) {
+  grid-column: 1 / -1;
+}
+.progress .share {
+  font: 600 28px/1.1 var(--font-large);
+  letter-spacing: -0.01em;
+}
+.progress .count {
+  grid-area: 1 / 2;
 }
 .progress .track {
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
+}
+[role='progressbar'] {
+  position: relative;
+}
+[role='progressbar'] > div {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+.track .guess {
+  opacity: 0.45;
+}
+.track i {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--surface);
+}
+@media (prefers-reduced-motion: reduce) {
+  .track div {
+    transition: none;
+  }
 }
 .progress p {
   display: flex;
@@ -88,20 +136,6 @@
 .progress p .small {
   flex: none;
 }
-/* Nobody knows how long it takes, so the bar only shows that something goes on. */
-.track .unknown {
-  width: 34%;
-  animation: wander 1.7s ease-in-out infinite alternate;
-}
-@keyframes wander {
-  from {
-    translate: -20%;
-  }
-  to {
-    translate: 214%;
-  }
-}
-
 /* What happens now. Its text turns like a cube, so nothing may be cut while it stands out. */
 .progress .now,
 .now {
@@ -117,11 +151,15 @@
 .flip {
   display: grid;
   min-width: 0;
-  perspective: 260px;
+  perspective: 220px;
 }
 .flip > span {
   grid-area: 1 / 1;
   min-width: 0;
+  transform-style: preserve-3d;
+}
+.word {
+  display: inline-block;
   backface-visibility: hidden;
 }
 
@@ -149,6 +187,14 @@
 /* So thin, a light accent would hardly be seen on light metal. */
 #strip > .track div {
   background: var(--accent-text);
+}
+#strip > .share {
+  order: 1;
+  flex: none;
+  font-weight: 600;
+}
+#strip > :is(.later, .button, .drop) {
+  order: 2;
 }
 #strip > b {
   flex: 0 1 auto;

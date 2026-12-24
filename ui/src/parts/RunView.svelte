@@ -6,6 +6,7 @@
   import { app, type Queued } from '../lib/state.svelte.ts';
   import { t } from '../texts/index.svelte.ts';
   import Back from './Back.svelte';
+  import Helper from './Helper.svelte';
   import ItemMark from './ItemMark.svelte';
   import RunLine from './RunLine.svelte';
   import Track from './Track.svelte';
@@ -50,6 +51,7 @@
     <p>{t('closeText', { x: name })}</p>
   {:else}
     <h2 tabindex="-1">{t(...now.title)}</h2>
+    {#if now.helper}<Helper />{/if}
     {#each now.texts as text (text[0])}<p>{t(...text)}</p>{/each}
   {/if}
 </div>
@@ -59,9 +61,9 @@
     <!-- While the person has to do something, nothing moves by itself. -->
     {#if !now.yours}
       <Track {run} label={t(...now.title)} />
+      {#if run.items.length > 1 && run.current !== null}<span class="small num count">{t('partOf', { n: run.current + 1, m: run.items.length })}</span>{/if}
       <RunLine {run} />
     {/if}
-    {#if !now.yours && run.items.length > 1 && run.current !== null}<p class="small num">{t('partOf', { n: run.current + 1, m: run.items.length })}</p>{/if}
   </div>
 {/if}
 

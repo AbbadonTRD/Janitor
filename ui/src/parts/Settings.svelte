@@ -4,6 +4,7 @@
   import { START } from '../lib/widths.ts';
   import { language, t } from '../texts/index.svelte.ts';
   import Colors from './Colors.svelte';
+  import Helper from './Helper.svelte';
   import Options from './Options.svelte';
 
   const LANGUAGES = [
@@ -49,6 +50,11 @@
     options={[{ value: '30', label: t('days', { n: 30 }) }, { value: '90', label: t('days', { n: 90 }) }, { value: 'always', label: t('always') }]}
     pick={(value) => app.set('keepBackups', KEEP[value])}
   />
+
+  <h2><Helper /></h2>
+  <p>{t('helperWhy')}</p>
+  <p>{t('helperCan')}</p>
+  <p>{t('helperName')}</p>
 
   <h2>{t('sizes')}</h2>
   <p>{t('sizesHint')}</p>

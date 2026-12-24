@@ -11,13 +11,14 @@ test('the bar shows what winget really reports', async ({ page }) => {
   const run = sampleRun({ kind: 'install', items: [runItem('Alpha', { state: 'running' })] });
   await open(page, { programs, run, settings: { language: 'en' } });
   const bar = right(page).getByRole('progressbar');
-  // Nobody knows anything yet, so no number is made up.
-  await expect(bar).not.toHaveAttribute('aria-valuenow', /./);
+  await expect(bar).toHaveAttribute('aria-valuenow', '0');
   await send(page, 'run', { ...run, live: { step: 'downloading', doneKb: 2048, totalKb: 8192 } });
-  await expect(bar).toHaveAttribute('aria-valuenow', '25');
+  await expect(bar).toHaveAttribute('aria-valuenow', '20');
+  await expect(bar).toHaveAttribute('aria-valuetext', '20%');
   await expect(right(page).locator('.now')).toContainText('2 MB of 8 MB');
   await send(page, 'run', { ...run, live: { step: 'installing', doneKb: 8192, totalKb: 8192 } });
-  await expect(bar).not.toHaveAttribute('aria-valuenow', /./);
+  // The installer tells nothing, so from here on it says that it is an estimate.
+  await expect(bar).toHaveAttribute('aria-valuetext', /^about (6[6-9]|7\d)%$/);
   await expect(right(page).locator('.progress')).toContainText('The installer is working');
   // One app is named in the title, a list with the same name below would only repeat it.
   await expect(right(page).locator('.run li')).toHaveCount(0);
@@ -64,4 +65,13 @@ test('the main button stays where it is while more about an app arrives', async 
   const [title, button] = [(await page.locator('#right h2').boundingBox())!, await y()];
   // Only what is known from the start may stand above it.
   expect(button - title.y - title.height).toBeLessThan(24);
+});
+
+test('which program has its turn stands beside the number, above the bar', async ({ page }) => {
+  await open(page, { programs, run: sampleRun({ kind: 'install' }), settings: { language: 'en' } });
+  const box = async (what: string) => (await right(page).locator(`.progress ${what}`).boundingBox())!;
+  const [share, count, bar] = [await box('.share'), await box('.count'), await box('.track')];
+  expect(count.y + count.height).toBeLessThanOrEqual(bar.y);
+  expect(count.y).toBeGreaterThanOrEqual(share.y);
+  expect(Math.round(count.x + count.width)).toBe(Math.round(bar.x + bar.width));
 });
