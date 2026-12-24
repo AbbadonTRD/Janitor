@@ -7,12 +7,13 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square" alt="Windows 11">
-  <img src="https://img.shields.io/badge/status-in_testing,_no_download_yet-15233F?style=flat-square" alt="Status: in testing, no download yet">
+  <a href="https://github.com/AbbadonTRD/Janitor/releases"><img src="https://img.shields.io/badge/download-test_version_0.3.0-15233F?style=flat-square" alt="Download the test version 0.3.0"></a>
   <img src="https://img.shields.io/badge/Rust_and_Tauri_2-15233F?style=flat-square" alt="Rust and Tauri 2">
   <img src="https://img.shields.io/badge/English,_Deutsch,_Français,_Italiano-15233F?style=flat-square" alt="English, German, French and Italian">
 </p>
 
 <p align="center">
+  <a href="#download">Download</a> &nbsp;·&nbsp;
   <a href="#why">Why</a> &nbsp;·&nbsp;
   <a href="#removing-programs">Removal</a> &nbsp;·&nbsp;
   <a href="#updates">Updates</a> &nbsp;·&nbsp;
@@ -26,7 +27,13 @@
 Janitor keeps a Windows PC in order. You see every program, throw out what you no longer need and bring the rest up to date.
 
 > [!IMPORTANT]
-> **There is no download yet.** Janitor runs and is being tested. The code is here, and you can [build it yourself](#build-it-yourself). [Where it stands](#where-it-stands) says what works and what does not. The pictures show the real interface. The installed programs, devices and versions in them are invented.
+> **This is a test version.** Janitor really removes programs. [Where it stands](#where-it-stands) says what has been tried and what has not. The pictures show the real interface. The installed programs, devices and versions in them are invented.
+
+## Download
+
+Get `Janitor-Setup-0.3.0.exe` from the [releases](https://github.com/AbbadonTRD/Janitor/releases). You need Windows 11, 64 bit, and an account with admin rights. Windows asks for permission once while installing.
+
+The file is not signed yet, so Windows may warn you about an unknown publisher. The release page shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself).
 
 ## Why
 
@@ -114,7 +121,7 @@ Windows asks for permission whenever a program changes something for the whole P
 
 <img src="docs/images/helper.svg" width="72" height="72" alt="A key, the icon of the Janitor Helper">
 
-Janitor itself runs without admin rights. When a removal, an update or a new app needs them, it calls the Janitor Helper, the one with the key. Windows asks once for the whole run, and in that window the helper is called `janitor-helper.exe`.
+Janitor itself runs without admin rights. When a removal, an update or a new app needs them, it calls the Janitor Helper, the one with the key. Windows asks once for the whole run, and in that window the helper is called `janitor-helper.exe`. Janitor shows the same key while Windows waits for your yes, and explains the helper in its settings.
 
 The helper is kept narrow on purpose:
 
@@ -202,11 +209,11 @@ This checks the interface and builds `target\release\janitor.exe`. `npm run setu
 The tests in `removal` build a pretend uninstaller, `fake-uninstaller.exe`. Windows Defender may take it for malware and delete it, and those tests then fail.
 
 > [!WARNING]
-> Janitor really removes programs. Until there is a release, try it on a PC or a virtual machine you can restore.
+> Janitor really removes programs. Until version 1, try it on a PC or a virtual machine you can restore.
 
 ## License
 
-There is none yet. Until one is chosen, you can read the code, but you may not reuse or redistribute it. The licenses of the projects Janitor learned from are in [`licenses`](licenses).
+There is none yet. Until one is chosen, you can use the test version and read the code, but you may not reuse or redistribute either. The licenses of the projects Janitor learned from, and of everything built into it, are in [`licenses`](licenses).
 
 ## Ideas and questions
 
