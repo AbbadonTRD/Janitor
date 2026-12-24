@@ -460,6 +460,20 @@ pub fn bring_forward(window: HWND) -> bool {
     }
 }
 
+/// Puts a window of ours above all others again. Windows may refuse to give it the keyboard, the place
+/// on top it does not refuse.
+pub fn keep_on_top(window: isize) -> bool {
+    let window = HWND(window as _);
+    // SAFETY: plain calls, a window that is gone only makes them fail.
+    unsafe {
+        for place in [HWND_TOPMOST, HWND_NOTOPMOST] {
+            let _ = SetWindowPos(window, Some(place), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+    bring_forward(window);
+    in_front()
+}
+
 /// Windows asks for administrator rights. When the asking program is not in front, that question
 /// only blinks in the taskbar, and everything waits for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
