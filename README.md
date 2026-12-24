@@ -126,14 +126,14 @@ As of December 2026, every page in the pictures is built. Built does not mean pr
 | Part | State |
 |---|---|
 | Program list, search, settings, four languages | works on the developer's PC |
-| Installing, updating and removing | tried for real with a small test program, larger programs come next |
+| Installing, updating and removing | tried for real with small programs, larger ones and many at once come next |
 | Entries whose uninstaller is missing | those of your own account can go, those of the whole PC cannot yet |
-| Helper with admin rights | built and tested in parts, has not yet run with admin rights |
+| Helper with admin rights | has updated and removed WinDirStat for real, with one question from Windows for each run |
 | Saving settings and putting them back | built, putting them back has not been tried outside of tests |
 | Freeing up space, opening driver programs | built, not yet tried for real |
 | Leftovers after removal | parts of the search exist, there is no page for it yet |
 | Your own AI for unclear leftovers | planned |
-| Installer | built, has not yet installed Janitor for real |
+| Installer | has installed Janitor for real and installed it again over an open one, removing Janitor with it has not been tried yet |
 
 ## Roadmap
 
@@ -192,6 +192,8 @@ npm run app
 ```
 
 This checks the interface and builds `target\release\janitor.exe`. `npm run setup` builds the installer, `target\release\Janitor Setup.exe`. Without an installation the helper stays off, because any ordinary program could replace its file. Windows then asks for each program.
+
+The tests in `removal` build a pretend uninstaller, `fake-uninstaller.exe`. Windows Defender may take it for malware and delete it, and those tests then fail.
 
 > [!WARNING]
 > Janitor really removes programs. Until there is a release, try it on a PC or a virtual machine you can restore.
