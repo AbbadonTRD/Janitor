@@ -59,7 +59,7 @@ Regular programs, Steam games and Store apps sit in one list. The column "On rem
   <img src="docs/images/foreign-window-light.webp" width="100%" alt="A vendor has opened its own window. The right side says in large type: Click Uninstall in the Voltra window. Below it is a button that shows the window.">
 </picture>
 
-Everything is written down under "History". Once a program is installed again, its saved settings can be put back from there. The program folders themselves are not saved, they would be too large.
+Everything is written down under "History". Once a program is installed again, its saved settings can be put back from there. Programs under Program Files are not saved themselves, they would be too large. A few apps live in the same folder as their settings, Telegram for example. Those are saved whole.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.webp">
@@ -86,7 +86,7 @@ When something goes wrong, you read the reason in plain words and get a button t
 
 The page offers 40 popular apps, sorted into groups. That helps most on a new PC. If something is missing, search the whole winget catalog.
 
-One click installs everything you picked. Before that, Janitor says how often Windows will ask, and you can read the exact winget commands. The progress is shown in Janitor, no other window opens for it.
+One click installs everything you picked. Before that, Janitor says how often Windows will ask, and you can read the exact winget commands. The progress is shown in Janitor, it opens no PowerShell window for this.
 
 ## Free up space
 
