@@ -33,6 +33,7 @@ fn main() {
             removal::answer,
             removal::current_run,
             removal::finish_run,
+            outside::show_question,
             window::leave,
             window::stay,
             removal::close_program,

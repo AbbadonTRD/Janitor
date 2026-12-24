@@ -37,7 +37,7 @@ export function createReal(): Bridge {
     },
     previewRemove: async (ids) => checkRemovePreview(await invoke('preview_remove', { ids })),
     startRemove: (ids) => invoke('start_remove', { ids }),
-    answer: (answer) => (answer === 'finish' ? invoke('finish_run') : invoke('answer', { answer })),
+    answer: (answer) => (answer === 'finish' ? invoke('finish_run') : answer === 'showQuestion' ? invoke('show_question') : invoke('answer', { answer })),
     leave: () => invoke('leave'),
     stay: () => invoke('stay'),
     run: async () => checkRun(await invoke('current_run')),

@@ -182,6 +182,8 @@ export interface Screen {
   asks?: true;
 }
 
+/** Windows only lets the program in front do this, and after a click that is Janitor. */
+const SHOW_QUESTION: Action = { answer: 'showQuestion', label: 'showQuestion', main: true };
 const SHOW: Action = { answer: 'showWindow', label: 'showWindow', main: true };
 
 const QUIET_OUTSIDE: Outside = { asks: null, others: false };
@@ -222,7 +224,7 @@ export function screen(run: Run, join: Join, yes: string, outside: Outside = QUI
     return {
       title: ['consent', { b: yes }],
       texts: [outside.asks.file ? ['asksFile', { x: outside.asks.file }] : ['asksNoFile'], ['asksWhere']],
-      actions: run.phase === 'working' ? [cancel(run, false)] : [],
+      actions: [SHOW_QUESTION, ...(run.phase === 'working' ? [cancel(run, false)] : [])],
       yours: true,
       asks: true,
     };

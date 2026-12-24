@@ -86,7 +86,8 @@ class App {
   startError = $state<string | null>(null);
   /** An answer is on its way. */
   answering = $state(false);
-  answerFailed = $state(false);
+  /** The answer that did not get through. */
+  answerFailed = $state<Answer | null>(null);
   /** A folder could not be opened. */
   folderFailed = $state(false);
   menu = $state.raw<OpenMenu | null>(null);
@@ -137,7 +138,10 @@ class App {
         heard = true;
         this.#hear(run);
       },
-      outside: (outside) => (this.outside = outside),
+      outside: (outside) => {
+        this.outside = outside;
+        if (!outside.asks && this.answerFailed === 'showQuestion') this.answerFailed = null;
+      },
       closing: () => {
         this.closing = this.running;
         this.watching = true;
@@ -315,12 +319,12 @@ class App {
   async answer(answer: Answer): Promise<void> {
     if (this.answering) return;
     this.answering = true;
-    this.answerFailed = false;
+    this.answerFailed = null;
     try {
       await bridge.answer(answer);
     } catch (e) {
       console.error(e);
-      this.answerFailed = true;
+      this.answerFailed = answer;
     } finally {
       this.answering = false;
     }

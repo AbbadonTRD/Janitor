@@ -41,9 +41,9 @@ impl From<Refusal> for StartError {
     }
 }
 
-/// One line per order, next to the other data of the app. Without it nobody could tell afterwards why
+/// One line per order and per question of Windows, next to the other data of the app. Without it nobody could tell afterwards why
 /// Windows asked once more.
-fn note(what: &str) {
+pub fn note(what: &str) {
     const LONGEST: u64 = 64 << 10;
     let file = data_dir().join("helper.log");
     let long = std::fs::metadata(&file).is_ok_and(|m| m.len() > LONGEST);

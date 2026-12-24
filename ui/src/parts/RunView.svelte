@@ -66,7 +66,7 @@
 {/if}
 
 <div class="do">
-  {#if app.answerFailed}<p class="notice" role="alert">{t('answerFailed')}</p>{/if}
+  {#if app.answerFailed}<p class="notice" role="alert">{t(app.answerFailed === 'showQuestion' ? 'questionHidden' : 'answerFailed')}</p>{/if}
   {#if app.closing}
     <div class="buttons">
       <button class="button main" onclick={() => app.stay()}>{t('openWait')}</button>

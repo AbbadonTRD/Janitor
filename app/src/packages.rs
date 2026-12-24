@@ -38,23 +38,37 @@ pub struct ShownUpdate {
     #[serde(flatten)]
     update: Update,
     running: Vec<String>,
+    /// It goes through the helper, so one question at the start is enough for all of these.
+    asks_once: bool,
     /// The entry in the program list, for its picture.
     program: Option<ProgramId>,
 }
 
 #[tauri::command(async)]
-pub fn updates(app: State<App>, known: State<Known>) -> Result<Vec<ShownUpdate>, String> {
+pub fn updates(app: State<App>, known: State<Known>, rights: State<Rights>) -> Result<Vec<ShownUpdate>, String> {
     let found = catalog::updates().map_err(|e| e.to_string())?;
     let programs = lock(&app.storage).programs();
-    let shown: Vec<_> = found.iter().map(|u| show(u, &programs)).collect();
+    let shown: Vec<_> = found.iter().map(|u| ShownUpdate { asks_once: rights.usable() && for_helper(&package(u)), ..show(u, &programs) }).collect();
     *known.updates.lock().unwrap_or_else(PoisonError::into_inner) = found;
     Ok(shown)
+}
+
+fn package(u: &Update) -> Package {
+    Package {
+        id: u.id.clone(),
+        name: u.name.clone(),
+        from: Some(u.from.clone()),
+        to: Some(u.to.clone()),
+        scope: u.scope,
+        location: u.location.clone(),
+    }
 }
 
 fn show(update: &Update, programs: &[Program]) -> ShownUpdate {
     let program = programs.iter().find(|p| update.keys.iter().any(|k| k.eq_ignore_ascii_case(&p.id.name)));
     ShownUpdate {
         update: update.clone(),
+        asks_once: false,
         running: program.map(open_programs).unwrap_or_default(),
         program: program.map(|p| p.id.clone()),
     }
@@ -135,14 +149,6 @@ pub fn start_update(handle: AppHandle, known: State<Known>, ids: Vec<String>) ->
     if ids.iter().any(|id| !all.iter().any(|u| u.id == *id)) {
         *all = catalog::updates().map_err(|e| e.to_string())?;
     }
-    let package = |u: &Update| Package {
-        id: u.id.clone(),
-        name: u.name.clone(),
-        from: Some(u.from.clone()),
-        to: Some(u.to.clone()),
-        scope: u.scope,
-        location: u.location.clone(),
-    };
     let chosen = ids.iter().filter_map(|id| all.iter().find(|u| u.id == *id)).map(package).collect();
     drop(all);
     start(handle, RunKind::Update, chosen, None)

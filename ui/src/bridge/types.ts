@@ -37,7 +37,7 @@ export type RunKind = (typeof RUN_KINDS)[number];
 export type RunPhase = (typeof RUN_PHASES)[number];
 export type ItemState = (typeof ITEM_STATES)[number];
 /** `finish` closes the result. It is a command of its own in Rust. */
-export type Answer = 'goOn' | 'cancel' | 'again' | 'skip' | 'stopAll' | 'pause' | 'showWindow' | 'wait' | 'endAndGoOn' | 'finish';
+export type Answer = 'goOn' | 'cancel' | 'again' | 'skip' | 'stopAll' | 'pause' | 'showWindow' | 'wait' | 'endAndGoOn' | 'finish' | 'showQuestion';
 export type Root = 'hklm64' | 'hklm32' | 'hkcu' | 'store';
 
 export interface Program {
@@ -229,6 +229,8 @@ export interface Update {
   to: string;
   scope: (typeof SCOPES)[number];
   unknownVersion: boolean;
+  /** One question of Windows at the start is enough for all of these. */
+  asksOnce: boolean;
   running: string[];
   /** Its id in the program list. */
   program: string | null;
@@ -519,6 +521,7 @@ const updates = list(
     to: text,
     scope: oneOf(SCOPES),
     unknownVersion: flag,
+    asksOnce: flag,
     running: list(text),
     program: orNull(text),
   } satisfies Record<keyof Update, Check>),

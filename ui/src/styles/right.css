@@ -143,23 +143,32 @@
   background: color-mix(in srgb, var(--text) 16%, transparent);
 }
 .taskbar b {
+  position: relative;
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
   border-radius: 6px;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
   animation: blink 1.1s ease-in-out infinite alternate;
 }
-.taskbar svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 1.2;
+.taskbar b::after {
+  content: '';
+  position: absolute;
+  inset: auto 6px 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.taskbar u {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #b4b4b4;
 }
 @keyframes blink {
   to {
-    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
   }
 }
 

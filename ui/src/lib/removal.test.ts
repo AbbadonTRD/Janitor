@@ -92,7 +92,9 @@ test('the question of Windows comes before everything else', () => {
   const now = screen(run, join, 'Yes', waits);
   expect(now).toMatchObject({ title: ['consent', { b: 'Yes' }], yours: true, asks: true });
   expect(now.texts).toEqual([['asksFile', { x: 'tool-setup.exe' }], ['asksWhere']]);
-  expect(now.actions.map((a) => a.answer)).toEqual(['cancel']);
+  expect(now.actions.map((a) => a.answer)).toEqual(['showQuestion', 'cancel']);
+  // Also while Windows asks for the helper, before anything began.
+  expect(screen({ ...run, phase: 'consent' }, join, 'Yes', waits).actions.map((a) => a.answer)).toEqual(['showQuestion']);
   expect(progress(run, String, waits).says).toEqual(['liveAsks']);
   expect(screen(run, join, 'Yes', { asks: { file: null }, others: false }).texts[0]).toEqual(['asksNoFile']);
   // The run is over, whatever Windows still shows.

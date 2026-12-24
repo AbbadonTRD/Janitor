@@ -22,10 +22,31 @@ test('a question of Windows is announced at once, wherever the person is', async
   await expect(right(page)).toContainText('It is about alpha-setup.exe.');
   await expect(right(page)).toContainText('taskbar');
   await expect(right(page).locator('.taskbar')).toBeVisible();
+  await right(page).getByRole('button', { name: 'Show the question' }).click();
+  expect(await given(page, 'answer')).toEqual(['showQuestion']);
   // Nobody claims any more that there is nothing to do.
   await expect(right(page)).not.toContainText("don't have to do anything");
   await send(page, 'outside', { asks: null, others: false });
   await expect(right(page).getByRole('heading')).toHaveText('Updating Alpha');
+});
+
+test('a question that Windows keeps in the back is not passed over in silence', async ({ page }) => {
+  await open(page, { programs, run, settings: en, fail: { answer: 'hidden' } });
+  await send(page, 'outside', { asks: { file: null }, others: false });
+  await right(page).getByRole('button', { name: 'Show the question' }).click();
+  await expect(right(page).getByRole('alert')).toHaveText('Windows did not let it come forward. Click the grey square in the taskbar.');
+  await send(page, 'outside', { asks: null, others: false });
+  await expect(right(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('says for sure that Windows asks once, if it is sure', async ({ page }) => {
+  const sure = (asksOnce: boolean) => sampleUpdate(asksOnce ? 'Alpha' : 'Beta', { asksOnce });
+  await open(page, { programs, updates: [sure(true), sure(false)], settings: en });
+  await send(page, 'reading', { stage: 'done', done: 0, total: 0, milliseconds: 900 });
+  await goTo(page, /Updates/);
+  await expect(right(page)).toContainText('Windows may ask for permission.');
+  await row(page, 'Beta').getByRole('checkbox').click();
+  await expect(right(page)).toContainText('Windows asks once.');
 });
 
 test('a single one can be cancelled, and only a working installer asks back', async ({ page }) => {

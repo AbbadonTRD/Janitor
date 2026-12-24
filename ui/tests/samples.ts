@@ -57,6 +57,7 @@ export const sampleUpdate = (name: string, more: Partial<Update> = {}): Update =
   to: '5.2',
   scope: 'user',
   unknownVersion: false,
+  asksOnce: false,
   running: [],
   program: null,
   ...more,

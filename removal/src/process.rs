@@ -5,13 +5,15 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use windows::core::{Owned, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED, FILETIME, HANDLE, HWND, LPARAM, WPARAM,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED, FILETIME, HANDLE, HWND, LPARAM, WPARAM,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::RemoteDesktop::{WTSEnumerateProcessesW, WTSFreeMemory};
+use windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -98,7 +100,10 @@ impl Tree {
     /// Windows asks the person. The new process does not belong to our job.
     fn start_elevated(file: &str, arguments: &str, folder: &str) -> Result<Self, StartError> {
         let (file, arguments, folder) = (HSTRING::from(file), HSTRING::from(arguments), HSTRING::from(folder));
+        // Without a window of ours Windows takes the question for one from the background, and it only blinks.
+        let owner = front_window().or_else(|| windows_of(&[std::process::id()]).first().copied()).unwrap_or_default();
         let mut info = SHELLEXECUTEINFOW {
+            hwnd: owner,
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
             fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
             lpVerb: windows::core::w!("runas"),
@@ -396,8 +401,14 @@ pub fn memory_kb(id: u32) -> Option<u64> {
 
 /// Visible windows of these processes, the front one first.
 pub fn windows_of(ids: &[u32]) -> Vec<HWND> {
+    search(ids, false)
+}
+
+/// `bare` also takes those without a title and those that do not want to be in the taskbar.
+fn search(ids: &[u32], bare: bool) -> Vec<HWND> {
     struct Search<'a> {
         ids: &'a [u32],
+        bare: bool,
         found: Vec<HWND>,
     }
     unsafe extern "system" fn each(window: HWND, data: LPARAM) -> BOOL {
@@ -407,19 +418,36 @@ pub fn windows_of(ids: &[u32]) -> Vec<HWND> {
         // SAFETY: plain calls with a window Windows just gave us.
         unsafe {
             GetWindowThreadProcessId(window, Some(&mut id));
-            let tool = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
-            if search.ids.contains(&id) && !tool && IsWindowVisible(window).as_bool() && GetWindowTextLengthW(window) > 0 {
+            let shows = || {
+                let tool = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+                !tool && GetWindowTextLengthW(window) > 0
+            };
+            if search.ids.contains(&id) && IsWindowVisible(window).as_bool() && (search.bare || shows()) {
                 search.found.push(window);
             }
         }
         true.into()
     }
-    let mut search = Search { ids, found: Vec::new() };
+    let mut search = Search { ids, bare, found: Vec::new() };
     if !ids.is_empty() {
         // SAFETY: the callback only runs during this call.
         let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut search as *mut _ as isize)) };
     }
     search.found
+}
+
+/// The window the person works in, if it is one of ours.
+fn front_window() -> Option<HWND> {
+    let mut id = 0;
+    // SAFETY: plain calls, a window that is gone only leaves the zero.
+    let window = unsafe { GetForegroundWindow() };
+    unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
+    (id == std::process::id()).then_some(window)
+}
+
+/// Whether the person works in this program right now.
+pub fn in_front() -> bool {
+    front_window().is_some()
 }
 
 pub fn bring_forward(window: HWND) -> bool {
@@ -453,14 +481,46 @@ pub fn question_in(processes: &[Process]) -> Option<Question> {
         return None;
     }
     // Once the question fills the screen, its window is out of our sight.
-    let window = windows_of(&ids).first().copied();
+    let window = windows_of(&ids).first().copied().or_else(|| search(&ids, true).first().copied());
     Some(Question { file: window.and_then(|w| asked_about(&title(w))), window: window.map(|w| w.0 as isize) })
 }
 
 impl Question {
-    /// Tries to bring it to the front. Windows decides.
+    /// Whether there is something to bring to the front.
+    pub fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// Tries to bring it to the front. Windows decides, and only listens to the program in front.
     pub fn show(&self) -> bool {
-        self.window.is_some_and(|w| bring_forward(HWND(w as _)))
+        self.window.is_some_and(|w| {
+            let window = HWND(w as _);
+            bring_forward(window);
+            // It belongs to the system, so nobody else may restore it. This is what the taskbar does.
+            // SAFETY: plain calls, a window that is gone only makes them fail.
+            unsafe {
+                if IsIconic(window).as_bool() || GetForegroundWindow() != window {
+                    SwitchToThisWindow(window, true);
+                }
+            }
+            // Windows takes a moment to change to the locked screen on which it asks.
+            (0..20).any(|_| {
+                std::thread::sleep(Duration::from_millis(50));
+                locked_screen() || unsafe { GetForegroundWindow() } == window
+            })
+        })
+    }
+}
+
+/// Whether the person sees the screen on which Windows asks and that no program can reach.
+fn locked_screen() -> bool {
+    // SAFETY: plain call, the desktop is closed once.
+    match unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) } {
+        Ok(desktop) => {
+            let _ = unsafe { CloseDesktop(desktop) };
+            false
+        }
+        Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult(),
     }
 }
 
@@ -481,6 +541,23 @@ fn title(window: HWND) -> String {
 
 /// The desktop session a process belongs to.
 pub fn session(id: u32) -> Option<u32> {
+    own_session(id).or_else(|| system_session(id))
+}
+
+/// The other way tells nothing about programs of the system, and the question of Windows is one of them.
+fn system_session(id: u32) -> Option<u32> {
+    let (mut list, mut count) = (std::ptr::null_mut(), 0);
+    // SAFETY: Windows hands over `count` entries, they are only read here and freed once.
+    unsafe {
+        WTSEnumerateProcessesW(None, 0, 1, &mut list, &mut count).ok()?;
+        let all = std::slice::from_raw_parts(list, count as usize);
+        let session = all.iter().find(|p| p.ProcessId == id).map(|p| p.SessionId);
+        WTSFreeMemory(list.cast());
+        session
+    }
+}
+
+fn own_session(id: u32) -> Option<u32> {
     let mut session = 0;
     // SAFETY: plain call.
     unsafe { windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(id, &mut session) }.ok().map(|()| session)

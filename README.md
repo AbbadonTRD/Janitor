@@ -117,7 +117,7 @@ Janitor itself runs without admin rights. When a removal or an update needs them
 - It talks only to the Janitor it was installed with, opens no network port and ends by itself.
 
 > [!NOTE]
-> A few programs ask a second time on their own. Janitor cannot prevent that. When Windows is waiting for an answer in the background, Janitor says so. New apps do not use the helper yet, so Windows may ask once per app there.
+> A few programs ask a second time on their own. Janitor cannot prevent that. When Windows is waiting for an answer in the background, Janitor says so, and brings the question to the front as soon as you come back to Janitor. New apps do not use the helper yet, so Windows may ask once per app there.
 
 ## Where it stands
 
