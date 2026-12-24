@@ -16,6 +16,7 @@ use janitor_safety::backup::Backups;
 use janitor_safety::search::Places;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
@@ -227,15 +228,20 @@ pub fn show_question() -> bool {
     question().is_some_and(|q| q.show())
 }
 
+/// The desktop has no administrator rights, so what it opens has none either.
+fn by_the_desktop(what: &str) -> std::process::Command {
+    let mut explorer = std::process::Command::new(PathBuf::from(janitor_removal::system::system_folder()).with_file_name("explorer.exe"));
+    explorer.raw_arg(format!("\"{what}\""));
+    explorer
+}
+
 /// Without administrator rights, even if somebody started this setup with them.
 #[tauri::command(async)]
 pub fn open_janitor() -> bool {
     let Ok(folder) = place::folder() else { return false };
     let program = folder.join(APP);
     let mut command = if trust::is_administrator() {
-        let mut explorer = std::process::Command::new(PathBuf::from(janitor_removal::system::system_folder()).with_file_name("explorer.exe"));
-        explorer.arg(&program);
-        explorer
+        by_the_desktop(&program.to_string_lossy())
     } else {
         std::process::Command::new(&program)
     };
@@ -251,7 +257,11 @@ fn report_url(work: &str, what: &str) -> String {
 
 #[tauri::command(async)]
 pub fn report(work: String, what: String) -> bool {
-    let url = HSTRING::from(report_url(&work, &what));
+    let url = report_url(&work, &what);
+    if trust::is_administrator() {
+        return by_the_desktop(&url).spawn().is_ok();
+    }
+    let url = HSTRING::from(url);
     // SAFETY: plain call with valid texts.
     let result = unsafe { ShellExecuteW(None, h!("open"), &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
     result.0 as usize > 32
@@ -279,6 +289,15 @@ mod tests {
         assert_eq!(mode(true, Some(""), "0.2.0"), Mode::Update);
         assert_eq!(mode(false, Some("0.2.0"), "0.2.0"), Mode::Remove);
         assert_eq!(mode(false, None, "0.2.0"), Mode::Nothing);
+    }
+
+    #[test]
+    fn a_setup_with_rights_leaves_the_browser_to_the_desktop() {
+        let command = by_the_desktop("https://github.com/x?title=a&body=b+c");
+        assert!(PathBuf::from(command.get_program()).ends_with("explorer.exe"));
+        assert!(PathBuf::from(command.get_program()).is_absolute());
+        // One argument, so that nothing in the address is taken for a switch.
+        assert_eq!(command.get_args().collect::<Vec<_>>(), [r#""https://github.com/x?title=a&body=b+c""#]);
     }
 
     #[test]
