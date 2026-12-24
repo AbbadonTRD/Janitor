@@ -1669,6 +1669,8 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "tempfile",
+ "webview2-com",
  "windows",
  "windows-registry",
 ]
@@ -1686,6 +1688,7 @@ dependencies = [
 name = "janitor-core"
 version = "0.3.0"
 dependencies = [
+ "percent-encoding",
  "png",
  "regex",
  "rusqlite",

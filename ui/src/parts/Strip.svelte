@@ -16,7 +16,7 @@
 </script>
 
 <!-- The run while the person does something else. -->
-<section id="strip" class={{ yours: now.yours }} aria-label={title}>
+<section id="strip" class={['bottom', { yours: now.yours }]} aria-label={title}>
   {#if !over && !now.yours}<Track {run} label={title} />{/if}
   <b class="clip">{title}</b>
   {#if over}

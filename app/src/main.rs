@@ -7,6 +7,7 @@ mod helper;
 mod outside;
 mod packages;
 mod removal;
+mod report;
 mod timing;
 mod window;
 
@@ -16,6 +17,8 @@ use tauri::Manager;
 
 fn main() {
     timing::mark("main");
+    let crash = report::Crash::take(&data_dir());
+    report::note_crashes();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| window::bring_back(app)))
         // Not on the thread of the window, it would wait while the list is being saved.
@@ -55,9 +58,15 @@ fn main() {
             extras::delete_backup,
             devices::devices,
             devices::check_devices,
-            devices::open_device
+            devices::open_device,
+            report::report_info,
+            report::crashed,
+            report::open_report,
+            report::capture,
+            report::show_picture
         ])
         .setup(|app| {
+            app.manage(crash);
             app.manage(commands::App::new(Storage::open(&data_dir())));
             app.manage(removal::Runs::default());
             app.manage(helper::Rights::default());

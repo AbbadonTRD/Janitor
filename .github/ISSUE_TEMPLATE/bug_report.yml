@@ -1,0 +1,40 @@
+name: Report a problem
+description: Something in Janitor went wrong or looks wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If Janitor still opens, use "Report a problem" at the bottom left of its window. It fills in the technical details for you and can take the picture.
+        Everybody can read what you write here. Leave out names, passwords and anything else that is private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Janitor
+      description: It is in the settings, or in the name of the setup file.
+      placeholder: 0.3.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Version of Windows
+      description: Press the Windows key and R, type winver and press Enter.
+      placeholder: Windows 11, 26200
+  - type: input
+    id: program
+    attributes:
+      label: Which program was it about
+      description: Only if it happened while removing, updating or installing one.
+  - type: textarea
+    id: picture
+    attributes:
+      label: Picture
+      description: Paste it here with Ctrl+V. Check first that nothing is on it that nobody should see.

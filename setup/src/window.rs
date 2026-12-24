@@ -7,6 +7,7 @@ use janitor_core::environment::{data_dir, display_language, region};
 use janitor_core::icon;
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Group, Program};
+use janitor_core::report::{issue_url, windows as windows_version, without_names};
 use janitor_core::storage::{Icon, Plate, Settings, Storage};
 use janitor_core::store;
 use janitor_helper::{trust, APP};
@@ -20,8 +21,10 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, State};
-use windows::core::HSTRING;
+use windows::core::{h, HSTRING, PCWSTR};
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// On each side of Janitor. More than fit, the list runs on below its edge.
 const NEIGHBOURS: usize = 9;
@@ -239,6 +242,21 @@ pub fn open_janitor() -> bool {
     command.current_dir(&folder).spawn().is_ok()
 }
 
+/// What stopped the setup, as an issue the person still has to send.
+fn report_url(work: &str, what: &str) -> String {
+    let what = without_names(what, std::env::var("USERPROFILE").ok().as_deref());
+    let details = format!("Janitor Setup {}\n{}\n{work}: {what}", env!("CARGO_PKG_VERSION"), windows_version());
+    issue_url("The setup did not work", "### What happened\n", &format!("\n\n### Technical details\n```\n{details}\n```\n"))
+}
+
+#[tauri::command(async)]
+pub fn report(work: String, what: String) -> bool {
+    let url = HSTRING::from(report_url(&work, &what));
+    // SAFETY: plain call with valid texts.
+    let result = unsafe { ShellExecuteW(None, h!("open"), &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    result.0 as usize > 32
+}
+
 #[tauri::command]
 pub fn show(app: AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -261,5 +279,15 @@ mod tests {
         assert_eq!(mode(true, Some(""), "0.2.0"), Mode::Update);
         assert_eq!(mode(false, Some("0.2.0"), "0.2.0"), Mode::Remove);
         assert_eq!(mode(false, None, "0.2.0"), Mode::Nothing);
+    }
+
+    #[test]
+    fn a_report_says_what_failed_but_not_whose_pc_it_is() {
+        let url = report_url("update", r"C:\Users\somebody\x: Access is denied. (os error 5)");
+        let text = percent_decode_str(&url.replace('+', " ")).decode_utf8().unwrap().into_owned();
+        assert!(url.starts_with("https://github.com/AbbadonTRD/Janitor/issues/new?title=The+setup+did+not+work&body="));
+        assert!(text.contains(&format!("Janitor Setup {}\nWindows 1", env!("CARGO_PKG_VERSION"))), "{text}");
+        assert!(text.contains(r"update: C:\Users\…\x: Access is denied. (os error 5)"), "{text}");
+        assert!(!text.contains("somebody"));
     }
 }

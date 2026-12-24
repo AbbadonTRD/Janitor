@@ -33,6 +33,7 @@ fn main() {
             window::remove,
             window::show_question,
             window::open_janitor,
+            window::report,
             window::show
         ])
         .setup(move |app| {

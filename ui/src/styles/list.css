@@ -1,6 +1,6 @@
-/* The filters need a line of their own in the head. It stays when they are few, so the rows never move. */
+/* The filters need a line of their own in the head. It stays when they are few, and grows when they need two. */
 .table {
-  --head: 136px;
+  --head: calc(100px + var(--tools));
 }
 /* Columns that find no room are left out, see lib/widths.ts. */
 .table {
@@ -276,16 +276,16 @@
 /* Switches above the list */
 .tools {
   display: flex;
-  align-items: center;
+  align-items: start;
   gap: 12px;
-  height: 36px;
+  min-height: 36px;
   padding-right: var(--edge);
 }
 .switch {
   position: relative;
   display: flex;
   flex: none;
-  margin-left: auto;
+  margin: 6px 0 0 auto;
   padding: 2px;
   border-radius: 6px;
   background: var(--hover);
@@ -327,11 +327,10 @@
 .filters {
   display: flex;
   flex: 0 1 auto;
+  flex-wrap: wrap;
   min-width: 0;
   gap: 6px;
-  height: 36px;
-  padding: 2px 0 2px var(--edge);
-  overflow: auto hidden;
+  padding: 4px 0 4px var(--edge);
 }
 .filters button {
   flex: none;

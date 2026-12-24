@@ -1,0 +1,144 @@
+/* Reporting a problem: the page, the picture with its frame, and the bar while the person looks for the place */
+.report h1 {
+  margin-bottom: 8px;
+}
+.report :is(textarea, pre, img) {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  border-radius: 8px;
+}
+.report :is(textarea, pre) {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--field-edge);
+  background: var(--field);
+  color: inherit;
+  user-select: text;
+}
+.report textarea {
+  font: inherit;
+  field-sizing: content;
+  min-height: 118px;
+  resize: none;
+}
+.report textarea:focus {
+  border-color: var(--accent-text);
+}
+.report pre {
+  font: 12px/1.6 'Cascadia Mono', Consolas, monospace;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.report img {
+  width: auto;
+  max-width: min(100%, 640px);
+  max-height: 260px;
+  margin-bottom: 12px;
+  border: 1px solid var(--field-edge);
+}
+.report .along {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.report .notice {
+  margin-top: 12px;
+  color: var(--text);
+}
+.do > .other,
+.report-this {
+  justify-self: start;
+  font-size: 13px;
+}
+
+/* The picture fills the middle as far as its shape allows. */
+.crop {
+  position: absolute;
+  inset: 0 0 var(--panel, 0px);
+  padding: 20px var(--edge);
+  container-type: size;
+}
+.cut {
+  position: relative;
+  width: min(100cqw, calc(100cqh * var(--ratio)));
+  overflow: hidden;
+  border-radius: 4px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.cut img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.frame {
+  position: absolute;
+  cursor: move;
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+  /* What is cut away goes dark. */
+  box-shadow: 0 0 0 4000px rgb(0 0 0 / 0.55);
+}
+.frame.all {
+  cursor: crosshair;
+}
+.frame i {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+}
+.frame i::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent-text);
+  box-shadow: 0 0 0 1px var(--base);
+}
+.frame [data-grip*='n'] {
+  top: -4px;
+}
+.frame [data-grip*='s'] {
+  bottom: -4px;
+}
+.frame [data-grip*='w'] {
+  left: -4px;
+}
+.frame [data-grip*='e'] {
+  right: -4px;
+}
+.frame :is([data-grip='n'], [data-grip='s']) {
+  left: calc(50% - 9px);
+  cursor: ns-resize;
+}
+.frame :is([data-grip='w'], [data-grip='e']) {
+  top: calc(50% - 9px);
+  cursor: ew-resize;
+}
+.frame :is([data-grip='nw'], [data-grip='se']) {
+  cursor: nwse-resize;
+}
+.frame :is([data-grip='ne'], [data-grip='sw']) {
+  cursor: nesw-resize;
+}
+
+/* On the line at the bottom, like a run. */
+#aim > b {
+  flex: 1;
+  max-width: none;
+}
+.failed {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  text-align: center;
+}

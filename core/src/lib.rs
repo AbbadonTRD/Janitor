@@ -9,6 +9,7 @@ pub mod merge;
 pub mod model;
 pub mod refresh;
 pub mod registry;
+pub mod report;
 pub mod run;
 pub mod size;
 pub mod start_data;

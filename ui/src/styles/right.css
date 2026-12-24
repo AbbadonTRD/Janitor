@@ -167,7 +167,7 @@
 .stripped {
   --strip: 52px;
 }
-#strip {
+.bottom {
   position: relative;
   grid-column: 1 / -1;
   display: flex;
@@ -193,10 +193,10 @@
   flex: none;
   font-weight: 600;
 }
-#strip > :is(.later, .button, .drop) {
+.bottom > :is(.later, .button, .drop) {
   order: 2;
 }
-#strip > b {
+.bottom > b {
   flex: 0 1 auto;
   max-width: 38%;
   font-weight: 600;
@@ -209,7 +209,7 @@
 #strip .later {
   white-space: nowrap;
 }
-#strip > .button {
+.bottom > .button {
   flex: none;
   min-height: 32px;
   padding: 3px 16px;
@@ -217,7 +217,7 @@
 #strip > .drop {
   margin-left: -10px;
 }
-.narrow #strip {
+.narrow .bottom {
   gap: 14px;
 }
 .narrow #strip .later {
@@ -389,6 +389,7 @@
 }
 .notice {
   padding: 14px 16px;
+  overflow-wrap: anywhere;
   border-radius: 8px;
   background: var(--hover);
 }
@@ -575,6 +576,9 @@
 }
 .narrow #right .do .buttons {
   justify-content: end;
+}
+.narrow #right .do > :is(.back, .link) {
+  justify-self: end;
 }
 .narrow #right .do .button {
   flex: 0 1 auto;

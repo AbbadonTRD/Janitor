@@ -9,6 +9,7 @@ import { History } from './history.svelte.ts';
 import type { MenuItem } from './menu.ts';
 import { Progress } from './reading.svelte.ts';
 import { again, isGone, isOver } from './removal.ts';
+import { Report } from './report.svelte.ts';
 import { Selection } from './selection.svelte.ts';
 import { Space } from './space.svelte.ts';
 import { Updates } from './updates.svelte.ts';
@@ -53,7 +54,7 @@ class App {
   icons = new SvelteMap<string, { plate: Plate; revision: number }>();
   origin = $state<Origin>('existing');
   unreadable = $state.raw<Root[]>([]);
-  section = $state<'programs' | 'install' | 'updates' | 'space' | 'devices' | 'history' | 'settings'>('programs');
+  section = $state<'programs' | 'install' | 'updates' | 'space' | 'devices' | 'history' | 'report' | 'settings'>('programs');
   group = $state<Group | 'all'>('all');
   query = $state('');
   /** Quick filters that are on. */
@@ -66,6 +67,7 @@ class App {
   space = new Space();
   devices = new Devices();
   history = new History();
+  report = new Report();
   selection = new Selection();
   /** Program the list should scroll to and light up. */
   wanted = $state<string | null>(null);
@@ -192,6 +194,8 @@ class App {
   open(section: typeof this.section): void {
     const other = this.section !== section;
     if (other) this.startError = null;
+    if (section === 'report') this.report.aiming = false;
+    if (other && section === 'report') this.report.from = this.section;
     if (!this.running) this.#leaveResult();
     else if (other) this.watching = false;
     this.section = section;

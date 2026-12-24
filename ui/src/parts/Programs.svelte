@@ -97,6 +97,8 @@
   }
 
   /** Widths while the pointer still holds a line. */
+  /** How high the line with the filters is. */
+  let tools = $state(36);
   let held = $state.raw<number[] | null>(null);
   let grabbed: Columns | null = null;
   const columns = $derived(columnWidths(width - PADDING, held ?? app.settings.columns));
@@ -196,7 +198,7 @@
 <svelte:window onkeydown={key} onpointerdowncapture={picker.keys} onkeydowncapture={picker.keys} />
 
 <h1 class="hidden">{t(app.group)}</h1>
-<div class="table" style:--columns={template} data-hidden={[...columns.hidden].join(' ')} data-align={app.settings.align} style:--at={ALIGNS.indexOf(app.settings.align) / 2}>
+<div class="table" style:--tools="{tools}px" style:--columns={template} data-hidden={[...columns.hidden].join(' ')} data-align={app.settings.align} style:--at={ALIGNS.indexOf(app.settings.align) / 2}>
   <div class="head">
     <div class="bar">
       <Search bind:this={search} count={rows.length} />
@@ -204,7 +206,7 @@
         <button class="button" onclick={() => app.selection.set(selectable, !allSelected)}>{t(allSelected ? 'deselectAll' : 'selectAll')}</button>
       {/if}
     </div>
-    <div class="tools"><Filters /><AlignSwitch /></div>
+    <div class="tools" bind:offsetHeight={tools}><Filters /><AlignSwitch /></div>
     <div class="line titles">
       {#each SORT_FIELDS as field, i (field)}
         <span class={{ cell: i > 0 }}>

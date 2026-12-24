@@ -9,22 +9,24 @@
   <img src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square" alt="Windows 11">
   <a href="https://github.com/AbbadonTRD/Janitor/releases"><img src="https://img.shields.io/badge/download-test_version_0.3.0-15233F?style=flat-square" alt="Download the test version 0.3.0"></a>
   <img src="https://img.shields.io/badge/Rust_and_Tauri_2-15233F?style=flat-square" alt="Rust and Tauri 2">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-15233F?style=flat-square" alt="Apache License 2.0"></a>
   <img src="https://img.shields.io/badge/English,_Deutsch,_Français,_Italiano-15233F?style=flat-square" alt="English, German, French and Italian">
 </p>
 
 <p align="center">
   <a href="#download">Download</a> &nbsp;·&nbsp;
-  <a href="#why">Why</a> &nbsp;·&nbsp;
+  <a href="#what-janitor-is">What it is</a> &nbsp;·&nbsp;
+  <a href="#know-what-will-happen">How it works</a> &nbsp;·&nbsp;
   <a href="#removing-programs">Removal</a> &nbsp;·&nbsp;
   <a href="#updates">Updates</a> &nbsp;·&nbsp;
   <a href="#new-apps">New apps</a> &nbsp;·&nbsp;
   <a href="#one-question-from-windows">Admin rights</a> &nbsp;·&nbsp;
   <a href="#where-it-stands">Status</a> &nbsp;·&nbsp;
-  <a href="#roadmap">Roadmap</a> &nbsp;·&nbsp;
+  <a href="#something-went-wrong">Report&nbsp;a&nbsp;problem</a> &nbsp;·&nbsp;
   <a href="#build-it-yourself">Build</a>
 </p>
 
-Janitor keeps a Windows PC in order. You see every program, throw out what you no longer need and bring the rest up to date.
+Janitor keeps a Windows PC in order. You see every program, throw out what you no longer need, bring the rest up to date and get new apps.
 
 > [!IMPORTANT]
 > **This is a test version.** Janitor really removes programs. [Where it stands](#where-it-stands) says what has been tried and what has not. The pictures show the real interface. The installed programs, devices and versions in them are invented.
@@ -35,16 +37,37 @@ Get `Janitor-Setup-0.3.0.exe` from the [releases](https://github.com/AbbadonTRD/
 
 The file is not signed yet, so Windows may warn you about an unknown publisher. The release page shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself).
 
-## Why
+## What Janitor is
 
-[Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) removes many programs in one go and finds what they leave behind. [UniGetUI](https://github.com/Devolutions/UniGetUI) keeps programs up to date and installs new ones. Both are good at what they do. Janitor brings the two jobs together in one window.
+Janitor is one app for a job that used to take three. Each of them gave it an idea:
 
-It also takes on a problem of its own. Some uninstallers open a window, then another one, and nobody tells you whether you are clicking the right thing. Janitor does.
+- [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) removes many programs in one go and finds what they leave behind.
+- [UniGetUI](https://github.com/Devolutions/UniGetUI) keeps installed programs up to date.
+- [winstall](https://winstall.app) is a website where you pick apps from the winget catalog. It gives you a command that installs all of them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/origins-dark.webp">
-  <img src="docs/images/origins-light.webp" width="100%" alt="From Bulk Crap Uninstaller: many programs in one go, leftovers after removal, entries without an uninstaller. From UniGetUI: all updates in one list, new apps through winget, search the whole catalog. New in Janitor: Windows asks once at the start, guidance for foreign windows, a backup before every removal.">
+  <img src="docs/images/origins-light.webp" width="100%" alt="From Bulk Crap Uninstaller: many programs in one go, entries without an uninstaller, and leftovers after removal, which are still to come. From UniGetUI: all updates in one list, one click for all of them, what you leave out stays out. From winstall: popular apps sorted by purpose, pick several and get them in one go, the whole winget catalog.">
 </picture>
+
+From winstall Janitor took only the basic idea: a page where you pick apps instead of hunting for installers. The rest happens inside Janitor. There is no command to copy, it installs what you picked and shows how far it is. Afterwards the same apps are in your list, with their updates and with a way to remove them again.
+
+## Know what will happen
+
+Removing a program is often a guess. Some go quietly, some open a window and wait for you behind another one, and some say they are gone when they are not. Janitor answers three questions, always in the same place.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/moments-dark.webp">
+  <img src="docs/images/moments-light.webp" width="100%" alt="The right side of Janitor at three moments of the same removal. Before you click: Windows asks once, settings are saved, Voltra Hub opens a window, Janitor removes the other three. While it runs: Click Uninstall in the Voltra window, with a button that shows that window. When it is done: three programs are gone, Reel Room stayed because it was still open.">
+</picture>
+
+**What will happen?** Janitor looks at every program you picked before it touches one. You read whether Windows will ask, how much space the backup takes, and which programs open a window of their own. Until you click, nothing has changed.
+
+**Does it need me now?** While it runs, the large line says what to do. If a vendor opens a window, Janitor names the button to click there, for the windows it knows. If that window or the question from Windows is hidden behind something else, Janitor says so and can bring it to the front.
+
+**Did it work?** Janitor checks for itself and does not take the word of the uninstaller. Every program gets its own line. What stayed has a reason you can understand, and all of it is still in the history tomorrow.
+
+Updates and new apps work the same way. You see first how often Windows will ask, and for new apps you can read the exact winget commands before you start.
 
 ## Removing programs
 
@@ -55,16 +78,9 @@ It also takes on a problem of its own. Some uninstallers open a window, then ano
 
 Regular programs, Steam games and Store apps sit in one list. The column "On removal" tells you before you click whether a program goes away by itself or opens its own window.
 
-1. **Select and look at the plan.** The right side shows every step before anything happens.
-2. **The settings are saved first.** If the settings of a program cannot be saved, that program stays and you are told why.
-3. **One program after the other goes.** You can stop after the current one at any time.
-4. **When a vendor opens a window, Janitor tells you what to click there.** For windows it knows, it names the button. If the window hides behind others, one click brings it to the front.
-5. **Janitor checks the result.** A program counts as gone when it really is gone, whatever its uninstaller claims.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/foreign-window-dark.webp">
-  <img src="docs/images/foreign-window-light.webp" width="100%" alt="A vendor has opened its own window. The right side says in large type: Click Uninstall in the Voltra window. Below it is a button that shows the window.">
-</picture>
+- **The settings are saved first.** If the settings of a program cannot be saved, that program stays and you are told why.
+- **One program goes after the other.** You can stop after the current one at any time.
+- **Nothing extra goes along unnoticed.** If another program disappears together with the one you picked, the result says so.
 
 Everything is written down under "History". Once a program is installed again, its saved settings can be put back from there. Programs under Program Files are not saved themselves, they would be too large. A few apps live in the same folder as their settings, Telegram for example. Those are saved whole.
 
@@ -93,7 +109,7 @@ When something goes wrong, you read the reason in plain words and get a button t
 
 The page offers 40 popular apps, sorted into groups. That helps most on a new PC. If something is missing, search the whole winget catalog.
 
-One click installs everything you picked. Before that, Janitor says how often Windows will ask, and you can read the exact winget commands. The progress is shown in Janitor, it opens no PowerShell window for this.
+One click installs everything you picked, without a PowerShell window. From then on Janitor also finds the updates for it.
 
 ## Free up space
 
@@ -143,10 +159,29 @@ As of December 2026, every page in the pictures is built. Built does not mean pr
 | Entries whose uninstaller is missing | those of your own account can go, those of the whole PC cannot yet |
 | Helper with admin rights | has installed, updated and removed small programs for real, with one question from Windows for each run |
 | Saving settings and putting them back | built, putting them back has not been tried outside of tests |
+| Reporting a problem | taking and cutting a picture has been tried for real, a whole report has not been sent yet |
 | Freeing up space, opening driver programs | built, not yet tried for real |
 | Leftovers after removal | parts of the search exist, there is no page for it yet |
 | Your own AI for unclear leftovers | planned |
 | Installer | has installed Janitor for real and installed it again over an open one, removing Janitor with it has not been tried yet |
+
+## Something went wrong
+
+Please say so, this is what the test version is for. Click "Report a problem" at the bottom left in Janitor.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/report-dark.webp">
+  <img src="docs/images/report-light.webp" width="100%" alt="The page Report a problem with a short description and a picture of the program list. The right side says that GitHub opens in the browser with everything filled in.">
+</picture>
+
+1. Write what happened.
+2. Add a picture if it helps. Janitor takes it of its own window only, and you can cut it down to the part that matters.
+3. Read the technical details that go along, word for word, or leave them out. They hold the versions of Janitor, Windows and winget, how the window looks, the last run with the names of its programs, and recent errors. The names of user folders are taken out.
+4. GitHub opens in your browser with everything filled in. You paste the picture and send it yourself. Until then nothing has left your PC.
+
+After a removal, an update or an installation that failed, "Report this" stands right beside the result. If Janitor does not open at all, [write it here](https://github.com/AbbadonTRD/Janitor/issues/new/choose). You need a GitHub account for it, and everybody can read what you send.
+
+Ideas and questions belong in the [discussions](https://github.com/AbbadonTRD/Janitor/discussions). Especially useful: which program is hard to remove on your PC, and which window did it open?
 
 ## Roadmap
 
@@ -172,7 +207,7 @@ Scheduled updates, package managers other than winget and installing drivers are
 
 ## Your data
 
-- Janitor needs no account and sends neither statistics nor crash reports.
+- Janitor needs no account and sends neither statistics nor crash reports. A report about a problem goes out only when you send it yourself in the browser.
 - It connects to winget and its sources, to Windows Update and to the driver pages of the vendors. An AI joins only if you set one up.
 - Backups stay on your PC.
 
@@ -213,15 +248,14 @@ The tests in `removal` build a pretend uninstaller, `fake-uninstaller.exe`. Wind
 
 ## License
 
-There is none yet. Until one is chosen, you can use the test version and read the code, but you may not reuse or redistribute either. The licenses of the projects Janitor learned from, and of everything built into it, are in [`licenses`](licenses).
+Janitor is free software under the [Apache License 2.0](LICENSE). You may use it, change it and pass it on, also in products you sell. Keep the license and the [notices](NOTICE), and mark what you changed.
 
-## Ideas and questions
-
-Put them in the [discussions](https://github.com/AbbadonTRD/Janitor/discussions). Especially useful: which program is hard to remove on your PC, and which window did it open?
+Bulk Crap Uninstaller uses the same license, so the part that builds on it fits in without extra rules. The licenses of everything else that is built in are in [`licenses`](licenses).
 
 ## Credits
 
 - [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) by Marcin Szeniak, Apache License 2.0. Its rules for detecting and removing programs are the model for Janitor. Where code follows them, the file names its origin.
 - [UniGetUI](https://github.com/Devolutions/UniGetUI) by Martí Climent, now maintained by Devolutions, MIT License. It is the model for handling updates.
+- [winstall](https://github.com/SplashtopInc/winstall), started by Mehedi Hassan and now maintained by Splashtop. The idea of picking apps on a page comes from there. Janitor contains none of its code.
 
-<sub>Janitor is an independent project and not affiliated with Bulk Crap Uninstaller, UniGetUI, Devolutions, Microsoft or the makers of the apps it lists. All names, logos and trademarks belong to their owners.</sub>
+<sub>Janitor is an independent project and not affiliated with Bulk Crap Uninstaller, UniGetUI, Devolutions, winstall, Splashtop, Microsoft or the makers of the apps it lists. All names, logos and trademarks belong to their owners.</sub>

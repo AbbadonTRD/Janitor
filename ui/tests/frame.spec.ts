@@ -17,7 +17,7 @@ test('title bar and sections', async ({ page }) => {
   await page.getByRole('button', { name: 'Minimieren' }).click();
   await page.getByRole('button', { name: 'Schliessen' }).click();
   expect((await calls(page)).slice(-4)).toEqual(['maximize', 'maximize', 'minimize', 'close']);
-  await expect(page.getByRole('navigation').getByRole('button')).toHaveText([/Alle Programme/, /Spiele/, /Anwendungen/, /Treiber und Geräte/, /Laufzeiten/, /Updates/, /Apps installieren/, /Platz schaffen/, /Treiber prüfen/, /Verlauf/, /Einstellungen/]);
+  await expect(page.getByRole('navigation').getByRole('button')).toHaveText([/Alle Programme/, /Spiele/, /Anwendungen/, /Treiber und Geräte/, /Laufzeiten/, /Updates/, /Apps installieren/, /Platz schaffen/, /Treiber prüfen/, /Verlauf/, /Problem melden/, /Einstellungen/]);
 });
 
 test('the sections: the groups, a line, the settings', async ({ page }) => {

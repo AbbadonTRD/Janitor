@@ -8,6 +8,7 @@
   import Back from './Back.svelte';
   import Helper from './Helper.svelte';
   import ItemMark from './ItemMark.svelte';
+  import ReportThis from './ReportThis.svelte';
   import RunLine from './RunLine.svelte';
   import Track from './Track.svelte';
 
@@ -115,4 +116,4 @@
     {/each}
   </ul>
 {/if}
-{#if over && !next}<div class="do"><Back /></div>{/if}
+{#if over}<div class="do">{#if !next}<Back />{/if}<ReportThis {run} /></div>{/if}

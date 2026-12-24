@@ -44,6 +44,32 @@ test('memory of running programs, only while the list is there', async ({ page }
   expect(await given(page, 'watchMemory')).toEqual([true, false]);
 });
 
+test('every filter is there in full, however many there are', async ({ page }) => {
+  await open(page, { programs });
+  await send(page, 'memory', { 'hkcu:web': 2048, 'hkcu:chat': 1024 });
+  await send(page, 'traits', { autostart: ['hkcu:chat'], browsers: ['hkcu:web'] });
+  await expect(page.locator('.filters button')).toHaveCount(5);
+  for (const width of [1240, 720])
+    for (const language of ['de', 'en', 'fr', 'it'] as const) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate((l) => window.__SPEAK__(l), language);
+      const cut = await page.evaluate(() => {
+        const box = document.querySelector('.filters')!.getBoundingClientRect();
+        const end = Math.min(box.right, document.querySelector('.switch')!.getBoundingClientRect().left);
+        const below = document.querySelector('.titles')!.getBoundingClientRect().top;
+        return [...document.querySelectorAll('.filters button')].filter((b) => {
+          const { left, right, top, bottom } = b.getBoundingClientRect();
+          return left < box.left || right > end || top < box.top || bottom > below;
+        }).map((b) => b.textContent);
+      });
+      expect(cut, `${language} ${width}`).toEqual([]);
+      // A second line of filters takes the titles and the rows down with it.
+      await expect
+        .poll(() => page.evaluate(() => document.querySelector('.rows .line')!.getBoundingClientRect().top - document.querySelector('.titles')!.getBoundingClientRect().bottom), `${language} ${width}`)
+        .toBeGreaterThanOrEqual(0);
+    }
+});
+
 test('filters act together with the group and the search', async ({ page }) => {
   await open(page, { programs });
   // Nothing runs yet, so there is nothing to filter for.

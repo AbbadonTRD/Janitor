@@ -7,6 +7,7 @@
   import { t } from '../texts/index.svelte.ts';
   import Confirm from './Confirm.svelte';
   import ItemMark from './ItemMark.svelte';
+  import ReportThis from './ReportThis.svelte';
 
   const { history } = app;
   const past = $derived(history.shown);
@@ -64,6 +65,7 @@
       </li>
     {/each}
   </ul>
+  {#if run}<div class="do"><ReportThis {run} /></div>{/if}
   {#if backup}
     <div class="do">
       {#if history.error?.program === null}<p class="notice" role="alert">{t('deleteFailed')} {reason(history.error.code)}</p>{/if}

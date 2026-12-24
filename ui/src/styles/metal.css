@@ -153,12 +153,20 @@
   border-top: 1px solid var(--line);
 }
 #sections .last {
+  display: grid;
+  gap: 4px;
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 #sections .last button {
   width: 100%;
+}
+
+#sections svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.3;
 }
 
 /* The middle is a calm surface in the metal. */
@@ -176,10 +184,12 @@
 }
 .narrow #sections {
   flex-flow: row wrap;
-  padding: 6px 10px;
+  gap: 4px 2px;
+  padding: 6px 13px;
 }
-.narrow #sections .pages {
+.narrow #sections :is(.pages, .last) {
   display: flex;
+  gap: 2px;
   flex-wrap: wrap;
   margin: 0;
   padding: 0;
@@ -192,7 +202,9 @@
   border-left: 1px solid var(--line);
 }
 .narrow #sections button {
+  width: auto;
   height: 32px;
+  padding: 0 7px;
 }
 .narrow #middle {
   border: 0;

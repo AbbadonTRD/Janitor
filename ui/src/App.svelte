@@ -5,8 +5,10 @@
   import type { Panes } from './bridge/types.ts';
   import { paint } from './lib/color.ts';
   import { screen } from './lib/removal.ts';
+  import { body, remembered, technical } from './lib/report.ts';
   import { app } from './lib/state.svelte.ts';
   import { LIMITS, paneWidths, START } from './lib/widths.ts';
+  import Aim from './parts/Aim.svelte';
   import Devices from './parts/Devices.svelte';
   import History from './parts/History.svelte';
   import Intro from './parts/Intro.svelte';
@@ -14,6 +16,7 @@
   import Menu from './parts/Menu.svelte';
   import MarketRight from './parts/MarketRight.svelte';
   import Programs from './parts/Programs.svelte';
+  import ReportPage from './parts/ReportPage.svelte';
   import Right from './parts/Right.svelte';
   import Sections from './parts/Sections.svelte';
   import Separator from './parts/Separator.svelte';
@@ -51,9 +54,9 @@
   /** Whoever goes on with something else has read the result. */
   function elsewhere(e: Event) {
     const target = e.target as Element;
-    if (target.closest?.('#right, #strip, .title, .separator, #grip')) return;
+    if (target.closest?.('#right, .bottom, .title, .separator, #grip')) return;
     // Looking around leaves the run in view, choosing something needs the column.
-    app.goOn(e.type === 'click' && !!target.closest?.('#middle :is(.line, .tile, .sets button, .entry, .bar .button, .link):not(.locked, [aria-disabled])'));
+    app.goOn(e.type === 'click' && !!target.closest?.('#middle :is(.line, .tile, .sets button, .entry, .bar .button, .link, .report *):not(.locked, [aria-disabled])'));
   }
 
   /** The person has to do something. That must never go unseen. */
@@ -94,20 +97,29 @@
     bridge.mark('list');
     listed = true;
     app.greet();
+    bridge.crashed().then((crashed) => (app.report.crashed = crashed), console.error);
     await bridge.refresh();
   }
   void begin();
+
+  let notOpened = $state(false);
+  /** Without a list there is no page to write on, so GitHub takes the words. */
+  async function reportStart() {
+    const info = await bridge.reportInfo().catch(() => null);
+    const { text, rest } = body('Janitor did not start.', null, technical(info, '', null, remembered()));
+    notOpened = await bridge.openReport('Janitor did not start', text, rest).then(() => false, () => true);
+  }
 </script>
 
 <svelte:window onclickcapture={elsewhere} oncontextmenucapture={elsewhere} oninputcapture={elsewhere} />
 <svelte:document onvisibilitychange={() => (visible = !document.hidden)} />
 
-<div id="app" class={{ narrow: panes.narrow, stripped: app.run !== null && !app.shown }} style:--left="{panes.left}px" style:--right="{panes.narrow || !column ? 0 : panes.right}px">
+<div id="app" class={{ narrow: panes.narrow, stripped: app.report.aiming || (app.run !== null && !app.shown) }} style:--left="{panes.left}px" style:--right="{panes.narrow || !column ? 0 : panes.right}px">
   <TitleBar />
   {#if app.ready}
     <!-- Nothing behind the introduction can be reached. -->
     <div class="behind" inert={app.intro}>
-      <Sections />
+      <Sections narrow={panes.narrow} />
       <main id="middle">
         {#if app.section === 'programs'}<Programs />
         {:else if app.section === 'updates'}<Updates />
@@ -115,10 +127,11 @@
         {:else if app.section === 'devices'}<Devices />
         {:else if app.section === 'history'}<History />
         {:else if app.section === 'install'}<Market />
+        {:else if app.section === 'report'}<ReportPage />
         {:else}<Settings />{/if}
       </main>
       {#if app.section === 'install' && !app.shown}<MarketRight narrow={panes.narrow} />{:else if column}<Right narrow={panes.narrow} />{/if}
-      {#if app.run && !app.shown}<Strip run={app.run} />{/if}
+      {#if app.report.aiming}<Aim />{:else if app.run && !app.shown}<Strip run={app.run} />{/if}
       {#if !panes.narrow}
         {#each sides as side (side)}
           <Separator
@@ -135,7 +148,11 @@
     </div>
     {#if app.intro}<Intro />{/if}
   {:else if app.failed}
-    <p class="failed" role="alert">{t('failed')}</p>
+    <div class="failed">
+      <p role="alert">{t('failed')}</p>
+      <button class="button" onclick={reportStart}>{t('reportThis')}</button>
+      {#if notOpened}<p role="alert">{t('reportNotOpened')}</p>{/if}
+    </div>
   {/if}
 </div>
 {#if app.menu && entries.length}

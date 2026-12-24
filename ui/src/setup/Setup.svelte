@@ -209,6 +209,7 @@
             {#if stopped?.what}<dl class="tall"><dt>{t('reason')}</dt><dd>{stopped.what}</dd></dl>{/if}
             <div class="foot">
               <button class="button main" onclick={go}>{@render shield()}{t(why[2])}</button>
+              {#if stopped?.why === 'windows'}<button class="button" onclick={() => bridge.report(work, stopped?.what ?? '')}>{t('report')}</button>{/if}
               <button class="button" onclick={bridge.close}>{t('cancel')}</button>
             </div>
           {:else if page === 'end'}

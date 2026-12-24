@@ -3,8 +3,10 @@ name = "janitor-core"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
+percent-encoding.workspace = true
 png.workspace = true
 regex.workspace = true
 rusqlite.workspace = true

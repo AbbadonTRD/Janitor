@@ -6,6 +6,7 @@ members = ["core", "safety", "removal", "packages", "devices", "helper", "cli", 
 version = "0.3.0"
 edition = "2021"
 publish = false
+license = "Apache-2.0"
 
 [workspace.dependencies]
 janitor-core = { path = "core" }
@@ -26,6 +27,7 @@ tauri-build = "=2.8.1"
 tauri-plugin-single-instance = "=2.5.5"
 tempfile = "3"
 thiserror = "2"
+webview2-com = "=0.39.1"
 windows = "=0.62.2"
 windows-collections = "0.3"
 windows-core = "0.62"

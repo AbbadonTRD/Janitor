@@ -10,6 +10,7 @@ import {
   checkOutside,
   checkReading,
   checkRemovePreview,
+  checkReportInfo,
   checkRun,
   checkStartData,
   checkTraits,
@@ -24,6 +25,7 @@ import {
   type Listeners,
   type PreviewItem,
   type RemovePreview,
+  type ReportInfo,
   type Run,
   type Settings,
   type StartData,
@@ -56,8 +58,11 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   cleaned?: Cleaned;
   history?: Run[];
   backups?: Backup[];
+  reportInfo?: Partial<ReportInfo>;
+  /** The last start broke. */
+  crashed?: boolean;
   /** Codes these calls are rejected with. */
-  fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'search' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete', string>>;
+  fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'search' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete' | 'openReport' | 'capture' | 'copyPicture', string>>;
   /** These calls never return. */
   stuck?: string[];
   /** What closing a program returns. */
@@ -98,6 +103,18 @@ const CHECKS: Partial<Record<keyof Listeners, (value: unknown) => unknown>> = { 
 // One grey pixel.
 const PICTURE = 'data:image/gif;base64,R0lGODlhAQABAIAAAICAgAAAACwAAAAAAQABAAACAkQBADs=';
 
+/** A picture as large as the window, with something to see in it. */
+function drawing(): Promise<Blob> {
+  const canvas = Object.assign(document.createElement('canvas'), { width: innerWidth, height: innerHeight });
+  const pen = canvas.getContext('2d')!;
+  pen.fillStyle = '#2b2f33';
+  pen.fillRect(0, 0, innerWidth, innerHeight);
+  pen.fillStyle = '#8b9299';
+  for (let y = 70; y < innerHeight; y += 44) pen.fillRect(240, y, innerWidth - 640, 12);
+  pen.fillRect(innerWidth - 340, 70, 240, 26);
+  return new Promise((done) => canvas.toBlob((blob) => done(blob!), 'image/png'));
+}
+
 /** Stands in for Rust in the tests. */
 export function createFixture(): Bridge {
   const calls: unknown[][] = (window.__CALLS__ = []);
@@ -135,7 +152,7 @@ export function createFixture(): Bridge {
   return {
     start: async () => {
       call('start');
-      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, updates: _u, catalog: _c, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, stuck: _s, ...rest } = window.__FIXTURE__;
+      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, updates: _u, catalog: _c, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, reportInfo: _ri, crashed: _cr, stuck: _s, ...rest } = window.__FIXTURE__;
       return checkStartData({
         programs: [],
         icons: [],
@@ -244,6 +261,25 @@ export function createFixture(): Bridge {
       call('backups');
       return checkBackups(window.__FIXTURE__.backups ?? []);
     },
+    reportInfo: async () =>
+      checkReportInfo({ version: '0.3.0', windows: 'Windows 11 25H2 (26300.1)', webview: '143.0.3650.75', winget: 'v1.30.320', installed: true, log: ['19:56:44 Remove: started'], crash: null, ...window.__FIXTURE__.reportInfo }),
+    crashed: async () => window.__FIXTURE__.crashed ?? false,
+    openReport: async (title, text, rest) => {
+      call('openReport', title, text, rest);
+      failing('openReport');
+    },
+    capture: async () => {
+      // Whether the bar of the report would be in the picture.
+      call('capture', !!document.querySelector('#aim')?.checkVisibility({ visibilityProperty: true }));
+      failing('capture');
+      return drawing();
+    },
+    copyPicture: async (picture) => {
+      call('copyPicture', picture.size);
+      failing('copyPicture');
+    },
+    copyText: async (text) => call('copyText', text),
+    showPicture: async (picture) => call('showPicture', picture.size),
     icon: (_id, revision) => `${PICTURE}#${revision}`,
     window: {
       minimize: () => call('minimize'),

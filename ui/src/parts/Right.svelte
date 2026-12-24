@@ -11,6 +11,7 @@
   import Picture from './Picture.svelte';
   import Preview from './Preview.svelte';
   import Reading from './Reading.svelte';
+  import ReportRight from './ReportRight.svelte';
   import RunView from './RunView.svelte';
   import SpaceRight from './SpaceRight.svelte';
   import UpdatesRight from './UpdatesRight.svelte';
@@ -40,8 +41,13 @@
     return t(known.length < picked.length ? 'totalAtLeast' : 'total', { g: size(known.reduce((a, b) => a + b, 0)) });
   });
 
+  function reportCrash() {
+    app.report.begin(t('crashedNote'));
+    app.open('report');
+  }
+
   let aside: HTMLElement;
-  const moment = $derived([app.shown, app.closing, app.space.cleaning, app.space.cleaned, app.history.list]);
+  const moment = $derived([app.shown, app.closing, app.space.cleaning, app.space.cleaned, app.history.list, app.report.whole, app.report.opened]);
   let before: unknown;
   // The button that was clicked is often gone with the next step. The focus then goes to the title.
   $effect(() => {
@@ -63,6 +69,8 @@
     <DevicesRight />
   {:else if app.section === 'history'}
     <HistoryRight />
+  {:else if app.section === 'report'}
+    <ReportRight />
   {:else if picked.length}
     <div class="about">
       <h2 tabindex="-1" class={{ long: only && only.length > TITLE_ROOM }}>
@@ -85,6 +93,7 @@
   {/if}
   <div role="status" class="notes">
     {#each notes as note (note)}<p class="notice">{note}</p>{/each}
+    {#if app.report.crashed}<p class="notice">{t('crashedNote')} <button class="link" onclick={reportCrash}>{t('reportThis')}</button></p>{/if}
   </div>
   {#if picked.length > 1 && !app.shown && app.section === 'programs'}
     <ul class="picked">

@@ -3,6 +3,7 @@ name = "janitor-setup"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lib]
 name = "janitor_setup"

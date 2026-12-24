@@ -116,6 +116,26 @@ const toHistory = async (page: Page) => {
   await section(page, HISTORY).click();
   await page.locator('.entry, .empty .button').first().waitFor();
 };
+const REPORT = /Problem melden|Report a problem|Signaler un problème|Segnala un problema/;
+const toReport = async (page: Page) => {
+  await page.locator('#sections .last').getByRole('button', { name: REPORT }).click();
+  await page.locator('.report pre').waitFor();
+};
+const written = async (page: Page) => {
+  await toReport(page);
+  await page.locator('.report textarea').fill('The list stays empty.');
+};
+const photographed = async (page: Page) => {
+  await written(page);
+  await page.locator('.report .buttons .button').first().click();
+  await page.locator('#aim .button.main').click();
+  await page.locator('.crop .frame').waitFor();
+};
+const cropped = async (page: Page) => {
+  await photographed(page);
+  await page.locator(MAIN).click();
+  await page.locator('.report img').waitFor();
+};
 const packages = [runItem('Alpha', { state: 'done' }), runItem('Notes', { state: 'running' }), runItem('Tool 5')];
 const packageNotes = ['inUse', 'installerBusy', 'refusesAdministrator', 'cancelled', 'offline', 'noEffect', 'restartFirst', 'notChecked', 'winget:8a150011'];
 
@@ -308,6 +328,33 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
       await page.getByRole('alert').nth(1).waitFor();
     },
   },
+  report: { fixture: { history: past }, go: toReport },
+  reportWritten: { go: written },
+  reportNotOpened: {
+    fixture: { fail: { openReport: 'start:31' } },
+    go: async (page) => {
+      await written(page);
+      await page.locator(MAIN).click();
+      await page.locator('#right [role="alert"]').waitFor();
+    },
+  },
+  reportAim: {
+    go: async (page) => {
+      await written(page);
+      await page.locator('.report .buttons .button').first().click();
+      await section(page, HISTORY).click();
+    },
+  },
+  reportCrop: { go: photographed },
+  reportPicture: { go: cropped },
+  reportOpened: {
+    go: async (page) => {
+      await cropped(page);
+      await page.locator(MAIN).click();
+      await page.locator('#right .other').nth(1).waitFor();
+    },
+  },
+  crashed: { fixture: { crashed: true }, go: (page) => page.locator('#right .notes .link').waitFor() },
   history: { fixture: historyFixture, go: toHistory },
   historyUpdate: {
     fixture: historyFixture,
@@ -339,6 +386,6 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
   introRight: { fixture: { settings: { introSeen: false } }, go: (page) => introStop(page, 2) },
   introUpdates: { fixture: { updates, settings: { introSeen: false } }, go: (page) => introStop(page, 3) },
   introSpace: { fixture: { settings: { introSeen: false } }, go: (page) => introStop(page, 5) },
-  settings: { go: (page) => page.locator('#sections .last button').click() },
-  settingsInRun: { fixture: { run: sampleRun() }, go: (page) => page.locator('#sections .last button').click() },
+  settings: { go: (page) => page.locator('#sections .last button').last().click() },
+  settingsInRun: { fixture: { run: sampleRun() }, go: (page) => page.locator('#sections .last button').last().click() },
 };

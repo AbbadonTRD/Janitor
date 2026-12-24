@@ -1,0 +1,13 @@
+Janitor
+Copyright 2026 AbbadonTRD
+
+core/src/registry.rs is based on Bulk Crap Uninstaller by Marcin Szeniak,
+licensed under the Apache License 2.0. Its license and its own notice are in
+licenses/BulkCrapUninstaller-LICENSE.txt and
+licenses/BulkCrapUninstaller-NOTICE.txt.
+
+packages/src/codes.rs follows UniGetUI by Marti Climent, licensed under the
+MIT License. Its license is in licenses/UniGetUI-LICENSE.txt.
+
+The work of others that is built into the finished program is listed in
+licenses/THIRD-PARTY-NOTICES.txt.

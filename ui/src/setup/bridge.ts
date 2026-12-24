@@ -47,6 +47,8 @@ export interface Bridge {
   remove(all: boolean): Promise<boolean>;
   showQuestion(): Promise<boolean>;
   openJanitor(): Promise<boolean>;
+  /** Opens a filled in report in the browser. */
+  report(work: string, what: string): Promise<boolean>;
   show(): void;
   minimize(): void;
   close(): void;
@@ -63,6 +65,7 @@ function createReal(): Bridge {
     remove: (all) => invoke('remove', { all }),
     showQuestion: () => invoke('show_question'),
     openJanitor: () => invoke('open_janitor'),
+    report: (work, what) => invoke('report', { work, what }),
     show: () => void invoke('show'),
     minimize: () => void own.minimize(),
     close: () => void own.close(),
@@ -129,6 +132,7 @@ function createFixture(): Bridge {
     },
     showQuestion: async () => (calls.push(['showQuestion']), false),
     openJanitor: async () => (calls.push(['openJanitor']), true),
+    report: async (work, what) => (calls.push(['report', work, what]), true),
     show: () => void calls.push(['show']),
     minimize: () => void calls.push(['minimize']),
     close: () => void calls.push(['close']),

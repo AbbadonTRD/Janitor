@@ -197,6 +197,18 @@ export interface Run {
   alsoGone: string[];
 }
 
+/** Names no program and no person. */
+export interface ReportInfo {
+  version: string;
+  windows: string;
+  webview: string;
+  winget: string | null;
+  installed: boolean;
+  /** The last lines of the helper. */
+  log: string[];
+  crash: string | null;
+}
+
 /** What happens around a run and that no program tells. */
 export interface Outside {
   /** Windows waits for an answer, often only blinking in the taskbar. */
@@ -365,6 +377,18 @@ export interface Bridge {
   openDevice(opens: Device['opens']): Promise<void>;
   history(): Promise<Run[]>;
   backups(): Promise<Backup[]>;
+  /** What this PC adds to a report. */
+  reportInfo(): Promise<ReportInfo>;
+  /** Whether the last Janitor broke. */
+  crashed(): Promise<boolean>;
+  /** Opens a filled in issue in the browser. When it is too long, `text` is shortened, never `rest`. */
+  openReport(title: string, text: string, rest: string): Promise<void>;
+  /** The window as it is drawn right now, as a PNG. */
+  capture(): Promise<Blob>;
+  copyPicture(picture: Blob): Promise<void>;
+  copyText(text: string): Promise<void>;
+  /** Saves it as a file and shows it in its folder. */
+  showPicture(picture: Blob): Promise<void>;
   /** Address of the picture. A new revision makes the page load it again. */
   icon(id: string, revision: number): string;
   window: {
@@ -548,6 +572,7 @@ const devices = list(
     opens: oneOf(OPENS),
   } satisfies Record<keyof Device, Check>),
 );
+const reportInfo = object({ version: text, windows: text, webview: text, winget: orNull(text), installed: flag, log: list(text), crash: orNull(text) } satisfies Record<keyof ReportInfo, Check>);
 const cleaned = object({ kb: number, files: number, kept: number } satisfies Record<keyof Cleaned, Check>);
 const backups = list(
   object({
@@ -577,3 +602,4 @@ export const checkDeviceList = checked<Device[]>(devices, 'devices');
 export const checkCleaned = checked<Cleaned>(cleaned, 'cleaned');
 export const checkBackups = checked<Backup[]>(backups, 'backups');
 export const checkHistory = checked<Run[]>(list(run), 'history');
+export const checkReportInfo = checked<ReportInfo>(reportInfo, 'reportInfo');

@@ -53,6 +53,17 @@ test('a No changes nothing and can be asked again', async ({ page }) => {
   expect(await made(page)).toEqual([['install', false], ['install', false]]);
 });
 
+test('what Windows refused can be reported, the rest cannot', async ({ page }) => {
+  await openSetup(page, { stopped: { why: 'windows', what: 'Access is denied. (os error 5)' } });
+  await page.locator('.button.main').click();
+  await page.getByRole('button', { name: 'Das melden' }).click();
+  expect((await page.evaluate(() => window.__CALLS__)).at(-1)).toEqual(['report', 'install', 'Access is denied. (os error 5)']);
+  await openSetup(page, { stopped: { why: 'open' } });
+  await page.locator('.button.main').click();
+  await expect(page.locator('h1')).toHaveText('Janitor ist noch offen');
+  await expect(page.getByRole('button', { name: 'Das melden' })).toHaveCount(0);
+});
+
 for (const [why, says] of [['open', 'Janitor ist noch offen'], ['place', 'Der Ordner ist nicht geschützt'], ['windows', 'Das hat nicht geklappt']] as const)
   test(`names the reason: ${why}`, async ({ page }) => {
     await openSetup(page, { stopped: { why, what: 'os error 5' } });

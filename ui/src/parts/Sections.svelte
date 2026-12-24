@@ -2,6 +2,9 @@
   import { GROUPS, type Group } from '../bridge/types.ts';
   import { app } from '../lib/state.svelte.ts';
   import { t } from '../texts/index.svelte.ts';
+  import Glyph from './Glyph.svelte';
+
+  let { narrow }: { narrow: boolean } = $props();
 
   const count = $derived(Map.groupBy(app.programs, (p) => p.group));
   /** The pages below the groups, in order. Their names in the texts are the same. */
@@ -35,8 +38,11 @@
     {/each}
   </div>
   <div class="last">
-    <button aria-pressed={app.section === 'settings'} onclick={() => app.open('settings')}>
-      <span class="clip">{t('settings')}</span>
-    </button>
+    {#each ['report', 'settings'] as const as id (id)}
+      <button aria-pressed={app.section === id} aria-label={t(id)} data-tip={narrow && id === 'report' ? t(id) : undefined} onclick={() => app.open(id)}>
+        <!-- There is no room for one more word at the top. -->
+        {#if narrow && id === 'report'}<Glyph name="report" />{:else}<span class="clip">{t(id)}</span>{/if}
+      </button>
+    {/each}
   </div>
 </nav>
