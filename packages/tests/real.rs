@@ -1,7 +1,7 @@
 //! Asks the winget of this PC. Reads only. Run with `--ignored`, it needs the network.
 
 use janitor_core::environment::winget;
-use janitor_packages::catalog::{about, look, picked, search, updates};
+use janitor_packages::catalog::{Scope, about, look, picked, search, updates};
 use janitor_packages::window::{Window, Words};
 
 /// Without this file next to the program the first call fails with 0x80073D54.
@@ -31,6 +31,8 @@ fn reads_updates_and_finds_apps() {
         updates.iter().filter(|u| !u.keys.is_empty()).count()
     );
     assert!(updates.iter().all(|u| !u.id.is_empty() && !u.to.is_empty()));
+    // winget knows it for each. If this fails it has a new word for it, and the helper is left out.
+    assert!(updates.iter().all(|u| u.scope != Scope::Unknown), "{updates:?}");
 
     let apps = picked().unwrap();
     assert_eq!(apps.len(), 40);

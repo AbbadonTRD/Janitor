@@ -2,7 +2,7 @@
 
 use janitor_core::run::{Answer, ItemState, Live, Run, RunKind, Step};
 use janitor_packages::catalog::Scope;
-use janitor_packages::run::{arguments, for_helper, is_id, new_run, Attempt, Flow, Package, World};
+use janitor_packages::run::{also_gone, arguments, for_helper, is_id, new_run, Attempt, Flow, Package, World};
 use janitor_removal::flow::{Job, Timing};
 use janitor_removal::process::{Look, StartError};
 use std::cell::RefCell;
@@ -435,4 +435,25 @@ fn new_apps_never_go_through_the_helper() {
     for codes in [&[0][..], &[NEEDS]] {
         assert_eq!(sides_of(RunKind::Install, true, codes, package("A.A", Scope::Machine)).0, [false]);
     }
+}
+
+/// Without "System" nothing for the whole PC ever went through the helper.
+#[test]
+fn knows_both_words_for_the_whole_pc() {
+    for word in ["System", "Machine", "machine"] {
+        assert_eq!(Scope::from_winget(word), Scope::Machine, "{word}");
+    }
+    assert_eq!(Scope::from_winget("User"), Scope::User);
+    assert_eq!(Scope::from_winget(""), Scope::Unknown);
+}
+
+#[test]
+fn a_new_version_in_the_name_is_no_loss() {
+    let list = |names: &[(&str, &str)]| names.iter().map(|(k, n)| (k.to_string(), n.to_string())).collect::<Vec<_>>();
+    let gone = |before: &[(&str, &str)], after: &[(&str, &str)]| also_gone(list(before), &list(after), &[package("A.A", Scope::Machine)]);
+    assert!(gone(&[("1", "Disk Map 2.9.2")], &[("2", "Disk Map 2.9.3")]).is_empty());
+    assert!(gone(&[("1", "Disk Map 2.9 (x64)")], &[("2", "Disk Map 3.0 (x64)")]).is_empty());
+    // Another version that was there before does not stand in for the one that went.
+    assert_eq!(gone(&[("1", "Runtime 8.0"), ("2", "Runtime 9.0")], &[("2", "Runtime 9.0")]), ["Runtime 8.0"]);
+    assert_eq!(gone(&[("1", "Runtime 8.0 (x86)")], &[("2", "Runtime 8.1 (x64)")]), ["Runtime 8.0 (x86)"]);
 }

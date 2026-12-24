@@ -34,6 +34,18 @@ pub enum Scope {
     Unknown,
 }
 
+impl Scope {
+    /// winget calls the whole PC "Machine" on its command line and "System" where it is asked about
+    /// what is installed.
+    pub fn from_winget(word: &str) -> Self {
+        match word.to_ascii_lowercase().as_str() {
+            "user" => Scope::User,
+            "system" | "machine" => Scope::Machine,
+            _ => Scope::Unknown,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Update {
@@ -177,14 +189,7 @@ fn update(package: &CatalogPackage) -> Result<Update, Error> {
         source: "winget".into(),
         name: package.Name()?.to_string(),
         to: package.DefaultInstallVersion()?.Version()?.to_string(),
-        scope: match detail(PackageVersionMetadataField::InstalledScope)
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "user" => Scope::User,
-            "machine" => Scope::Machine,
-            _ => Scope::Unknown,
-        },
+        scope: Scope::from_winget(&detail(PackageVersionMetadataField::InstalledScope)),
         unknown_version: from.is_empty()
             || from.eq_ignore_ascii_case("unknown")
             || from.starts_with('<'),

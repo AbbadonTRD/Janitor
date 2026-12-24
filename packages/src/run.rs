@@ -110,6 +110,20 @@ pub fn for_helper(p: &Package) -> bool {
     p.scope == Scope::Machine && p.location.is_none()
 }
 
+/// Names of what is missing afterwards and has no successor.
+pub fn also_gone(before: Vec<(String, String)>, after: &[(String, String)], packages: &[Package]) -> Vec<String> {
+    let version = |word: &&str| !word.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit());
+    let plain = |name: &str| name.split_whitespace().filter(version).collect::<Vec<_>>().join(" ");
+    let gone = |(key, name): &&(String, String)| {
+        // An update often gets a new key, and some have their version in the name. That is no loss.
+        let follows = |(k, n): &(String, String)| {
+            k == key || n == name || (plain(n) == plain(name) && !before.iter().any(|(old, _)| old == k))
+        };
+        !after.iter().any(follows) && !packages.iter().any(|p| p.name == *name)
+    };
+    before.iter().filter(gone).map(|(_, name)| name.clone()).collect()
+}
+
 enum End {
     /// What winget returned.
     Code(u32),
@@ -139,15 +153,7 @@ impl Flow<'_> {
             (self.report)(&run);
         }
         let after = self.world.everything();
-        run.also_gone = before
-            .into_iter()
-            .filter(|(key, name)| {
-                // An update often gets a new key. That is no loss.
-                !after.iter().any(|(k, n)| k == key || n == name)
-                    && !packages.iter().any(|p| p.name == *name)
-            })
-            .map(|(_, name)| name)
-            .collect();
+        run.also_gone = also_gone(before, &after, packages);
         run.phase = RunPhase::Done;
         run.current = None;
         run.pausing = false;
