@@ -190,7 +190,7 @@ As of December 2026, everything planned for version 1 is built. Built does not m
 | Reporting a problem | taking and cutting the picture | a whole report, sent |
 | Installer | installs, removes, keeps or deletes your data | |
 
-The fresh Windows 11 ran on an ARM processor, which runs Janitor through its built in translation. On Intel and AMD, Janitor has run only on the PC of the developer so far. The French and Italian texts have not been read by a native speaker.
+The fresh Windows 11 was tried in English and in German. It ran on an ARM processor, which runs Janitor through its built in translation. There winget may install the ARM version of an app next to the old one instead of replacing it. On Intel and AMD, Janitor has run only on the PC of the developer so far. The French and Italian texts have not been read by a native speaker.
 
 ## Something went wrong
 
