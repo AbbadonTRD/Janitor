@@ -32,9 +32,9 @@
       <pre>{written.text}{written.rest}</pre>
       <div class="buttons">
         <button class="button main" aria-disabled={report.busy || undefined} onclick={() => report.send(details)}>{t(report.sending ? 'reportSending' : 'reportSend')}</button>
-        <button class="button" aria-disabled={report.busy || undefined} onclick={open}>{t('reportInPublic')}</button>
+        <button class="button" aria-disabled={report.busy || undefined} onclick={open}>{t('reportAsMe')}</button>
       </div>
-      <p class="small">{t('reportPrivate')}</p>
+      <p class="small">{t('reportByBot')}</p>
     {:else}
       <button class="button" aria-disabled={collecting || undefined} onclick={begin}>{t('reportThis')}</button>
     {/if}

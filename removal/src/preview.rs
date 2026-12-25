@@ -129,10 +129,13 @@ pub(crate) fn running() -> Vec<(u32, String)> {
 
 fn running_of<'a>(p: &Program, open: &'a [(u32, String)]) -> impl Iterator<Item = (u32, String)> + 'a {
     let folder = p.location.clone();
-    open.iter().filter(move |(_, path)| folder.as_ref().is_some_and(|f| is_inside(path, f))).map(|(id, path)| {
-        let file = path.rsplit('\\').next().unwrap_or(path);
-        (*id, file.strip_suffix(".exe").unwrap_or(file).to_string())
-    })
+    open.iter().filter(move |(_, path)| folder.as_ref().is_some_and(|f| is_inside(path, f))).map(|(id, path)| (*id, file_name(path)))
+}
+
+/// Without its folder and `.exe`.
+pub(crate) fn file_name(path: &str) -> String {
+    let file = path.rsplit('\\').next().unwrap_or(path);
+    file.strip_suffix(".exe").unwrap_or(file).to_string()
 }
 
 /// Names of its programs that are open right now.

@@ -31,6 +31,7 @@
       <p>{t('detailsLoading')}</p>
     {:else if report.sends}
       <p>{t('reportAll')}</p>
+      <p>{t('reportByBot')}</p>
     {:else}
       <p>{t('reportReadyText')}</p>
       <p>{t('reportPublic')}</p>
@@ -65,10 +66,9 @@
       <div class="buttons">
         <button class="button main" aria-disabled={report.busy || undefined} onclick={() => report.send(details())}>{t(report.sending ? 'reportSending' : 'reportSend')}</button>
       </div>
-      <p class="small">{t('reportPrivate')}</p>
     {/if}
     <div class="buttons">
-      <button class={['button', !report.sends && 'main']} aria-disabled={report.busy || undefined} onclick={open}>{t(report.sends ? 'reportInPublic' : 'openGitHub')}</button>
+      <button class={['button', !report.sends && 'main']} aria-disabled={report.busy || undefined} onclick={open}>{t(report.sends ? 'reportAsMe' : 'openGitHub')}</button>
       <button class="button" onclick={() => report.copyText(details())}>{t('copyReport')}</button>
     </div>
     <p class="small" role="status">{report.textCopied ? t('reportCopied') : ''}</p>

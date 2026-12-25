@@ -44,7 +44,7 @@
     const chosen = market.has(id);
     const many = chosen && market.chosen.length > 1;
     const install = () => {
-      if (!many) market.chosen = [a];
+      if (!many) market.wanted = [a];
       void market.install();
     };
     return [{ label: many ? t('installSome', { n: market.chosen.length }) : t('installIt'), reason, run: install }, ...(reason ? [] : [{ label: t(chosen ? 'deselectIt' : 'select'), run: () => market.toggle(a) }])];

@@ -134,6 +134,7 @@ class App {
 
   async #load(): Promise<void> {
     let heard = false;
+    let looked = false;
     await bridge.listen({
       change: (change) => this.change(change),
       icons: (icons) => this.#addIcons(icons),
@@ -152,8 +153,13 @@ class App {
       },
       reading: (reading) => {
         this.reading.hear(reading);
-        // After the start and after every run.
-        if (reading.stage === 'done') void this.updates.check();
+        // After the start and after every run, once each. The programs are known before their folders are measured,
+        // and that can take minutes on a full disk.
+        if (reading.stage !== 'sizes' && reading.stage !== 'done') looked = false;
+        else if (!looked) {
+          looked = true;
+          void this.updates.check();
+        }
       },
       traits: (traits) => (this.traits = traits),
       memory: (memory) => (this.memory = memory),

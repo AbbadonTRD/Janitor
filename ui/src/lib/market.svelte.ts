@@ -1,7 +1,6 @@
 import { bridge } from '../bridge/index.ts';
 import type { About, CatalogApp } from '../bridge/types.ts';
 import type { APP_GROUPS } from './market.ts';
-import { isGone } from './removal.ts';
 import { app } from './state.svelte.ts';
 
 /** So fast nobody types on. */
@@ -17,7 +16,10 @@ class Market {
   found = $state.raw<CatalogApp[]>([]);
   searching = $state(false);
   searchFailed = $state(false);
-  chosen = $state.raw<CatalogApp[]>([]);
+  /** Everything the person clicked and that is not installed yet. */
+  wanted = $state.raw<CatalogApp[]>([]);
+  /** Without what is there by now. winget can lag behind, so its answer only hides a click and never loses it. */
+  chosen = $derived(this.wanted.filter((c) => !this.apps?.some((a) => a.id === c.id && a.installed !== null)));
   about = $state.raw<{ id: string; is: About | null } | null>(null);
 
   #timer = 0;
@@ -37,9 +39,6 @@ class Market {
         if (now.length) this.apps = now;
       }
       this.apps = await bridge.catalog();
-      // The list only knows the picked apps, the run also what a search found.
-      const fresh = app.run?.kind === 'install' ? app.run.items.filter(isGone).map((i) => i.id) : [];
-      this.chosen = this.chosen.filter((c) => !fresh.includes(c.id) && !this.apps?.some((a) => a.id === c.id && a.installed !== null));
       // What a search found is as old as the list. It stays until the new answer is there.
       if (this.found.length) await this.#find(this.query.trim(), this.#asked);
     } catch (e) {
@@ -82,12 +81,17 @@ class Market {
 
   /** What is installed already is left out. */
   set(apps: CatalogApp[], on: boolean): void {
-    this.chosen = on
-      ? [...this.chosen, ...apps.filter((a) => a.installed === null && !this.has(a.id))]
-      : this.chosen.filter((c) => !apps.some((a) => a.id === c.id));
+    this.wanted = on
+      ? [...this.wanted, ...apps.filter((a) => a.installed === null && !this.wanted.some((c) => c.id === a.id))]
+      : this.wanted.filter((c) => !apps.some((a) => a.id === c.id));
   }
   toggle(app: CatalogApp): void {
     this.set([app], !this.has(app.id));
+  }
+
+  /** They got what they wanted. winget may need another half a minute to know it. */
+  arrived(ids: string[]): void {
+    if (this.wanted.some((c) => ids.includes(c.id))) this.wanted = this.wanted.filter((c) => !ids.includes(c.id));
   }
 
   async ask(id: string): Promise<void> {
@@ -102,7 +106,7 @@ class Market {
     const waits = app.running;
     await app.launch('install', ids, this.begin);
     // Those that wait are told at the bottom, so the column is free for the next choice.
-    if (waits) this.chosen = [];
+    if (waits) this.wanted = [];
   }
 
   begin = (ids: string[]): Promise<void> => bridge.startInstall(ids);

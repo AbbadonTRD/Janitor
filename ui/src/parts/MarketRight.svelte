@@ -62,7 +62,7 @@
       {#if app.startError !== null}<p class="notice" role="alert">{app.startError === 'noWinget' ? t('noWinget') : t(...startNote(app.startError))}</p>{/if}
       <div class="buttons">
         <button class="button main" aria-disabled={app.starting || undefined} onclick={() => market.install()}>{t('installSome', { n: chosen.length })}</button>
-        <button class="button" onclick={() => (market.chosen = [])}>{t('clearSelection')}</button>
+        <button class="button" onclick={() => (market.wanted = [])}>{t('clearSelection')}</button>
       </div>
       {#if app.running && !app.starting}<p class="small">{t('startsAfter')}</p>{/if}
     </div>

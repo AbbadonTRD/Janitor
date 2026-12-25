@@ -2,14 +2,18 @@
 // The private inbox: what Janitor sent, for the one person who knows the password.
 declare(strict_types=1);
 require __DIR__ . '/shared.php';
+require __DIR__ . '/github.php';
 
 const ISSUES = 'https://github.com/AbbadonTRD/Janitor/issues/new';
+/** Takes a description of a bot, so that its owner only has to agree. */
+const NEW_BOT = 'https://github.com/settings/apps/new';
 const COOKIE = 'janitor_inbox';
 /** After that the password is asked again. */
 const HOURS = 12;
 
 define('NONCE', base64_encode(random_bytes(16)));
-header("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'nonce-" . NONCE . "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+define('POLICY', "Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'nonce-" . NONCE . "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+header(POLICY);
 
 const STYLE = <<<'CSS'
 :root { color-scheme: dark; --base: #222426; --text: #f0f1f2; --muted: #bdc0c3; --line: #3b3e41; --field: #1a1b1d; --hover: #2c2f32; --accent: #2f5fa8; --link: #9dbdf0; }
@@ -26,11 +30,12 @@ p { margin: 0 0 12px; }
 a { color: var(--link); }
 .on { color: var(--text); font-weight: 600; text-decoration: none; }
 .small { color: var(--muted); font-size: 14px; }
+ol { margin: 0 0 20px; padding-left: 20px; }
 ul { margin: 12px 0 0; padding: 0; list-style: none; }
-li { border-bottom: 1px solid var(--line); }
-li a { display: block; padding: 12px 0; color: inherit; text-decoration: none; }
-li a:hover b { text-decoration: underline; }
-li b, li span { display: block; }
+ul li { border-bottom: 1px solid var(--line); }
+ul li a { display: block; padding: 12px 0; color: inherit; text-decoration: none; }
+ul li a:hover b { text-decoration: underline; }
+ul li b, ul li span { display: block; }
 pre { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); font: inherit; white-space: pre-wrap; }
 pre.code { font: 13px/1.6 ui-monospace, Consolas, monospace; }
 img { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
@@ -55,8 +60,10 @@ function show(string $title, string $inside, int $status = 200): never
     http_response_code($status);
     header('Content-Type: text/html; charset=utf-8');
     $title = e($title);
-    exit('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-        . "<title>$title</title><style nonce=\"" . NONCE . '">' . STYLE . "</style></head><body>$inside</body></html>\n");
+    $page = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        . "<title>$title</title><style nonce=\"" . NONCE . '">' . STYLE . "</style></head><body>$inside</body></html>\n";
+    header('Content-Length: ' . strlen($page));
+    exit($page);
 }
 
 function message(string $title, string $text, int $status): never
@@ -147,7 +154,8 @@ function prepare_session(string $data): void
     ini_set('session.gc_maxlifetime', (string) (HOURS * 3600));
     ini_set('session.gc_probability', '1');
     ini_set('session.gc_divisor', '10');
-    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
+    // Lax and not Strict, so that a link from GitHub finds its owner signed in. Whatever changes something needs a form with a token.
+    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax']);
 }
 
 /** A stranger gets no session, so nobody can fill the folder with them. */
@@ -170,6 +178,9 @@ function sign_in(array $settings, bool $post): never
 {
     $note = '';
     $status = 200;
+    // Somebody came by a link from GitHub.
+    $id = given($post ? $_POST : $_GET, 'id');
+    $id = preg_match(ID, $id) ? $id : '';
     if ($post && given($_POST, 'do') === 'signin') {
         if (!may_try($settings['data'])) {
             [$note, $status] = ['Too many wrong passwords. Wait a while, then try again.', 429];
@@ -178,13 +189,14 @@ function sign_in(array $settings, bool $post): never
             session_start();
             session_regenerate_id(true);
             $_SESSION = ['until' => time() + HOURS * 3600, 'for' => hash('sha256', $settings['password']), 'token' => bin2hex(random_bytes(32))];
-            go();
+            go($id ? "?id=$id" : '');
         } else {
             [$note, $status] = ['That is not the password.', 403];
         }
     }
     show('Janitor inbox', '<h1>Janitor inbox</h1>' . ($note ? '<p role="alert">' . e($note) . '</p>' : '')
         . '<form method="post" action="inbox.php"><input type="hidden" name="do" value="signin">'
+        . ($id ? '<input type="hidden" name="id" value="' . e($id) . '">' : '')
         . '<label>Password<input type="password" name="password" autocomplete="current-password" autofocus required></label>'
         . '<button class="main">Sign in</button></form>', $status);
 }
@@ -196,12 +208,19 @@ function button(string $do, string $label, string $token, string $id = '', strin
         . '<input type="hidden" name="token" value="' . e($token) . '"><button class="' . e($class) . '">' . e($label) . '</button></form>';
 }
 
+function disconnect(string $data): never
+{
+    // Not in the middle of somebody writing into it, or the key would be back.
+    locked($data, fn () => @unlink("$data/github.json"));
+    go('?github');
+}
+
 function change(string $data): never
 {
     $do = given($_POST, 'do');
     if ($do === 'signout') {
         session_destroy();
-        setcookie(COOKIE, '', ['expires' => 1, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
+        setcookie(COOKIE, '', ['expires' => 1, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax']);
         go();
     }
     $box = locked($data, function () use ($data, $do) {
@@ -279,13 +298,6 @@ function issue_url(string $title, string $text, string $rest): string
     return $head . fit($text, max(0, 6700 - length($head) - length($rest))) . $rest;
 }
 
-/** Takes away the headings that are only there for GitHub. */
-function plain(string $text, string $before, string $after): string
-{
-    $framed = str_starts_with($text, $before) && str_ends_with($text, $after) && strlen($text) >= strlen($before . $after);
-    return $framed ? substr($text, strlen($before), strlen($text) - strlen($before . $after)) : $text;
-}
-
 function top(string $data, string $box, string $token): string
 {
     $links = '';
@@ -293,11 +305,13 @@ function top(string $data, string $box, string $token): string
         $label .= ' (' . count(ids("$data/$name")) . ')';
         $links .= '<a href="inbox.php' . ($name === 'archive' ? '?box=archive' : '') . '"' . ($name === $box ? ' class="on"' : '') . ">$label</a>";
     }
+    $links .= '<a href="inbox.php?github"' . ($box === 'github' ? ' class="on"' : '') . '>GitHub</a>';
     return "<header>$links" . button('signout', 'Sign out', $token) . '</header>';
 }
 
-function show_report(string $data, string $id, string $token): never
+function show_report(array $settings, string $id, string $token): never
 {
+    $data = $settings['data'];
     $report = report($data, $id);
     if (!$report) {
         message('Not there any more', 'This report was deleted, or it was too old.', 404);
@@ -307,15 +321,97 @@ function show_report(string $data, string $id, string $token): never
     $number = (int) $report['number'];
     $details = plain($rest, "\n\n### Technical details\n```\n", "\n```\n");
     show("$number: $name", top($data, $box, $token)
-        . '<h1>' . e($name) . "</h1><p class=\"small\">Report $number, " . gmdate('Y-m-d H:i', (int) $id) . ' UTC</p>'
+        . '<h1>' . e($name) . "</h1><p class=\"small\">Report $number, " . gmdate('Y-m-d H:i', (int) $id) . ' UTC. ' . on_github($settings, $report) . '</p>'
         . '<h2>What happened</h2><pre>' . e(plain($text, "### What happened\n", '')) . '</pre>'
         . ($contact === '' ? '' : '<h2>Contact</h2><pre>' . e($contact) . '</pre><p class="small">Only you see this. It does not go to GitHub.</p>')
         . ($report['picture'] ? '<h2>Picture</h2><a href="inbox.php?picture=' . e($id) . '"><img src="inbox.php?picture=' . e($id) . '" alt="Picture of the window"></a>'
             . '<p class="small">It does not go to GitHub by itself. Drag it into the issue there if it may be public.</p>' : '')
         . ($details === '' ? '' : '<h2>Technical details</h2><pre class="code">' . e($details) . '</pre>')
-        . '<div class="do"><a class="button main" target="_blank" rel="noopener noreferrer" href="' . e(issue_url($title, $text, $rest)) . '">Open as GitHub issue</a>'
+        . '<div class="do">' . (in_array($report['issue'] ?? '', ['refused', 'unclear'], true) ? '<a class="button main" target="_blank" rel="noopener noreferrer" href="' . e(issue_url($title, $text, $rest)) . '">Write the issue yourself</a>' : '')
         . ($box === 'inbox' ? button('done', 'Done', $token, $id) : button('back', 'Back to the inbox', $token, $id))
         . '<details><summary>Delete</summary>' . button('delete', 'Yes, delete it for good', $token, $id) . '</details></div>');
+}
+
+/** Where a report stands on its way to GitHub. */
+function on_github(array $settings, array $report): string
+{
+    $issue = $report['issue'] ?? '';
+    // Only what looks like GitHub becomes a link.
+    if (preg_match('~^https://github\.com/[\w./-]+$~D', $issue)) {
+        return 'It is <a href="' . e($issue) . '" target="_blank" rel="noopener noreferrer">an issue on GitHub</a>.';
+    }
+    $list = '<a href="https://github.com/' . e($settings['repo']) . '/issues" target="_blank" rel="noopener noreferrer">Look there</a>';
+    return match (true) {
+        $issue === 'refused' => 'GitHub did not take it from the bot.',
+        $issue === 'unclear' => "GitHub did not answer when the bot sent it, so it may be an issue or not. $list before you write one yourself.",
+        ($report['public'] ?? false) !== true => 'It was promised to stay private, so it does not go to GitHub.',
+        $report['box'] === 'archive' => 'It did not go to GitHub before you put it here.',
+        (bool) bot($settings['data']) => 'The bot makes an issue out of it by itself.',
+        default => 'It becomes an issue as soon as there is <a href="inbox.php?github">a bot</a>.',
+    };
+}
+
+/** Comes back from GitHub together with the new bot, so that nobody can slip in one of their own. */
+function state(string $token): string
+{
+    return hash_hmac('sha256', 'a new bot', $token);
+}
+
+function show_github(array $settings, string $token): never
+{
+    $bot = bot($settings['data']);
+    $repo = e($settings['repo']);
+    $issues = "<a href=\"https://github.com/$repo/issues\" target=\"_blank\" rel=\"noopener noreferrer\">$repo</a>";
+    $top = top($settings['data'], 'github', $token);
+    if ($bot) {
+        // Looks for itself, so that this page is right at once after something was changed on GitHub.
+        [, $trouble] = hour_key($settings, $bot);
+        note_trouble($settings['data'], $bot, $trouble);
+        $said = $trouble ? '<p role="alert">' . e(TROUBLE[$trouble]) . '</p>'
+            : "<p>Reports from Janitor become issues in $issues. " . e($bot['name']) . ' writes them, not you. The contact and the picture stay here.</p>';
+        $let = $trouble === 'install' ? '<p>Choose “Only select repositories” there and then only ' . $repo . '.</p><div class="do"><a class="button main" href="' . e($bot['address']) . '/installations/new">Let it in</a>' : '<div class="do">';
+        show('GitHub', "$top<h1>GitHub</h1>$said$let" . button('disconnect', 'Disconnect', $token) . '</div>');
+    }
+    if (!function_exists('openssl_sign')) {
+        show('GitHub', "$top<h1>GitHub</h1><p>A bot needs the PHP extension “openssl”. Switch it on in the settings of your web space.</p>");
+    }
+    // Only this page sends a form to GitHub, and GitHub wants to know from where.
+    header(str_replace("form-action 'self'", "form-action 'self' https://github.com", POLICY));
+    header('Referrer-Policy: strict-origin');
+    $inbox = "https://{$_SERVER['HTTP_HOST']}{$_SERVER['SCRIPT_NAME']}";
+    $wish = json_encode([
+        'name' => 'Janitor Issue Bot',
+        'description' => 'Files the reports that people send from Janitor without a GitHub account.',
+        'url' => "https://github.com/{$settings['repo']}",
+        'hook_attributes' => ['url' => $inbox, 'active' => false],
+        'redirect_url' => $inbox,
+        'setup_url' => "$inbox?github",
+        'public' => false,
+        'default_permissions' => ['issues' => 'write'],
+    ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    show('Make a bot', "$top<h1>Make a bot</h1><p>A bot of your own then writes every new report as a public issue in $issues, under its name and not under yours. The contact and the picture stay here, and so does every report that was promised to stay private.</p>"
+        . '<ol><li>Sign in to GitHub in this browser first. Then click the button, and on GitHub agree to the name or change it.</li><li>GitHub then asks where the bot may write. Choose “Only select repositories” and only ' . $repo . '.</li></ol>'
+        . '<p class="small">The bot can do nothing but issues. Its key goes straight from GitHub to this server.</p>'
+        . '<form method="post" action="' . NEW_BOT . '?state=' . state($token) . '"><input type="hidden" name="manifest" value="' . e($wish) . '"><button class="main">Make the bot on GitHub</button></form>');
+}
+
+/** The owner has just agreed on GitHub, which now hands over the key of the bot. That works only once. */
+function adopt(array $settings, string $token): never
+{
+    $code = given($_GET, 'code');
+    if (!hash_equals(state($token), given($_GET, 'state')) || !preg_match('/^[\w-]{1,200}$/D', $code)) {
+        message('Nothing was done', 'This did not begin with a click in this inbox. Open the page “GitHub” and begin there.', 403);
+    }
+    [$status, $made] = ask_github($settings, '', "/app-manifests/$code/conversions", []);
+    ['client_id' => $id, 'pem' => $key, 'html_url' => $address] = $made + ['client_id' => null, 'pem' => null, 'html_url' => null];
+    if ($status !== 201 || !is_string($id) || !is_string($key) || !is_string($address) || !preg_match('~^https://github\.com/apps/[\w-]+$~D', $address)) {
+        message('No bot yet', 'GitHub did not hand over the bot. Open the page “GitHub” and try again.', 502);
+    }
+    $name = is_string($made['name'] ?? null) ? $made['name'] : 'The bot';
+    $bot = json_encode(['id' => $id, 'key' => $key, 'address' => $address, 'name' => $name], JSON_THROW_ON_ERROR);
+    locked($settings['data'], fn () => save("{$settings['data']}/github.json", $bot));
+    header("Location: $address/installations/new", true, 303);
+    exit;
 }
 
 function show_list(string $data, string $box, string $token): never
@@ -330,7 +426,9 @@ function show_list(string $data, string $box, string $token): never
         }
     }
     $name = $box === 'inbox' ? 'Inbox' : 'Archive';
+    $trouble = bot($data)['trouble'] ?? null;
     show("$name of Janitor", top($data, $box, $token) . "<h1>$name</h1>"
+        . ($trouble ? '<p role="alert">' . e(TROUBLE[$trouble]) . ' <a href="inbox.php?github">Look at the bot</a></p>' : '')
         . '<p class="small">After ' . DAYS . ' days a report is deleted by itself.</p>'
         . ($rows ? "<ul>$rows</ul>" : '<p>Nothing here.</p>'));
 }
@@ -366,16 +464,27 @@ function main(): never
         if (!hash_equals($token, given($_POST, 'token'))) {
             message('Nothing was done', 'This page was too old. Open the inbox again and repeat it.', 403);
         }
-        change($data);
+        match (given($_POST, 'do')) {
+            'disconnect' => disconnect($data),
+            default => change($data),
+        };
     }
     // Pictures come at the same time as the page, and only one of them can hold the session.
     session_write_close();
     if (given($_GET, 'picture') !== '') {
         send_picture($data, given($_GET, 'picture'));
     }
+    if (isset($_GET['code'])) {
+        adopt($settings, $token);
+    }
+    if (isset($_GET['github'])) {
+        register_shutdown_function(file_issues_afterwards(...), $settings, true);
+        show_github($settings, $token);
+    }
     locked($data, fn () => sweep($data));
+    register_shutdown_function(file_issues_afterwards(...), $settings, true);
     if (given($_GET, 'id') !== '') {
-        show_report($data, given($_GET, 'id'), $token);
+        show_report($settings, given($_GET, 'id'), $token);
     }
     show_list($data, given($_GET, 'box') === 'archive' ? 'archive' : 'inbox', $token);
 }

@@ -1,7 +1,7 @@
 //! Updates and installs packages one after the other.
 
 use crate::catalog::Scope;
-use crate::codes::{note, outcome, Outcome};
+use crate::codes::{may_be_held, note, outcome, Outcome};
 use janitor_core::run::{Answer, Guide, ItemState, Live, Run, RunItem, RunKind, RunPhase, Step};
 use janitor_removal::flow::{Job, Timing};
 use janitor_removal::process::{start_note, StartError};
@@ -70,6 +70,10 @@ pub trait World {
     /// Whether anything can start with administrator rights at all.
     fn has_helper(&self) -> bool {
         false
+    }
+    /// Programs that have files of this one open.
+    fn holders(&self, _: &Package) -> Vec<String> {
+        Vec::new()
     }
     /// Installed version and the newer one that is still offered.
     fn look(&self, id: &str) -> Result<(Option<String>, Option<String>), String>;
@@ -209,7 +213,10 @@ impl Flow<'_> {
                     (self.report)(run);
                     return self.check(run.kind, package);
                 }
-                _ => return failed(note(code)),
+                _ => {
+                    let holders = if may_be_held(code) { self.world.holders(package) } else { Vec::new() };
+                    return failed(if holders.is_empty() { note(code) } else { format!("{}:{}", note(code), holders.join(", ")) });
+                }
             }
         }
     }

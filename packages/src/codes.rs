@@ -64,6 +64,11 @@ pub fn outcome(code: u32) -> Outcome {
     }
 }
 
+/// Programs that have its files open may well be the reason. 0006 only says that the installer returned something.
+pub fn may_be_held(code: u32) -> bool {
+    outcome(code) == Outcome::InUse || matches!(code, 0x8A15_0006 | 1603)
+}
+
 /// The code the interface has a sentence for.
 pub fn note(code: u32) -> String {
     match outcome(code) {

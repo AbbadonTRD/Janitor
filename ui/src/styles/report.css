@@ -2,13 +2,11 @@
 .report h1 {
   margin-bottom: 8px;
 }
-.report :is(textarea, pre, img, input[type='text']) {
+.report :is(textarea, pre, input[type='text']) {
   display: block;
   width: 100%;
   max-width: 640px;
   border-radius: 8px;
-}
-.report :is(textarea, pre, input[type='text']) {
   margin: 0;
   padding: 12px 14px;
   border: 1px solid var(--field-edge);
@@ -37,11 +35,12 @@
   cursor: text;
 }
 .report img {
-  width: auto;
+  display: block;
   max-width: min(100%, 640px);
   max-height: 260px;
   margin-bottom: 12px;
   border: 1px solid var(--field-edge);
+  border-radius: 8px;
 }
 .report .along {
   display: flex;

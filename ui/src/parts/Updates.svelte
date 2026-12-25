@@ -71,7 +71,7 @@
     <div class="bar">
       <h1>{t('updates')}</h1>
       <p class="small clip" aria-live="polite">
-        {#if updates.checking}{t('updatesLoading')}
+        {#if updates.checking || (!updates.list && !updates.failed)}{t('updatesLoading')}
         {:else if updates.failed && updates.list}{t('updatesFailed')}
         {:else if updates.checkedAt !== null}{t('checkedAt', { t: time(updates.checkedAt) })}{/if}
       </p>

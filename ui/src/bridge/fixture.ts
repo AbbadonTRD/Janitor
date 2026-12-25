@@ -53,6 +53,8 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   hold?: boolean;
   updates?: Update[];
   catalog?: CatalogApp[];
+  /** winget thinks until this is false again. */
+  thinking?: boolean;
   /** What is known before winget answers. */
   atOnce?: CatalogApp[];
   /** What the whole catalog finds. */
@@ -170,7 +172,7 @@ export function createFixture(): Bridge {
   return {
     start: async () => {
       call('start');
-      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, updates: _u, catalog: _c, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
+      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
       return checkStartData({
         programs: [],
         icons: [],
@@ -237,6 +239,7 @@ export function createFixture(): Bridge {
     },
     catalog: async () => {
       await asked('catalog');
+      while (window.__FIXTURE__.thinking) await new Promise((done) => setTimeout(done, 20));
       return checkCatalog(window.__FIXTURE__.catalog ?? []);
     },
     searchCatalog: async (query) => {

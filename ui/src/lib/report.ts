@@ -95,6 +95,8 @@ export const body = (text: string, picture: string | null, details: string | nul
 /** Here Janitor did what it should: the person stopped it, or the PC was not ready. */
 const EXPECTED = new Set(['cancelled', 'stopped', 'offline', 'driveMissing', 'installerBusy', 'restartFirst', 'goesOn', 'denied', 'itself', 'space', 'memory', 'notForThisPc', 'running', 'busy']);
 const WRONG: Partial<Record<RunItem['state'], true>> = { failed: true, stillThere: true, notSaved: true };
+/** Without the names of other programs that had its files open. Those are nobody else's business. */
+export const unnamed = (note: string): string => note.replace(/^(installer|inUse):.*/s, '$1');
 /** What is worth a report. */
 export const problems = (run: Run): RunItem[] => (isOver(run) ? run.items.filter((i) => WRONG[i.state] && !EXPECTED.has(i.note?.split(':')[0] ?? '')) : []);
 

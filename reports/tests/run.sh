@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 code=$(dirname "$here")
 temp=$(mktemp -d)
 out=$temp/out head=$temp/head sent=$temp/sent.json jar=
-passed=0 failed=0 groups=0 server= status=
+passed=0 failed=0 groups=0 server= github= status=
 password='correct horse battery'
 hash=$(php -r 'echo password_hash($argv[1], PASSWORD_BCRYPT, ["cost" => 4]);' -- "$password")
 
@@ -16,7 +16,7 @@ stop() {
   [ -n "$server" ] && kill -- "-$server" 2>/dev/null
   server=
 }
-trap 'stop; rm -rf "$temp"' EXIT
+trap 'stop; [ -n "$github" ] && kill -- "-$github" 2>/dev/null; rm -rf "$temp"' EXIT
 
 config() { # the data folder, the hash, more lines
   printf "<?php return ['data' => '%s', 'password' => '%s', %s];" "$1" "$2" "${3-}" > "$site/reports/config.php"
@@ -27,11 +27,12 @@ fresh() { # what stands in config.php besides the folder and the password
   groups=$((groups + 1))
   root=$temp/$groups site=$temp/$groups/site data=$temp/$groups/kept jar=
   mkdir -p "$site/reports"
-  cp "$code"/{send,inbox,shared}.php "$site/reports/"
+  cp "$code"/{send,inbox,shared,github}.php "$site/reports/"
   config "$data" "$hash" "${1-}"
   local port=$((20000 + RANDOM % 20000))
   url=http://127.0.0.1:$port/reports
-  PHP_CLI_SERVER_WORKERS=6 setsid php -S "127.0.0.1:$port" -t "$site" > "$root/log" 2>&1 &
+  # Otherwise a change to config.php would only count two seconds later.
+  PHP_CLI_SERVER_WORKERS=6 setsid php -d opcache.enable=0 -S "127.0.0.1:$port" -t "$site" > "$root/log" 2>&1 &
   server=$!
   for _ in {1..50}; do
     curl -s -o /dev/null "http://127.0.0.1:$port/" && return
@@ -80,7 +81,7 @@ newest() { ls "$data/${1-inbox}" | sort -r | head -1; }
 letter() { # title, text, rest, contact, picture as a file
   php -r '
     [, $to, $title, $text, $rest, $contact, $picture] = $argv + array_fill(0, 7, "");
-    $sent = ["title" => $title, "text" => $text, "rest" => $rest] + ($contact === "" ? [] : ["contact" => $contact]);
+    $sent = ["title" => $title, "text" => $text, "rest" => $rest] + ($contact === "" ? [] : ["contact" => $contact]) + (getenv("PRIVATE") ? [] : ["public" => true]);
     file_put_contents($to, json_encode($sent + ($picture === "" ? [] : ["picture" => base64_encode(file_get_contents($picture))])));
   ' -- "$sent" "$@"
 }
@@ -222,7 +223,7 @@ for folder in "$site/kept" "$site" "$site/reports/kept" "$root/none/../site/kept
   config "$folder" "$hash"
   post "$app"; check "refused as a data folder: «${folder#"$root"}»" is 503
 done
-check "nothing was even made there" same "$(find "$site" -mindepth 2 | sort | xargs -n1 basename | tr '\n' ' ')" 'config.php inbox.php send.php shared.php '
+check "nothing was even made there" same "$(find "$site" -mindepth 2 | sort | xargs -n1 basename | tr '\n' ' ')" 'config.php github.php inbox.php send.php shared.php '
 ln -s "$site" "$root/link"; config "$root/link" "$hash"; post "$app"; check "refused: a link that leads into the pages" is 503
 config "$root/link/kept" "$hash"; post "$app"; check "refused: a folder behind such a link" is 503
 mkdir -p "$root/public_html/kept"; config "$root/public_html/kept" "$hash"; post "$app"; check "refused: the pages of another domain" is 503
@@ -286,7 +287,7 @@ fresh "'per_hour' => 1000"
 sign_in
 form do=signin "password=$password"; check "signing in twice does no harm" is 303
 sign_in
-for flag in secure HttpOnly SameSite=Strict; do check "the cookie is $flag" grep -qi "^Set-Cookie: janitor_inbox=.*; $flag" "$head"; done
+for flag in secure HttpOnly SameSite=Lax; do check "the cookie is $flag" grep -qi "^Set-Cookie: janitor_inbox=.*; $flag" "$head"; done
 check "after signing in it leads to the inbox" header 'Location: inbox.php'
 get inbox.php; check "nothing there yet" says 'Nothing here.'
 post "$app"; id=$(newest)
@@ -295,6 +296,11 @@ get "inbox.php?id=$id"
 check "the words are there" says 'Die Liste bleibt leer.'
 check "the details are there" says 'Windows 11 25H2 (26300.1)'
 check "the contact is there" says 'somebody@example.org'
+check "it says that there is no bot yet" says 'as soon as there is <a href="inbox.php?github">a bot</a>'
+check "and nothing invites to make a second issue" not says 'issues/new'
+mark() { php -r '$r = json_decode(file_get_contents($argv[1]), true); $r["issue"] = $argv[2]; file_put_contents($argv[1], json_encode($r));' -- "$data/inbox/$1/report.json" "$2"; }
+mark "$id" 'javascript:alert(1)'; get "inbox.php?id=$id"; check "only what looks like GitHub becomes a link" not says 'javascript:'
+mark "$id" refused; get "inbox.php?id=$id"; check "what GitHub did not take from the bot can be written by hand" says 'Write the issue yourself'
 address=$(php -r 'preg_match("~href=\"(https://github[^\"]+)~", file_get_contents($argv[1]), $m); echo html_entity_decode($m[1], ENT_QUOTES);' -- "$out")
 check "the address for GitHub is the one Janitor would have opened" same "$address" "$(cat "$here/issue.txt")"
 check "the contact is not in it" not grep -qiE 'somebody|example\.org' <(php -r 'echo rawurldecode(rawurldecode($argv[1]));' -- "$address")
@@ -353,6 +359,193 @@ form do=signout "token=$token"; get inbox.php; check "signed out is signed out" 
 sign_in; sed -i -E 's/until\|i:[0-9]+/until|i:1700000000/' "$data"/sessions/*; get inbox.php; check "after half a day the password is asked again" says 'type="password"'
 sign_in; mv "$data/inbox" "$data/away"; touch "$data/inbox"; get inbox.php; check "when the storage is broken no path is told" not says "$root"
 letter x x; post "$sent"; check "and Janitor hears that it did not work" test "$status" -ge 500
+
+echo "== issues on GitHub"
+fake=$temp/github
+mkdir "$fake"; : > "$fake/log"; : > "$fake/issues"
+openssl genrsa -traditional -out "$fake/key.pem" 2048 2> /dev/null
+key=$(grep -oE '[A-Za-z0-9]{16,}' "$fake/key.pem" | head -1)
+mode() { echo "$1" > "$fake/mode"; }
+mode ok
+port=$((40000 + RANDOM % 10000))
+FAKE=$fake PHP_CLI_SERVER_WORKERS=6 setsid php -S "127.0.0.1:$port" "$here/fake-github.php" > "$temp/github.log" 2>&1 &
+github=$!
+for _ in {1..50}; do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
+asked() { same "$(grep -c "^$1" "$fake/log")" "$2"; }
+issues() { # the page is there before GitHub has answered
+  for _ in {1..90}; do [ "$(wc -c < "$fake/issues")" -ge "$1" ] && break; sleep 0.1; done
+  sleep 0.2; same "$(wc -c < "$fake/issues")" "$1"
+}
+last() { php -r '$l = preg_grep("~^POST /repos/me/app/issues ~", file($argv[1])); $r = json_decode(explode(" ", end($l), 3)[2], true); echo json_decode($r["body"], true)[$argv[2]];' -- "$fake/log" "$1"; }
+milliseconds() { local from=$(date +%s%N); "$@"; took=$((($(date +%s%N) - from) / 1000000)); }
+to_fake="'github' => 'http://127.0.0.1:$port', 'repo' => 'me/app', 'per_hour' => 1000"
+
+fresh "$to_fake, 'issues_per_day' => 1000"
+PRIVATE=1 letter 'Said privately' 'Only for the maker'; post "$sent"; private=$(newest)
+check "a report that was promised to stay private is taken" is 200
+letter 'A title' 'Secret words' $'\n\n### Technical details\n```\nJanitor 0.4.0\n```\n' 'somebody@example.org' "$temp/good.png"; post "$sent"
+for wrong in '"yes"' 1 null '[]'; do raw "{\"text\":\"a\",\"public\":$wrong}"; [ "$wrong" = null ] || { post "$sent"; check "public can only be yes or no, not $wrong" is 400; }; done
+id=$(ls "$data/inbox" | grep -v "$private")
+check "without a bot nothing is asked of GitHub" asked '' 0
+get 'inbox.php?github'; check "a stranger cannot make one" says 'type="password" name="password"'
+get 'inbox.php?code=good-code&state=x'; check "nor slip one in" says 'type="password" name="password"'
+sign_in; token=$(token)
+get 'inbox.php?github'; check "the owner can" says 'Make the bot on GitHub'
+[ -n "${PAGES-}" ] && cp "$out" "$PAGES/connect.html" && cp "$head" "$PAGES/connect.head"
+state=$(sed -n 's/.*apps\/new?state=\([0-9a-f]\{64\}\)".*/\1/p' "$out")
+check "the way there carries a secret" test -n "$state"
+check "this page may send a form to GitHub" grep -qi "^Content-Security-Policy:.*form-action 'self' https://github.com;" "$head"
+check "it is the only policy" same "$(grep -ci '^Content-Security-Policy:' "$head")" 1
+wish() { php -r 'preg_match("~name=\"manifest\" value=\"([^\"]*)\"~", file_get_contents($argv[1]), $m); $w = json_decode(html_entity_decode($m[1], ENT_QUOTES), true); foreach (array_slice($argv, 2) as $k) { $w = $w[$k]; } echo json_encode($w, JSON_UNESCAPED_SLASHES);' -- "$out" "$@"; }
+check "the bot may only do issues" same "$(wish default_permissions)" '{"issues":"write"}'
+check "nobody else can use it" same "$(wish public)" false
+check "GitHub does not call back by itself" same "$(wish hook_attributes active)" false
+check "GitHub leads back to the inbox" same "$(wish redirect_url)" "\"https://127.0.0.1:${url:17:5}/reports/inbox.php\""
+get inbox.php; check "other pages send nothing there" not header "Content-Security-Policy:.*github"
+
+for wrong in '' x "${state/a/b}0"; do get "inbox.php?code=good-code&state=$wrong"; check "no bot with the state «${wrong:0:5}»" is 403; done
+for wrong in '' '../x' 'a%2Fb' '%0a'; do get "inbox.php?code=$wrong&state=$state"; check "no bot with the code «$wrong»" is 403; done
+check "none of that went to GitHub" asked '' 0
+get "inbox.php?code=old-code&state=$state"; check "a code that GitHub does not know" is 502
+mode 500; get "inbox.php?code=good-code&state=$state"; check "GitHub is out of order" is 502
+check "nothing of that was kept" test ! -e "$data/github.json"
+
+mode 'not installed'; get "inbox.php?code=good-code&state=$state"
+check "with the bot it goes on to where it may write" header $'Location: https://github.com/apps/janitor-issue-bot/installations/new\r'
+check "only the owner of the server can read the key" same "$(stat -c %a "$data/github.json")" 600
+check "the key is not in the page" not says "$key"
+get 'inbox.php?github'; check "before that the page leads there again" says 'href="https://github.com/apps/janitor-issue-bot/installations/new"'
+[ -n "${PAGES-}" ] && cp "$out" "$PAGES/let-in.html" && cp "$head" "$PAGES/let-in.head"
+sleep 0.3; check "and no issue was made" asked 'POST /repos' 0
+mode ok; get 'inbox.php?github&installation_id=99&setup_action=install'
+check "back from GitHub it says where they go" says 'https://github.com/me/app/issues'
+check "and who writes them" says 'Janitor Issue Bot writes them, not you'
+[ -n "${PAGES-}" ] && cp "$out" "$PAGES/connected.html" && cp "$head" "$PAGES/connected.head"
+check "it never shows the key" not says "$key"
+check "the report that waited is an issue now, the private one is not" issues 1
+check "it has only its title" same "$(last title)" 'A title'
+last body > "$out"
+check "it has the words" says 'Secret words'
+check "and the details" says 'Janitor 0.4.0'
+check "it has the number the person was told" says 'Report 2,'
+check "it says that there is a picture" says 'picture'
+check "nobody learns where the inbox is" not says 'inbox'
+check "nor that there is a contact" not grep -qiE 'contact|reach|answer|mail' "$out"
+check "the contact never goes to GitHub" not grep -q 'somebody@' "$fake/log"
+check "nor does the picture" not grep -q "$(base64 -w0 "$temp/good.png" | head -c 40)" "$fake/log"
+check "nor anything that was promised to stay private" not grep -q 'Only for the maker\|Said privately' "$fake/log"
+get "inbox.php?id=$private"; check "the inbox knows that this one stays private" says 'promised to stay private'
+check "and does not offer to break that" not says 'issues/new'
+get "inbox.php?id=$id"; check "the inbox leads to the issue" says 'href="https://github.com/me/app/issues/1"'
+check "and does not offer a second one" not says 'issues/new'
+get "inbox.php?id=$id" -H 'Sec-Fetch-Site: cross-site'; check "a link from elsewhere leads to the report" says 'Secret words'
+post "$sent"; get inbox.php
+check "a report that is none makes no issue" issues 1
+
+evil=$'```\n@somebody ![x](https://example.org/x.png) <img src=x>\n````\n# Big'
+letter "$evil" "$evil" "$evil"; post "$sent"; check "the next report is an issue at once" issues 2
+last body > "$out"
+check "whatever somebody writes stays a text" same "$(sed -n '1p;2p' "$out" | tr '\n' '|')" '`````text|```|'
+check "nothing gets out of that frame" same "$(grep -c '^`````$' "$out")" 2
+long=$(printf 'word %.0s' {1..60}); letter long "$long$(printf 'x%.0s' {1..150}) end"; post "$sent"; check "a long line comes through" issues 3
+last body > "$out"
+check "it is broken at the spaces" same "$(sed -n 2p "$out" | wc -c)" 100
+check "nothing of it is lost" same "$(sed -n '/^```text/,/^```$/p' "$out" | grep -v '```' | tr '\n' ' ' | tr -s ' ')" "$long$(printf 'x%.0s' {1..150}) end "
+letter "$(printf 'ä%.0s' {1..450})" "$(printf 'ä%.0s' {1..24000})" "$(printf 'ä%.0s' {1..24000})"; post "$sent"; check "a very long one gets through" issues 4
+check "not longer than GitHub allows" php -r 'exit(iconv_strlen($argv[1], "UTF-8") <= 256 && iconv_strlen(file_get_contents("php://stdin"), "UTF-8") <= 65536 ? 0 : 1);' -- "$(last title)" < <(last body)
+letter long "$(printf 'x%.0s' {1..40000})" "$(printf 'y%.0s' {1..40000})"; post "$sent"; check "even one that is too long for GitHub" issues 5
+check "it says where it was cut" same "$(last body | grep -c '^\[shortened\]$')" 2
+check "and is not too long any more" test "$(last body | wc -c)" -lt 65536
+raw '{"text":"zero \u0000 and \u001b[31m red\r\nnext\tline","title":"zero","public":true}'; post "$sent"; check "signs that nobody can see" issues 6
+check "do not go along" same "$(last body | sed -n '2p;3p' | tr '\n\t' '|>')" 'zero  and [31m red|next>line|'
+letter '' 'No title at all'; post "$sent"; issues 7 > /dev/null; check "without a title it is called by its number" same "$(last title | tr -d 0-9)" 'Report '
+
+mode slow; letter slow slow; milliseconds post "$sent"
+check "a slow GitHub keeps nobody waiting" test "$took" -lt 1500
+check "the number is there all the same" says '"number":"'
+for _ in {1..12}; do sleep 1; [ "$(wc -c < "$fake/issues")" = 8 ] && break; done
+check "and later the issue" issues 8
+asked_out() { sleep 0.4; flock "$data/github.lock" true; } # until GitHub has been asked
+for wrong in 401 403 404 429 500 'read only' 'not installed' 'no issues' 'bot gone'; do
+  mode "$wrong"; letter "$wrong" "$wrong"; post "$sent"; check "GitHub says «$wrong», the report is taken" is 200
+  asked_out; get inbox.php; asked_out
+done
+check "none of them is an issue" issues 8
+get inbox.php; check "the inbox says that something is wrong with GitHub" says 'does not know this bot any more'
+[ -n "${PAGES-}" ] && cp "$out" "$PAGES/trouble.html" && cp "$head" "$PAGES/trouble.head"
+asked_out
+for pair in 'read only:may not write issues' 'not installed:may not write in the repository yet' '500:cannot be reached' '401:does not know this bot'; do
+  mode "${pair%%:*}"; get 'inbox.php?github'; check "the page says what is wrong: ${pair%%:*}" says "${pair#*:}"
+  asked_out
+done
+mode ok; get inbox.php; check "as soon as it works again all of them get there" issues 17
+sleep 0.3; get inbox.php; check "and the inbox is quiet again" not says 'does not know this bot'
+so_far() { wc -c < "$fake/issues"; }
+called() { basename "$(dirname "$(grep -lF "\"title\":\"$1\"" "$data"/inbox/*/report.json)")"; } # two in the same second have no order
+n=$(so_far); mode picky; letter 'refuse me' a; post "$sent"; asked_out; refused=$(called 'refuse me')
+letter 'break it' a; post "$sent"; asked_out; letter after after; post "$sent"; get inbox.php
+check "one that GitHub refuses does not hold up the others" issues $((n + 1))
+mode ok; get inbox.php; asked_out; get inbox.php; asked_out; check "and is not tried for ever" issues $((n + 1))
+get "inbox.php?id=$refused"; check "the inbox says which one it was" says 'GitHub did not take it from the bot'
+check "and leaves it to the owner" says 'Write the issue yourself'
+
+for how in 'bad gateway' 'hangs up'; do
+  n=$(so_far); mode "$how"; letter "$how" once; post "$sent"; asked_out; unclear=$(called "$how")
+  mode ok; get inbox.php; asked_out; get 'inbox.php?github'; asked_out
+  check "GitHub makes the issue and «$how»: it stays one" issues $((n + 1))
+  get "inbox.php?id=$unclear"; check "and the inbox says that nobody knows" says 'it may be an issue or not'
+done
+
+n=$(so_far); mode 500; letter first first; post "$sent"; asked_out; sleep 1
+before=$(wc -l < "$fake/log"); letter second second; post "$sent"; check "while GitHub is away a report is taken" is 200
+asked_out; check "but GitHub is not asked for every one of them" same "$(wc -l < "$fake/log")" "$before"
+second=$(called second); mode 'slow issues'; get inbox.php; sleep 0.5
+form do=delete "id=$second" "token=$token"; check "one can be deleted while the bot is at work" is 303
+sleep 2; asked_out; check "only the other one becomes public" issues $((n + 1))
+check "and nothing of it ever went to GitHub" not grep -q second "$fake/log"
+
+n=$(so_far); mode 500; letter third third; post "$sent"; asked_out; letter fourth fourth; post "$sent"; cp "$data/github.json" "$temp/kept-bot"
+mode 'slow issues'; get inbox.php; sleep 0.5; form do=disconnect "token=$token"
+sleep 2; asked_out; check "a bot that is disconnected at work stops at once" issues $((n + 1))
+check "and its key does not come back" test ! -e "$data/github.json"
+cp "$temp/kept-bot" "$data/github.json"; mode ok; get inbox.php; check "with a bot the rest follows" issues $((n + 2)); asked_out
+
+n=$(so_far)
+for i in {1..5}; do letter "at once $i" "together $i"; cp "$sent" "$temp/at-once-$i"; done
+at=(); for i in {1..5}; do curl -s -o /dev/null -H 'Content-Type: application/json' --data-binary "@$temp/at-once-$i" "$url/send.php" & at[$i]=$!; done
+wait "${at[@]}"
+check "five at once are five issues" issues $((n + 5)); asked_out
+check "each of them once" same "$(grep -o 'at once [1-5]\\"' "$fake/log" | sort | uniq -c | awk '{print $1}' | tr -d '\n')" 11111
+check "the key is still whole" php -r 'exit(openssl_pkey_get_private(json_decode(file_get_contents($argv[1]), true)["key"]) ? 0 : 1);' -- "$data/github.json"
+
+n=$(so_far); today=$(php -r 'echo json_decode(file_get_contents($argv[1]), true)["issues"];' -- "$data/counts.json")
+check "every issue of today was counted" same "$today" "$((n + 1))" # and the one that nobody knows about
+config "$data" "$hash" "$to_fake, 'issues_per_day' => $((today + 2))"
+for i in 1 2 3 4; do letter "flood $i" "flood $i"; post "$sent"; done
+check "more than allowed in a day are not made public" issues $((n + 2)); asked_out
+sleep 0.3; get inbox.php; check "and the inbox says so" says 'wait until tomorrow'
+php -r '$c = json_decode(file_get_contents($argv[1]), true); $c["day"] = "2001-01-01"; file_put_contents($argv[1], json_encode($c));' -- "$data/counts.json"
+get inbox.php; check "tomorrow the others follow" issues $((n + 4))
+
+get 'inbox.php?github'; check "it can be disconnected" says 'Disconnect'
+form do=disconnect; check "not without the token of the page either" is 403
+check "the key is written down in one place only" same "$(grep -rlF "$key" "$root" | xargs -n1 basename)" github.json
+cp "$data/github.json" "$temp/kept-bot"
+form do=disconnect "token=$token"; check "then the key is gone" test ! -e "$data/github.json"
+before=$(wc -l < "$fake/log"); letter quiet quiet; post "$sent"; get inbox.php; sleep 0.3
+check "and nothing goes to GitHub any more" same "$(wc -l < "$fake/log")" "$before"
+config "$data" "$hash" "'github' => 'http://127.0.0.1:1', 'repo' => 'me/app', 'per_hour' => 1000"
+cp "$temp/kept-bot" "$data/github.json"
+php -r '$b = json_decode(file_get_contents($argv[1]), true); $b["key"] = "broken"; file_put_contents($argv[1], json_encode($b));' -- "$data/github.json"
+get 'inbox.php?github'; check "with a broken key the page still opens" says 'does not know this bot'
+check "and the bot can be disconnected" says 'Disconnect</button>'
+cp "$temp/kept-bot" "$data/github.json"
+letter nobody nobody; milliseconds post "$sent"; check "when nobody answers the report is taken" is 200
+check "at once" test "$took" -lt 1500
+
+jar=; get "inbox.php?id=$id"; check "a link to a report asks for the password first" says "name=\"id\" value=\"$id\""
+form do=signin "password=$password" "id=$id"; check "and then leads to that report" header "Location: inbox.php?id=$id"
+form do=signin "password=$password" 'id=../x'; check "but nowhere else" header $'Location: inbox.php\r'
 
 echo
 echo "$passed right, $failed wrong"

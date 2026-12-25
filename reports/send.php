@@ -2,6 +2,7 @@
 // Takes one report from Janitor and puts it where only inbox.php can show it.
 declare(strict_types=1);
 require __DIR__ . '/shared.php';
+require __DIR__ . '/github.php';
 
 /** In bytes, with room for letters that need four of them. */
 const MOST = ['title' => 1000, 'text' => 50000, 'rest' => 50000, 'contact' => 1000];
@@ -10,9 +11,11 @@ const SIDE = 10000;
 
 function answer(int $status, array $what): never
 {
+    $answer = json_encode($what);
     http_response_code($status);
     header('Content-Type: application/json');
-    exit(json_encode($what));
+    header('Content-Length: ' . strlen($answer));
+    exit($answer);
 }
 
 /** The reason is a fixed word. Nothing that came in ever goes back out. */
@@ -51,7 +54,7 @@ function is_png(string $file): bool
 function read_report(string $body): array
 {
     $sent = json_decode($body, true, 2);
-    if (!is_array($sent) || array_diff_key($sent, MOST + ['picture' => 0])) {
+    if (!is_array($sent) || array_diff_key($sent, MOST + ['picture' => 0, 'public' => 0]) || !is_bool($sent['public'] ?? false)) {
         refuse(400, 'form');
     }
     $words = [];
@@ -64,12 +67,17 @@ function read_report(string $body): array
             refuse(413, 'tooLarge');
         }
     }
+    foreach (['text', 'rest'] as $block) {
+        $words[$block] = preg_replace('/[\x00-\x08\x0b-\x1f\x7f]+/', '', $words[$block]);
+    }
     if (trim($words['text']) === '') {
         refuse(400, 'form');
     }
     foreach (['title', 'contact'] as $line) {
         $words[$line] = trim(preg_replace('/[\x00-\x1f\x7f]+/', ' ', $words[$line]));
     }
+    // Only a Janitor that says so to the person sends this. Everything else stays in the inbox.
+    $words['public'] = $sent['public'] ?? false;
     $picture = $sent['picture'] ?? null;
     if ($picture !== null) {
         $picture = is_string($picture) ? base64_decode($picture, true) : false;
@@ -140,7 +148,10 @@ try {
     }
     [$words, $picture] = read_report($body);
     [$status, $what] = locked($settings['data'], fn () => take($settings, $body, $words, $picture));
-    answer($status, $what);
 } catch (Throwable) {
     refuse(500, 'server');
 }
+if ($status === 200) {
+    register_shutdown_function(file_issues_afterwards(...), $settings, false);
+}
+answer($status, $what);

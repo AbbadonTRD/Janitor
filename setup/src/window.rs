@@ -286,7 +286,7 @@ fn report_url(work: &str, what: &str) -> String {
 
 fn letter(work: &str, what: &str, contact: &str) -> Letter {
     let text = format!("### What happened\n{NOT_WORKED}.");
-    Letter { title: NOT_WORKED.into(), text, rest: rest(work, what), contact: hide(contact), picture: None }
+    Letter { title: NOT_WORKED.into(), text, rest: rest(work, what), contact: hide(contact), public: true, picture: None }
 }
 
 /// Straight to whoever builds this setup. Gives the number of the report, or a code of `Letter::send`.

@@ -11,4 +11,8 @@ return [
     'per_hour' => 10,
     'per_day' => 200,
     'megabytes' => 300,
+
+    // Where the bot writes issues, once you have made one on the page “GitHub” of the inbox, and how many in a day at most.
+    'repo' => 'AbbadonTRD/Janitor',
+    'issues_per_day' => 30,
 ];

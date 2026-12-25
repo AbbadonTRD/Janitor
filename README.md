@@ -198,17 +198,19 @@ Please say so, this is what the test version is for. Click "Report a problem" at
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/report-dark.webp">
-  <img src="docs/images/report-light.webp" width="100%" alt="The page Report a problem with a short description and a picture of the program list. The right side has the button Send, which goes privately to the maker of Janitor and needs no account. Below it are Public on GitHub and Copy the report.">
+  <img src="docs/images/report-light.webp" width="100%" alt="The page Report a problem with a short description and a picture of the program list. The right side says what becomes public and has the button Send, which needs no account. Below it are Use my GitHub account and Copy the report.">
 </picture>
 
 1. Write what happened.
 2. Add a picture if it helps. Janitor takes it of its own window only, and you can cut it down to the part that matters.
 3. Read the technical details that go along, word for word, or leave them out. They hold the versions of Janitor, Windows and winget, how the window looks, how the last run went, and recent errors. The names of programs and folders are left out.
-4. Click "Send". The report goes privately to the maker of Janitor, and you get a number for it. Until then nothing has left your PC.
+4. Click "Send", and you get a number for the report. Until then nothing has left your PC.
+
+The Janitor Issue Bot then puts your words and the technical details into the [issues](https://github.com/AbbadonTRD/Janitor/issues), without your name. Anyone can read them there. The picture and how to reach you go only to the maker of Janitor.
 
 After a removal, an update or an installation that failed, "Report this" stands right beside the result. If you would like an answer, write down how you can be reached. That is up to you.
 
-If you have a GitHub account and do not mind that everybody can read it, "Public on GitHub" opens the same report there with everything filled in. You paste the picture and send it yourself. If Janitor does not open at all, [write it here](https://github.com/AbbadonTRD/Janitor/issues/new/choose).
+If you would rather write under your own name, "Use my GitHub account" opens the same report on GitHub with everything filled in. You paste the picture and send it yourself. If Janitor does not open at all, [write it here](https://github.com/AbbadonTRD/Janitor/issues/new/choose).
 
 Ideas and questions belong in the [discussions](https://github.com/AbbadonTRD/Janitor/discussions). Especially useful: which program is hard to remove on your PC, and which window did it open?
 
@@ -237,7 +239,7 @@ Scheduled updates, package managers other than winget and installing drivers are
 - Janitor needs no account and sends nothing by itself, neither statistics nor crash reports. A report about a problem goes out only when you send it yourself.
 - It connects to winget and its sources, to Windows Update and to the driver pages of the vendors.
 - An AI joins only if you set one up, and is asked only when you click. Claude and ChatGPT then get the name of the program and, for each unclear find, its kind, place, size and at most 50 file names. What is in your files is never sent, and your user name is replaced first. With Ollama all of it stays on your PC.
-- A report you send without an account goes to `janitor.duneify.com`, a web space of the maker of Janitor. It holds what you see on the page before: your words, the picture, the technical details, and how to reach you if you wrote it down. It lies behind a password, and after 180 days it is deleted. Your address on the internet is not kept with it, though the hosting company writes its usual logs. The code that takes the reports is in [`reports`](reports).
+- A report you send without an account goes to `janitor.duneify.com`, a web space of the maker of Janitor. It holds what you see on the page before: your words, the picture, the technical details, and how to reach you if you wrote it down. It lies behind a password, and after 180 days it is deleted. A bot copies your words and the technical details, but never the picture or how to reach you, into the public issues on GitHub, without your name. An issue stays until it is deleted there. Your address on the internet is not kept with it, though the hosting company writes its usual logs. The code that takes the reports is in [`reports`](reports).
 - A Janitor you build yourself knows no such address and offers GitHub instead.
 - Backups stay on your PC.
 

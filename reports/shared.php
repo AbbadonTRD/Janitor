@@ -24,7 +24,8 @@ function settings(): array|string
     if (!is_array($settings)) {
         return 'There is no config.php yet. README.md says how to make one.';
     }
-    $settings += ['data' => '', 'password' => '', 'per_hour' => 10, 'per_day' => 200, 'megabytes' => 300];
+    $settings += ['data' => '', 'password' => '', 'per_hour' => 10, 'per_day' => 200, 'megabytes' => 300,
+        'repo' => 'AbbadonTRD/Janitor', 'issues_per_day' => 30, 'github' => 'https://api.github.com'];
     $data = data_folder((string) $settings['data']);
     if ($data === null) {
         return 'The data folder in config.php is missing, cannot be written to, or lies where a browser can open it.';
@@ -145,6 +146,13 @@ function report(string $data, string $id): ?array
         }
     }
     return null;
+}
+
+/** Takes away the headings that are only there for GitHub. */
+function plain(string $text, string $before, string $after): string
+{
+    $framed = str_starts_with($text, $before) && str_ends_with($text, $after) && strlen($text) >= strlen($before . $after);
+    return $framed ? substr($text, strlen($before), strlen($text) - strlen($before . $after)) : $text;
 }
 
 function drop(string $folder): void

@@ -173,7 +173,7 @@ test('with an address built in, the report goes straight to the maker', async ({
   await field(page).fill('The list stays empty.\nI only opened Janitor.');
   await contact(page).fill('  me@example.org ');
   await expect(main(page)).toHaveText('Send');
-  await expect(page.locator('#right')).toContainText('Goes privately to the maker of Janitor. You need no account.');
+  await expect(page.locator('#right')).toContainText('puts your text and the details on GitHub for everyone to read, without your name.');
   const shown = await page.locator('.report pre').innerText();
   expect(await letters(page)).toEqual([]);
   await main(page).click();
@@ -189,6 +189,23 @@ test('with an address built in, the report goes straight to the maker', async ({
   await expect(contact(page)).toHaveValue('');
   await field(page).fill('Another one');
   await expect(main(page)).toHaveText('Send');
+});
+
+test('the picture is not pulled out of shape, whatever part of the window it shows', async ({ page }) => {
+  await open(page, { ...SENDS, run: broken });
+  await page.locator('#right').getByRole('button', { name: 'Report this' }).click();
+  const image = page.locator('.report img');
+  await image.waitFor();
+  for (const [width, height] of [[1440, 900], [300, 900], [1600, 90], [40, 30]] as const) {
+    const shown = await image.evaluate(async (node, [w, h]) => {
+      const i = node as HTMLImageElement;
+      const paper = Object.assign(document.createElement('canvas'), { width: w, height: h });
+      i.src = paper.toDataURL();
+      await i.decode();
+      return i.clientWidth / i.clientHeight;
+    }, [width, height] as const);
+    expect(Math.abs(shown / (width / height) - 1), `${width} x ${height}`).toBeLessThan(0.03);
+  }
 });
 
 test('the picture goes along by itself', async ({ page }) => {
@@ -214,7 +231,7 @@ test('while it is on its way it cannot be sent twice', async ({ page }) => {
   await expect(main(page)).toHaveAttribute('aria-disabled', 'true');
   // A button that says it is off is clicked all the same.
   await main(page).click({ force: true });
-  await page.getByRole('button', { name: 'Public on GitHub' }).click({ force: true });
+  await page.getByRole('button', { name: 'Use my GitHub account' }).click({ force: true });
   expect(await letters(page)).toHaveLength(1);
   expect(await sent(page)).toBeUndefined();
 });
@@ -233,7 +250,7 @@ for (const [code, says] of [['offline', 'cannot get through'], ['tooLarge', 'too
     // The other ways out are still open.
     await page.getByRole('button', { name: 'Copy the report' }).click();
     await expect(page.locator('#right')).toContainText('The report is copied');
-    await page.getByRole('button', { name: 'Public on GitHub' }).click();
+    await page.getByRole('button', { name: 'Use my GitHub account' }).click();
     await expect(page.locator('#right h2')).toHaveText('Now send it on GitHub');
   });
 
@@ -243,7 +260,7 @@ test('how somebody can be reached is only for the maker', async ({ page }) => {
   await field(page).fill('x');
   await contact(page).fill('me@example.org');
   await page.getByRole('button', { name: 'Copy the report' }).click();
-  await page.getByRole('button', { name: 'Public on GitHub' }).click();
+  await page.getByRole('button', { name: 'Use my GitHub account' }).click();
   await expect(page.locator('#right h2')).toHaveText('Now send it on GitHub');
   const others = (await page.evaluate(() => window.__CALLS__)).filter(([name]) => name === 'openReport' || name === 'copyText');
   expect(others).toHaveLength(2);
@@ -277,6 +294,17 @@ test('after a crash the next start offers a report, once', async ({ page }) => {
   await expect(field(page)).toHaveValue('Janitor closed by itself last time.');
   await page.getByRole('button', { name: 'All programs' }).click();
   await expect(page.locator('#right .notes')).not.toContainText('closed by itself');
+});
+
+test('who had the files open stays out of the report', async ({ page }) => {
+  const items = [runItem('Alpha', { state: 'failed', removal: null, note: 'installer:Secret Game' }), runItem('Beta', { state: 'failed', removal: null, note: 'exit:1603' })];
+  await open(page, { settings: { language: 'en' }, run: sampleRun({ kind: 'update', phase: 'done', current: null, items }) });
+  await expect(page.locator('#right')).toContainText('Secret Game');
+  await page.locator('#right').getByRole('button', { name: 'Report this' }).click();
+  await expect(page.locator('#what')).toHaveValue(/Alpha.*installer stopped with an error/);
+  await expect(page.locator('#what')).toHaveValue(/1603/);
+  await expect(page.locator('#what')).not.toHaveValue(/Secret Game/);
+  await expect(page.locator('.report')).not.toContainText('Secret Game');
 });
 
 test('a start that failed can be reported from there', async ({ page }) => {

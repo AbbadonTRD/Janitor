@@ -51,6 +51,8 @@ struct Fake {
     helper: bool,
     /// Still offers the update afterwards.
     lies: bool,
+    /// Programs that use its files.
+    holders: Vec<String>,
 }
 
 impl World for Fake {
@@ -61,6 +63,10 @@ impl World for Fake {
     }
     fn has_helper(&self) -> bool {
         self.helper
+    }
+    fn holders(&self, package: &Package) -> Vec<String> {
+        assert_eq!(package.id, "A.A");
+        self.holders.clone()
     }
     fn look(&self, _: &str) -> Result<(Option<String>, Option<String>), String> {
         Ok(if self.lies {
@@ -166,6 +172,24 @@ fn success_counts_only_when_it_is_visible() {
         |_| None,
     );
     assert_eq!(result(&run), (ItemState::Failed, Some("noEffect")));
+}
+
+#[test]
+fn names_the_programs_that_keep_an_installer_from_its_files() {
+    let p = [package("A.A", Scope::User)];
+    let held = |code: u32, holders: &[&str]| {
+        let world = Fake { holders: holders.iter().map(|h| h.to_string()).collect(), ..fake(&[code]) };
+        result(&go(&world, &p, |_| None)).1.map(str::to_string)
+    };
+    // OBS says 6 to winget when others have its files open, and winget only says that the installer failed.
+    for (code, note) in [(0x8A15_0006, "installer"), (1603, "installer"), (0x8A15_0101, "inUse"), (0x8A15_0103, "inUse"), (0x8A15_0111, "inUse")] {
+        assert_eq!(held(code, &["Riot Client", "ollama"]), Some(format!("{note}:Riot Client, ollama")), "{code:X}");
+    }
+    assert_eq!(held(0x8A15_0006, &[]).as_deref(), Some("installer"));
+    assert_eq!(held(0x8A15_0101, &[]).as_deref(), Some("inUse"));
+    // Another reason stays the reason, whoever has them open. 0112 says that the call itself was wrong.
+    assert_eq!(held(0x8A15_0105, &["Riot Client"]).as_deref(), Some("space"));
+    assert_eq!(held(0x8A15_0112, &["Riot Client"]).as_deref(), Some("installer"));
 }
 
 #[test]

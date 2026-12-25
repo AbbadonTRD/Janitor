@@ -14,6 +14,7 @@ use janitor_helper::client::Helper;
 use janitor_helper::order::Refusal;
 use janitor_packages::run::{for_helper, new_run, Attempt, Flow, Package, World};
 use janitor_removal::flow::{Job, Timing};
+use janitor_removal::holders::{folders, holders};
 use janitor_removal::preview::open_programs;
 use janitor_removal::process::StartError;
 use janitor_packages::window::Window;
@@ -64,8 +65,13 @@ fn package(u: &Update) -> Package {
     }
 }
 
+/// The entry of an update in the program list.
+fn entry_of<'a>(update: &Update, programs: &'a [Program]) -> Option<&'a Program> {
+    programs.iter().find(|p| update.keys.iter().any(|k| k.eq_ignore_ascii_case(&p.id.name)))
+}
+
 fn show(update: &Update, programs: &[Program]) -> ShownUpdate {
-    let program = programs.iter().find(|p| update.keys.iter().any(|k| k.eq_ignore_ascii_case(&p.id.name)));
+    let program = entry_of(update, programs);
     ShownUpdate {
         update: update.clone(),
         asks_once: false,
@@ -259,6 +265,17 @@ impl World for Winget {
 
     fn has_helper(&self) -> bool {
         self.handle.state::<Rights>().usable()
+    }
+
+    fn holders(&self, package: &Package) -> Vec<String> {
+        let updates = self.handle.state::<Known>().updates.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let programs = lock(&self.handle.state::<App>().storage).programs();
+        let Some(program) = updates.iter().find(|u| u.id == package.id).and_then(|u| entry_of(u, &programs)) else {
+            return Vec::new();
+        };
+        let shared = std::env::var("ProgramData").unwrap_or_default();
+        let others: Vec<String> = programs.iter().filter(|p| p.id != program.id).filter_map(|p| p.location.clone()).collect();
+        holders(&folders(program.location.as_deref(), program.command.as_deref(), &shared), &others)
     }
 
     fn look(&self, id: &str) -> Result<(Option<String>, Option<String>), String> {

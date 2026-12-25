@@ -1,4 +1,5 @@
-//! The private way of a report: over HTTPS to whoever builds this Janitor, and nobody needs an account for it.
+//! The way of a report that needs no account: over HTTPS to whoever builds this Janitor. A bot makes it public there,
+//! without the picture and the contact.
 //! The address comes in when Janitor is built. Without one there is no such way, and the pages do not offer it.
 
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,8 @@ pub struct Letter {
     /// Empty when the person wants no answer.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub contact: String,
+    /// The page has said that everybody will be able to read the words and the details.
+    pub public: bool,
     /// A PNG in Base64.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
@@ -85,6 +88,7 @@ mod tests {
             text: format!("### What happened\nDie Liste bleibt leer.\n<b>1 + 1</b> 100 % 😀\\\n{}", "Ä b\n".repeat(900)),
             rest: "\n\n### Technical details\n```\nJanitor 0.3.0, installed\nWindows 11 25H2 (26300.1)\n```\n".into(),
             contact: "somebody@example.org".into(),
+            public: true,
             picture: Some(PIXEL.into()),
         }
     }
@@ -115,7 +119,7 @@ mod tests {
     fn what_is_empty_is_not_even_named() {
         let plain = Letter { contact: String::new(), picture: None, ..letter() };
         let sent = serde_json::to_value(&plain).unwrap();
-        assert_eq!(sent.as_object().unwrap().keys().collect::<Vec<_>>(), ["rest", "text", "title"]);
+        assert_eq!(sent.as_object().unwrap().keys().collect::<Vec<_>>(), ["public", "rest", "text", "title"]);
     }
 
     #[test]

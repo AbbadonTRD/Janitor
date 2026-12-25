@@ -5,10 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use windows::core::{Owned, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED, FILETIME, HANDLE, HWND, LPARAM, WPARAM,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_LENGTH, ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED, FILETIME, HANDLE, HWND, LPARAM,
+    WPARAM,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, Process32FirstW, Process32NextW, MODULEENTRY32W, PROCESSENTRY32W,
+    TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
@@ -335,6 +337,38 @@ pub fn processes() -> Vec<Process> {
                 name: String::from_utf16_lossy(&entry.szExeFile[..end]),
             });
             more = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    list
+}
+
+/// Full paths of what a process has loaded. Empty if this account may not know it.
+pub fn modules(id: u32) -> Vec<String> {
+    let mut list = Vec::new();
+    // Number 0 would mean this process here.
+    if id == 0 {
+        return list;
+    }
+    // Fails now and then while the process is loading something, and is meant to be asked again.
+    // SAFETY: plain call, the snapshot is closed below.
+    let ask = || unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, id) };
+    let again = |e: &windows::core::Error| e.code() == ERROR_BAD_LENGTH.to_hresult();
+    let mut taken = ask();
+    for _ in 0..3 {
+        if taken.as_ref().is_err_and(again) {
+            taken = ask();
+        }
+    }
+    let Ok(snapshot) = taken else { return list };
+    // SAFETY: the entry carries its own length, the snapshot is closed once.
+    unsafe {
+        let mut entry = MODULEENTRY32W { dwSize: size_of::<MODULEENTRY32W>() as u32, ..Default::default() };
+        let mut more = Module32FirstW(snapshot, &mut entry).is_ok();
+        while more {
+            let end = entry.szExePath.iter().position(|&c| c == 0).unwrap_or(entry.szExePath.len());
+            list.push(String::from_utf16_lossy(&entry.szExePath[..end]));
+            more = Module32NextW(snapshot, &mut entry).is_ok();
         }
         let _ = CloseHandle(snapshot);
     }

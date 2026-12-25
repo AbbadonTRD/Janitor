@@ -34,7 +34,7 @@ const items = [
   runItem('Space Farm', { removal: 'steam' }),
 ];
 const steam = { vendor: 'Steam', button: 'Uninstall', quiet: false, window: true, covers: [] };
-const everyNote = ['running:Notes', 'exit:1603', 'hash', 'busy', 'space', 'noEffect', 'reinstall', 'stopped', 'locked', 'needsOther', 'installer', 'memory', 'forbidden', 'notForThisPc', 'goesOn', 'winget:8A150011', 'locked:C:\\Program Files\\North Wind Audio\\SoundPanelServiceHost.dll', 'interrupted', 'driveMissing', 'needsSetup', 'installerBusy', 'unreadable', 'changed', 'noCommand', 'denied', 'ended', 'start:80070005', 'moon:7'];
+const everyNote = ['running:Notes', 'exit:1603', 'hash', 'busy', 'space', 'noEffect', 'reinstall', 'stopped', 'locked', 'needsOther', 'installer', 'installer:Riot Client, North Wind Audio Studio, ollama', 'inUse', 'inUse:Riot Client, North Wind Audio Studio, ollama', 'memory', 'forbidden', 'notForThisPc', 'goesOn', 'winget:8A150011', 'locked:C:\\Program Files\\North Wind Audio\\SoundPanelServiceHost.dll', 'interrupted', 'driveMissing', 'needsSetup', 'installerBusy', 'unreadable', 'changed', 'noCommand', 'denied', 'ended', 'start:80070005', 'moon:7'];
 
 export const pick = async (page: Page, ...names: string[]) => {
   for (const name of names) await page.locator('.rows .line', { hasText: name }).first().click();

@@ -23,6 +23,25 @@ test('updates are looked for by themselves once the list is read', async ({ page
   expect(await given(page, 'updates')).toHaveLength(1);
 });
 
+test('updates do not wait until every folder is measured', async ({ page }) => {
+  await open(page, { programs, updates });
+  const step = (stage: 'registry' | 'icons' | 'sizes', done = 0) => send(page, 'reading', { stage, done, total: 40, milliseconds: 100 });
+  await entry(page).click();
+  await expect(page.locator('.bar')).toContainText('Janitor sucht nach Updates');
+  await step('registry');
+  await step('icons');
+  expect(await given(page, 'updates')).toHaveLength(0);
+  for (const done of [0, 1, 2]) await step('sizes', done);
+  await expect(entry(page)).toHaveText('Updates 2', { useInnerText: false, ignoreCase: false });
+  await send(page, 'reading', DONE);
+  await expect(page.locator('.bar')).toContainText('Geprüft um');
+  expect(await given(page, 'updates')).toHaveLength(1);
+  // After a run everything is read again, and winget is asked again.
+  await step('registry');
+  await send(page, 'reading', DONE);
+  expect(await given(page, 'updates')).toHaveLength(2);
+});
+
 test('all known ones are chosen, what is taken out stays out', async ({ page }) => {
   await open(page, { programs, updates, settings: { offUpdates: ['Sample.Beta'] } });
   await send(page, 'reading', DONE);

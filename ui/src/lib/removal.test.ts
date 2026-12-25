@@ -163,6 +163,9 @@ test('updates and installs have words of their own', () => {
   expect(note('noEffect', 'update')).toEqual(['noteStillOld']);
   for (const code of ['inUse', 'installerBusy', 'space', 'reinstall', 'denied', 'refusesAdministrator', 'hash', 'cancelled', 'offline', 'restartFirst', 'notChecked', 'ended', 'stopped', 'busy', 'winget:8a150011', 'start:2', 'needsOther', 'installer', 'memory', 'forbidden', 'notForThisPc', 'goesOn', 'helperLost'])
     expect(note(code, 'update')[0], code).not.toBe('noteUnknown');
+  expect(note('inUse:Riot Client, ollama', 'update')).toEqual(['noteHeldBy', { x: 'Riot Client, ollama' }]);
+  // That somebody has its files open is likely the reason, but the installer did not say so.
+  expect(note('installer:Riot Client', 'update')).toEqual(['noteInstallerHeld', { x: 'Riot Client' }]);
   // Written down by an older version, which did not know this one yet.
   expect(note('winget:8A150104', 'update')).toEqual(['noteNeedsOther', { x: '' }]);
 });

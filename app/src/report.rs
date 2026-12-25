@@ -133,7 +133,7 @@ pub fn send_report(
 
 fn letter(texts: [String; 4], picture: Option<String>) -> Letter {
     let [title, text, rest, contact] = texts.map(|t| hide(&t));
-    Letter { title, text, rest, contact, picture }
+    Letter { title, text, rest, contact, public: true, picture }
 }
 
 /// The page as it is drawn right now, as a PNG. Nothing else on the screen is in it.

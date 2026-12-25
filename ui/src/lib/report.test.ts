@@ -62,9 +62,9 @@ test('the report has the words of the person first and the details last', () => 
 test('only what Janitor may have done wrong is worth a report', () => {
   const run = sampleRun({
     phase: 'done',
-    items: [runItem('A', { state: 'failed', note: 'exit:1' }), runItem('B', { state: 'failed', note: 'cancelled' }), runItem('C', { state: 'skipped', note: 'stopped' }), runItem('D', { state: 'done' }), runItem('E', { state: 'stillThere' }), runItem('F', { state: 'notSaved' }), runItem('G', { state: 'failed', note: 'offline' })],
+    items: [runItem('A', { state: 'failed', note: 'exit:1' }), runItem('B', { state: 'failed', note: 'cancelled' }), runItem('C', { state: 'skipped', note: 'stopped' }), runItem('D', { state: 'done' }), runItem('E', { state: 'stillThere' }), runItem('F', { state: 'notSaved' }), runItem('G', { state: 'failed', note: 'offline' }), runItem('H', { state: 'failed', note: 'installer:Riot Client' })],
   });
-  expect(problems(run).map((i) => i.name)).toEqual(['A', 'E', 'F']);
+  expect(problems(run).map((i) => i.name)).toEqual(['A', 'E', 'F', 'H']);
   expect(problems(sampleRun({ phase: 'working', items: run.items }))).toEqual([]);
 });
 

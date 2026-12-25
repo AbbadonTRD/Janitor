@@ -68,6 +68,39 @@ test('what a search found is no longer chosen once it is installed', async ({ pa
   await expect(page.locator('#right h2')).toHaveText('Install apps');
 });
 
+test('what was installed and removed again is not chosen by itself', async ({ page }) => {
+  await shop(page);
+  const there = catalog.map((a) => (a.id === 'VideoLAN.VLC' ? { ...a, installed: '1' } : a));
+  await tile(page, 'VLC').click();
+  await answerWith(page, { thinking: true });
+  const items = [runItem('VLC', { id: 'VideoLAN.VLC', state: 'running' })];
+  await send(page, 'run', sampleRun({ kind: 'install', items }));
+  await send(page, 'run', sampleRun({ kind: 'install', phase: 'done', current: null, items: [{ ...items[0]!, state: 'done' }] }));
+  // The person goes back before winget has answered.
+  await page.locator('#right').getByRole('button', { name: 'Back' }).click();
+  await answerWith(page, { catalog: there, thinking: false });
+  await send(page, 'change', { added: [], changed: [], removed: [] });
+  await expect(tile(page, 'VLC')).toHaveCount(0);
+  await answerWith(page, { catalog });
+  await send(page, 'change', { added: [], changed: [], removed: [] });
+  await expect(tile(page, 'VLC')).not.toBeChecked();
+  await tile(page, 'VLC').click();
+  await expect(page.locator('#right h2')).toHaveText('VLC');
+});
+
+test('an old answer never takes away what was just clicked', async ({ page }) => {
+  await shop(page);
+  await tile(page, 'VLC').click();
+  // winget still knows it from before it was removed.
+  await answerWith(page, { catalog: catalog.map((a) => (a.id === 'VideoLAN.VLC' ? { ...a, installed: '1' } : a)) });
+  await send(page, 'change', { added: [], changed: [], removed: [] });
+  await expect(page.locator('#right h2')).toHaveText('Install apps');
+  await answerWith(page, { catalog });
+  await send(page, 'change', { added: [], changed: [], removed: [] });
+  await expect(page.locator('#right h2')).toHaveText('VLC');
+  await expect(tile(page, 'VLC')).toBeChecked();
+});
+
 test('a search also looks through the whole catalog', async ({ page }) => {
   await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null, scope: 'unknown', asksOnce: false }] });
   await page.keyboard.type('fire');

@@ -139,7 +139,7 @@
     await turn('report');
   }
   /** This button comes up where «Das melden» was, and the second half of a double click has not read anything. */
-  const inPublic = (e: MouseEvent) => e.detail < 2 && bridge.report(work, stopped?.what ?? '');
+  const asMe = (e: MouseEvent) => e.detail < 2 && bridge.report(work, stopped?.what ?? '');
   async function send() {
     if (sending) return;
     [sending, trouble] = [true, null];
@@ -250,7 +250,7 @@
             <label class="contact">{t('contact')}<input type="text" maxlength="120" autocomplete="off" spellcheck="false" bind:value={contact} /></label>
             <div class="foot">
               <button class="button main" aria-disabled={sending || undefined} onclick={send}>{t(sending ? 'sending' : 'send')}</button>
-              <button class="button" onclick={inPublic}>{t('inPublic')}</button>
+              <button class="button" onclick={asMe}>{t('asMe')}</button>
               <button class="button" onclick={() => turn('stopped')}>{t('back')}</button>
             </div>
           {:else if page === 'sent'}

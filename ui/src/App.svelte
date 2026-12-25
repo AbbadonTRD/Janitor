@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { innerWidth } from 'svelte/reactivity/window';
   import { bridge } from './bridge/index.ts';
   import type { Panes } from './bridge/types.ts';
   import { paint } from './lib/color.ts';
-  import { screen } from './lib/removal.ts';
+  import { market } from './lib/market.svelte.ts';
+  import { isGone, screen } from './lib/removal.ts';
   import { app } from './lib/state.svelte.ts';
   import { LIMITS, paneWidths, START } from './lib/widths.ts';
   import Aim from './parts/Aim.svelte';
@@ -63,6 +64,11 @@
   const needed = $derived(app.run !== null && screen(app.run, () => '', '', app.outside).yours);
   $effect(() => {
     if (needed) app.watching = true;
+  });
+
+  $effect(() => {
+    const ids = app.run?.kind === 'install' ? app.run.items.filter(isGone).map((i) => i.id) : [];
+    if (ids.length) untrack(() => market.arrived(ids));
   });
 
   const entries = $derived(app.menu?.items() ?? []);

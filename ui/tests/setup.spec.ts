@@ -98,7 +98,7 @@ test('with an address built in, the setup sends it straight to the maker', async
   await toReport(page);
   // First everything is shown, and nothing has left.
   await expect(page.locator('.page pre')).toHaveText('Janitor Setup 0.1.0\nWindows 11 25H2 (26300.1)\ninstall: Access is denied. (os error 5)');
-  await expect(page.locator('.page')).toContainText('Du brauchst kein Konto');
+  await expect(page.locator('.page')).toContainText('ohne deinen Namen auf GitHub, wo es jeder lesen kann');
   expect(await made(page)).toEqual([['install', false], ['reportDetails', 'install', refused.what]]);
   await page.getByRole('textbox', { name: 'Wie kann man dich erreichen? (freiwillig)' }).fill(' me@example.org ');
   await button(page, 'Senden').click();
@@ -112,7 +112,7 @@ test('with an address built in, the setup sends it straight to the maker', async
 
 test('from there it also goes to GitHub, and back', async ({ page }) => {
   await toReport(page);
-  await button(page, 'Öffentlich auf GitHub').click();
+  await button(page, 'Mit meinem GitHub Konto').click();
   expect((await made(page)).at(-1)).toEqual(['report', 'install', refused.what]);
   await button(page, 'Zurück').click();
   await expect(title(page)).toHaveText('Das hat nicht geklappt');
