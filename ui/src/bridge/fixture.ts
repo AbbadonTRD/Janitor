@@ -4,24 +4,30 @@ import {
   checkCatalog,
   checkCleaned,
   checkDeviceList,
+  checkExplained,
   checkHistory,
   checkJunk,
+  checkLeftovers,
   checkMemory,
+  checkModels,
   checkOutside,
   checkReading,
   checkRemovePreview,
   checkReportInfo,
   checkRun,
   checkStartData,
+  checkStayed,
   checkTraits,
   checkUpdates,
   type About,
+  type AiService,
   type Backup,
   type Bridge,
   type CatalogApp,
   type Cleaned,
   type Device,
   type Junk,
+  type Leftovers,
   type Listeners,
   type PreviewItem,
   type RemovePreview,
@@ -29,6 +35,7 @@ import {
   type Run,
   type Settings,
   type StartData,
+  type Stayed,
   type Update,
 } from './types.ts';
 import { START } from '../lib/widths.ts';
@@ -58,11 +65,20 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   cleaned?: Cleaned;
   history?: Run[];
   backups?: Backup[];
+  leftovers?: Partial<Leftovers>;
+  /** What did not work, for clearing and for bringing back. */
+  stayed?: Stayed[];
   reportInfo?: Partial<ReportInfo>;
   /** The last start broke. */
   crashed?: boolean;
+  /** What Ollama has. */
+  models?: string[];
+  /** The services with a key in Windows. */
+  keys?: AiService[];
+  /** What the AI says, by mark. */
+  explained?: Record<string, string>;
   /** Codes these calls are rejected with. */
-  fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'search' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete' | 'openReport' | 'capture' | 'copyPicture', string>>;
+  fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'search' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete' | 'leftovers' | 'clear' | 'bringBack' | 'openReport' | 'reportInfo' | 'sendReport' | 'capture' | 'copyPicture' | 'aiModels' | 'aiSaveKey' | 'aiDeleteKey' | 'explain', string>>;
   /** These calls never return. */
   stuck?: string[];
   /** What closing a program returns. */
@@ -96,6 +112,7 @@ export const DEFAULTS: Settings = {
   keepBackups: 30,
   introSeen: true,
   installHelp: true,
+  ai: null,
 };
 
 const CHECKS: Partial<Record<keyof Listeners, (value: unknown) => unknown>> = { run: checkRun, outside: checkOutside, reading: checkReading, traits: checkTraits, memory: checkMemory };
@@ -144,6 +161,7 @@ export function createFixture(): Bridge {
       neededKb: going.reduce((sum, i) => sum + (i.settingsKb ?? 0), 0),
       freeKb: 50_000_000,
       asksWindows: true,
+      restorePoint: false,
       ...rest,
     };
   };
@@ -152,7 +170,7 @@ export function createFixture(): Bridge {
   return {
     start: async () => {
       call('start');
-      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, updates: _u, catalog: _c, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, reportInfo: _ri, crashed: _cr, stuck: _s, ...rest } = window.__FIXTURE__;
+      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, updates: _u, catalog: _c, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
       return checkStartData({
         programs: [],
         icons: [],
@@ -253,6 +271,24 @@ export function createFixture(): Bridge {
     },
     restoreSettings: (backup, program) => asked('restore', [backup, program]),
     deleteBackup: (id) => asked('delete', id),
+    leftovers: async (backup) => {
+      await asked('leftovers', backup);
+      return checkLeftovers({ finds: [], restart: [], asksWindows: false, ...window.__FIXTURE__.leftovers });
+    },
+    explainLeftovers: async (backup, marks) => {
+      await asked('explain', [backup, marks]);
+      const said = window.__FIXTURE__.explained ?? {};
+      return checkExplained(marks.filter((mark) => mark in said).map((mark) => ({ mark, text: said[mark]! })));
+    },
+    clearLeftovers: async (backup, marks) => {
+      await asked('clear', [backup, marks]);
+      return checkStayed(window.__FIXTURE__.stayed ?? []);
+    },
+    restoreLeftovers: async (backup, program) => {
+      await asked('bringBack', [backup, program]);
+      return checkStayed(window.__FIXTURE__.stayed ?? []);
+    },
+    openRestore: async () => call('openRestore'),
     history: async () => {
       await asked('history');
       return checkHistory(window.__FIXTURE__.history ?? []);
@@ -261,12 +297,20 @@ export function createFixture(): Bridge {
       call('backups');
       return checkBackups(window.__FIXTURE__.backups ?? []);
     },
-    reportInfo: async () =>
-      checkReportInfo({ version: '0.3.0', windows: 'Windows 11 25H2 (26300.1)', webview: '143.0.3650.75', winget: 'v1.30.320', installed: true, log: ['19:56:44 Remove: started'], crash: null, ...window.__FIXTURE__.reportInfo }),
+    reportInfo: async () => {
+      await asked('reportInfo');
+      return checkReportInfo({ version: '0.3.0', windows: 'Windows 11 25H2 (26300.1)', webview: '143.0.3650.75', winget: 'v1.30.320', installed: true, log: ['19:56:44 Remove: started'], crash: null, sends: false, ...window.__FIXTURE__.reportInfo });
+    },
     crashed: async () => window.__FIXTURE__.crashed ?? false,
     openReport: async (title, text, rest) => {
       call('openReport', title, text, rest);
       failing('openReport');
+    },
+    sendReport: async (title, text, rest, contact, picture) => {
+      call('sendReport', title, text, rest, contact, picture);
+      if (window.__FIXTURE__.stuck?.includes('sendReport')) await new Promise(() => {});
+      failing('sendReport');
+      return '17';
     },
     capture: async () => {
       // Whether the bar of the report would be in the picture.
@@ -280,6 +324,17 @@ export function createFixture(): Bridge {
     },
     copyText: async (text) => call('copyText', text),
     showPicture: async (picture) => call('showPicture', picture.size),
+    aiModels: async () => {
+      await asked('aiModels');
+      return checkModels(window.__FIXTURE__.models ?? []);
+    },
+    aiHasKey: async (service) => {
+      call('aiHasKey', service);
+      return window.__FIXTURE__.keys?.includes(service) ?? false;
+    },
+    // Only how long it is, like in Rust nobody gets to see it again.
+    aiSaveKey: (service, key) => asked('aiSaveKey', [service, key.length]),
+    aiDeleteKey: (service) => asked('aiDeleteKey', service),
     icon: (_id, revision) => `${PICTURE}#${revision}`,
     window: {
       minimize: () => call('minimize'),

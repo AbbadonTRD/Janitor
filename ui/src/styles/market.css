@@ -1,6 +1,7 @@
 /* Apps to install. The marks sit in the metal like engravings, without a field behind them. */
 .market {
-  --head: 104px;
+  /* The groups may need a second line. */
+  --head: calc(68px + var(--filters));
   position: absolute;
   inset: 0;
 }

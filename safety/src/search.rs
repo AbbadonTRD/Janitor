@@ -2,7 +2,7 @@
 
 use crate::guard::{self, is_link, is_part, known_folder, Protected, Refusal};
 use crate::tree;
-use janitor_core::location::{clean, is_program_folder};
+use janitor_core::location::{clean, is_inside, is_program_folder};
 use janitor_core::model::{Program, Root};
 use janitor_core::registry::Branch;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,18 @@ pub struct Places {
     pub packages: PathBuf,
     /// Path below HKCU.
     pub software: String,
+    /// Keys whose values start with Windows.
+    pub runs: Vec<Branch>,
+    /// Folders of the start menu.
+    pub menus: Vec<PathBuf>,
+    /// How many programs use a file.
+    pub shared_files: Branch,
+    /// Where programs lie, besides the folders above.
+    pub programs: Vec<PathBuf>,
+    /// Folders in which programs put what others load too.
+    pub common: Vec<PathBuf>,
+    /// What only administrators may change.
+    pub machine: Vec<PathBuf>,
     pub protected: Protected,
 }
 
@@ -28,6 +40,12 @@ impl Places {
     pub fn system() -> Self {
         // A folder Windows cannot name becomes an empty path, where nothing is ever found.
         let at = |id| known_folder(&id).map(PathBuf::from).unwrap_or_default();
+        let all = |ids: &[_]| -> Vec<PathBuf> { ids.iter().filter_map(known_folder).map(PathBuf::from).collect() };
+        let key = |machine, software: &str, name: &str| Branch {
+            machine,
+            path: format!(r"{software}\Microsoft\Windows\CurrentVersion\{name}"),
+        };
+        let machine = all(&[FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_ProgramData]);
         let local = at(FOLDERID_LocalAppData);
         Self {
             packages: if local.as_os_str().is_empty() { PathBuf::new() } else { local.join("Packages") },
@@ -35,8 +53,24 @@ impl Places {
             roaming: at(FOLDERID_RoamingAppData),
             local_low: at(FOLDERID_LocalAppDataLow),
             software: "Software".into(),
+            runs: vec![
+                key(false, "Software", "Run"),
+                key(true, "Software", "Run"),
+                key(true, r"Software\WOW6432Node", "Run"),
+            ],
+            menus: all(&[FOLDERID_Programs, FOLDERID_CommonPrograms]),
+            shared_files: key(true, "Software", "SharedDLLs"),
+            programs: machine.clone(),
+            common: all(&[FOLDERID_ProgramFilesCommon, FOLDERID_ProgramFilesCommonX86]),
+            machine,
             protected: Protected::system(),
         }
+    }
+
+    /// Pictures and sounds are part of programs there.
+    pub(crate) fn is_for_programs(&self, path: &str) -> bool {
+        let own = [&self.local, &self.roaming, &self.local_low].into_iter().filter(|p| p.is_absolute());
+        own.chain(&self.programs).any(|p| is_inside(path, &p.to_string_lossy()))
     }
 
     pub(crate) fn root(&self, place: Place) -> &Path {
@@ -73,7 +107,7 @@ pub(crate) enum Spot {
 }
 
 /// Too common to say anything about a program, and vendors with many programs. Letters and digits only.
-const GENERIC: &[&str] = &[
+pub(crate) const GENERIC: &[&str] = &[
     "adobe", "advancedmicrodevices", "amd", "app", "appdata", "application", "applicationdata", "applications", "apple",
     "apps", "asus", "ati", "autodesk", "beta", "bin", "bin32", "bin64", "bin86", "binaries", "blackmagicdesign",
     "build", "cache", "classes", "client", "clients", "code", "common", "commonfiles", "config", "connecteddevicesplatform",
@@ -118,9 +152,14 @@ const COMPANY: &[&str] = &[
 
 /// Generous: everything that may belong to the program's settings, never a vendor's whole folder.
 pub fn settings_of(program: &Program, places: &Places) -> Vec<Source> {
+    settings_with_names(program, places).into_iter().map(|(_, source)| source).collect()
+}
+
+/// The same, each with its one or two names below the place.
+pub(crate) fn settings_with_names(program: &Program, places: &Places) -> Vec<(String, Source)> {
     let source = |spot| match spot {
-        Spot::Folder(place, path) => Source::Folder(places.root(place).join(path)),
-        Spot::Key(path) => Source::Key(format!(r"{}\{path}", places.software)),
+        Spot::Folder(place, path) => (path.clone(), Source::Folder(places.root(place).join(path))),
+        Spot::Key(path) => (path.clone(), Source::Key(format!(r"{}\{path}", places.software))),
     };
     // An unreadable place hides its own finds only. A backup asks for all of them and fails instead.
     PLACES
@@ -201,7 +240,9 @@ fn names_in(folder: &Path) -> Result<Vec<String>, tree::Error> {
 }
 
 /// What the program and its vendor may be called, as `simple` writes it.
-struct Names {
+pub(crate) struct Names {
+    /// The one in the list of programs, without its version.
+    own: String,
     program: BTreeSet<String>,
     /// Names that count only in the folder of the vendor.
     inside: BTreeSet<String>,
@@ -210,7 +251,7 @@ struct Names {
 }
 
 impl Names {
-    fn of(program: &Program, places: &Places) -> Self {
+    pub(crate) fn of(program: &Program, places: &Places) -> Self {
         let own = without_version(&program.name);
         let vendor = vendors(program.publisher.as_deref().unwrap_or(""));
         let mut names = BTreeSet::from([own.clone()]);
@@ -225,12 +266,41 @@ impl Names {
             program: names,
             special: special.copied().collect(),
             vendor,
+            own,
         }
+    }
+
+    fn is_special(&self, path: &str) -> bool {
+        self.special.iter().any(|s| s.eq_ignore_ascii_case(path))
+    }
+
+    /// Whether this place is called exactly like the program, not only similar.
+    pub(crate) fn is_exact(&self, path: &str) -> bool {
+        self.is_special(path)
+            || match path.split_once('\\').map(|(top, below)| (simple(top), simple(below))) {
+                None => simple(path) == self.own,
+                Some((top, below)) => self.vendor.contains(&top) && (below == self.own || top + &below == self.own),
+            }
+    }
+
+    /// Whether this is the name of the vendor, and not that of the program.
+    pub(crate) fn is_vendor(&self, folder: &str) -> bool {
+        let name = simple(folder);
+        self.vendor.contains(&name) && name != self.own
+    }
+
+    /// Whether this program could keep something there, or its vendor.
+    pub(crate) fn may_use(&self, path: &str) -> bool {
+        self.is_special(path)
+            || match path.split_once('\\').map(|(top, below)| (simple(top), simple(below))) {
+                None => self.program.contains(&simple(path)) || self.vendor.contains(&simple(path)),
+                Some((top, below)) => self.vendor.contains(&top) && self.inside.contains(&below),
+            }
     }
 
     /// `list` names what lies below a path. Finds are at most two names deep and never lie in each other.
     fn pick(&self, list: impl Fn(&str) -> Result<Vec<String>, tree::Error>) -> Result<Vec<String>, tree::Error> {
-        let special = |path: &str| self.special.iter().any(|s| s.eq_ignore_ascii_case(path));
+        let special = |path: &str| self.is_special(path);
         let mut found = Vec::new();
         for top in list("")? {
             let name = simple(&top);
@@ -258,7 +328,7 @@ fn is_telling(name: &str) -> bool {
 }
 
 /// Letters, digits, `+` and `#`, in lower case.
-fn simple(name: &str) -> String {
+pub(crate) fn simple(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric() || "+#".contains(*c)).flat_map(char::to_lowercase).collect()
 }
 

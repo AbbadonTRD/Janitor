@@ -70,3 +70,21 @@ pub fn open_device(opens: Opens) -> Result<(), String> {
     let target = program.filter(|p| Path::new(p).is_file()).unwrap_or_else(|| page.into());
     std::process::Command::new("explorer.exe").arg(target).spawn().map(drop).map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cargo test -p janitor-app this_pc -- --ignored --nocapture` prints what the page would show here.
+    #[test]
+    #[ignore = "reads the devices of this PC, asks AMD and Windows Update"]
+    fn this_pc() {
+        let (drivers, local) = (installed::read(), local());
+        let pages = check::pages(&drivers, &local).into_iter().map(|p| (p.clone(), janitor_devices::vendor::ask_amd(&p))).collect();
+        let checked = Checked::new("2026-01-01T00:00:00", pages, janitor_devices::windows_update::offers().ok());
+        println!("{local:?}\n{:?}", checked.pages);
+        for d in check::devices(&drivers, &local, Some(&checked)) {
+            println!("{:?} {} {} {:?}: {:?} {:?}, opens {:?}", d.kind, d.name, d.version, d.date, d.state, d.latest, d.opens);
+        }
+    }
+}

@@ -5,6 +5,7 @@ use std::process::{exit, Command};
 use std::thread::sleep;
 use std::time::Duration;
 use windows::core::w;
+use windows::Win32::System::Diagnostics::Debug::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_registry::CURRENT_USER;
 
@@ -37,7 +38,12 @@ fn main() {
         "half" => files(),
         "restart" => exit(3010),
         "hangs" => sleep(Duration::from_secs(60)),
-        "crashes" => std::process::abort(),
+        "crashes" => {
+            // Where a debugger is registered, it would ask somebody first.
+            // SAFETY: only sets a mode of this process.
+            unsafe { SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS) };
+            std::process::abort()
+        }
         // Like NSIS: a copy in the temp folder does the work, the first process ends at once.
         "copies-itself" => {
             let copy = std::env::temp_dir().join("janitor-fake");

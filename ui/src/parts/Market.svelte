@@ -14,6 +14,7 @@
   import Mark from './Mark.svelte';
 
   let search: HTMLInputElement;
+  let filters = $state(36);
   const query = $derived(market.query.trim());
   const apps = $derived(market.apps ?? []);
   /** Titled lists, one per group, or one for a search. */
@@ -116,7 +117,7 @@
 <svelte:window onkeydown={key} onpointerdowncapture={picker.keys} onkeydowncapture={picker.keys} />
 
 <h1 class="hidden">{t('install')}</h1>
-<div class="market">
+<div class="market" style:--filters="{filters}px">
   <div class="head">
     <div class="bar">
       <div class="search">
@@ -136,7 +137,7 @@
         {/if}
       </div>
     </div>
-    <div class="filters" role="group" aria-label={t('appsLabel')}>
+    <div class="filters" role="group" aria-label={t('appsLabel')} bind:offsetHeight={filters}>
       {#each ['all', ...APP_GROUPS] as const as group (group)}
         <button aria-pressed={!query && market.group === group} onclick={() => ((market.group = group), market.search(''))}>{t(group === 'all' ? 'allApps' : GROUP_TEXT[group])}</button>
       {/each}

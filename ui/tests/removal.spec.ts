@@ -71,13 +71,13 @@ test('the questions of Windows are counted', async ({ page }) => {
 
 test('every reason to stay has its own sentence', async ({ page }) => {
   await start(page, { preview: { items: { 'hkcu:alpha': { blocked: 'noCommand' }, 'hkcu:notes': { blocked: 'driveMissing' }, 'hkcu:entry': { blocked: 'needsSetup' } } } }, 'Alpha', 'Notes', 'Entry');
-  await expect(right(page).locator('.heed li')).toHaveText([/Alpha\.\s+Windows kennt keinen/, /Notes of the Whole Team\.\s+Sein Laufwerk/, /Entry\.\s+Nur noch ein Eintrag/]);
+  await expect(right(page).locator('.heed li')).toHaveText([/Alpha\.\s+Windows kennt keinen/, /Notes of the Whole Team\.\s+Sein Laufwerk/, /Entry\.\s+Es gehört dem ganzen PC/]);
   await expect(button(page, '3 Programme entfernen')).toBeDisabled();
 });
 
 test('blocked programs stay and are not sent', async ({ page }) => {
   await start(page, { preview: { items: { 'hkcu:alpha': { blocked: 'needsSetup' } } } }, 'Alpha');
-  await expect(right(page)).toContainText('Nur noch ein Eintrag ist da');
+  await expect(right(page)).toContainText('Dafür braucht Janitor seinen Helfer');
   await expect(button(page, '1 Programm entfernen')).toBeDisabled();
   await pick(page, 'Notes');
   await expect(right(page)).toContainText('1 Programm bleibt: Alpha.');

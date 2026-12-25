@@ -7,9 +7,11 @@ use janitor_core::environment::{data_dir, display_language, region};
 use janitor_core::icon;
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Group, Program};
+use janitor_core::receiver::{address, Letter};
 use janitor_core::report::{issue_url, windows as windows_version, without_names};
 use janitor_core::storage::{Icon, Plate, Settings, Storage};
 use janitor_core::store;
+use janitor_core::http::post;
 use janitor_helper::{trust, APP};
 use janitor_removal::process::question;
 use janitor_safety::backup::Backups;
@@ -79,6 +81,8 @@ pub struct Start {
     settings: Settings,
     display_language: String,
     region: String,
+    /// This setup can send a report itself.
+    sends: bool,
 }
 
 fn installed() -> Option<String> {
@@ -121,6 +125,7 @@ pub fn start() -> Result<Start, String> {
         installed,
         display_language: display_language(),
         region: region(),
+        sends: address().is_some(),
     })
 }
 
@@ -207,15 +212,20 @@ pub fn install(app: AppHandle, desktop: bool) -> Result<(), Stopped> {
 /// The settings and backups belong to this account, so they go here, and only after Janitor is gone.
 #[tauri::command(async)]
 pub fn remove(app: AppHandle, all: bool) -> Result<bool, Stopped> {
-    go(&app, Task::Remove)?;
-    let data = data_dir();
-    if !all || !data.exists() {
+    go(&app, Task::Remove { all })?;
+    if !all {
         return Ok(true);
+    }
+    // The keys of an own AI lie in Windows and not with the settings.
+    let keys = [janitor_ai::Service::Claude, janitor_ai::Service::ChatGpt].map(|s| janitor_ai::delete_key(s).is_ok());
+    let data = data_dir();
+    if !data.exists() {
+        return Ok(keys == [true; 2]);
     }
     // The profile of the browser inside Janitor may need a moment until nobody holds it.
     for _ in 0..20 {
         if std::fs::remove_dir_all(&data).is_ok() || !data.exists() {
-            return Ok(true);
+            return Ok(keys == [true; 2]);
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
@@ -248,11 +258,41 @@ pub fn open_janitor() -> bool {
     command.current_dir(&folder).spawn().is_ok()
 }
 
-/// What stopped the setup, as an issue the person still has to send.
+const NOT_WORKED: &str = "The setup did not work";
+
+/// What stopped the setup. All of a report that the person does not write.
+#[tauri::command(async)]
+pub fn report_details(work: String, what: String) -> String {
+    details(&work, &what)
+}
+
+fn details(work: &str, what: &str) -> String {
+    let what = hide(what);
+    format!("Janitor Setup {}\n{}\n{work}: {what}", env!("CARGO_PKG_VERSION"), windows_version())
+}
+
+fn hide(text: &str) -> String {
+    without_names(text, std::env::var("USERPROFILE").ok().as_deref())
+}
+
+fn rest(work: &str, what: &str) -> String {
+    format!("\n\n### Technical details\n```\n{}\n```\n", details(work, what))
+}
+
+/// As an issue the person still has to send.
 fn report_url(work: &str, what: &str) -> String {
-    let what = without_names(what, std::env::var("USERPROFILE").ok().as_deref());
-    let details = format!("Janitor Setup {}\n{}\n{work}: {what}", env!("CARGO_PKG_VERSION"), windows_version());
-    issue_url("The setup did not work", "### What happened\n", &format!("\n\n### Technical details\n```\n{details}\n```\n"))
+    issue_url(NOT_WORKED, "### What happened\n", &rest(work, what))
+}
+
+fn letter(work: &str, what: &str, contact: &str) -> Letter {
+    let text = format!("### What happened\n{NOT_WORKED}.");
+    Letter { title: NOT_WORKED.into(), text, rest: rest(work, what), contact: hide(contact), picture: None }
+}
+
+/// Straight to whoever builds this setup. Gives the number of the report, or a code of `Letter::send`.
+#[tauri::command(async)]
+pub fn send_report(work: String, what: String, contact: String) -> Result<String, &'static str> {
+    letter(&work, &what, &contact).send(address().ok_or("server")?, post)
 }
 
 #[tauri::command(async)]
@@ -308,5 +348,18 @@ mod tests {
         assert!(text.contains(&format!("Janitor Setup {}\nWindows 1", env!("CARGO_PKG_VERSION"))), "{text}");
         assert!(text.contains(r"update: C:\Users\…\x: Access is denied. (os error 5)"), "{text}");
         assert!(!text.contains("somebody"));
+    }
+
+    #[test]
+    fn what_is_sent_is_what_the_page_shows() {
+        let what = r"C:\Users\somebody\x: Access is denied. (os error 5)";
+        let shown = report_details("update".into(), what.into());
+        assert!(shown.ends_with(r"update: C:\Users\…\x: Access is denied. (os error 5)"), "{shown}");
+        let sent = letter("update", what, "me@example.org");
+        assert_eq!(sent.rest, format!("\n\n### Technical details\n```\n{shown}\n```\n"));
+        assert_eq!((sent.title.as_str(), sent.contact.as_str()), ("The setup did not work", "me@example.org"));
+        // On GitHub the person writes the first part, here nobody does.
+        assert_eq!(sent.text, "### What happened\nThe setup did not work.");
+        assert!(!report_url("update", what).contains("example.org"));
     }
 }

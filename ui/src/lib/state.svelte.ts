@@ -6,6 +6,7 @@ import { Devices } from './devices.svelte.ts';
 import type { Filter } from './filters.ts';
 import { setRegion } from './format.ts';
 import { History } from './history.svelte.ts';
+import { Leftovers } from './leftovers.svelte.ts';
 import type { MenuItem } from './menu.ts';
 import { Progress } from './reading.svelte.ts';
 import { again, isGone, isOver } from './removal.ts';
@@ -67,6 +68,7 @@ class App {
   space = new Space();
   devices = new Devices();
   history = new History();
+  left = new Leftovers();
   report = new Report();
   selection = new Selection();
   /** Program the list should scroll to and light up. */
@@ -193,10 +195,11 @@ class App {
   /** Another page. What went wrong on the last one is over. */
   open(section: typeof this.section): void {
     const other = this.section !== section;
+    if (other) this.left.hide();
     if (other) this.startError = null;
     if (section === 'report') this.report.aiming = false;
     if (other && section === 'report') this.report.from = this.section;
-    if (!this.running) this.#leaveResult();
+    if (!this.running && !this.left.clearing) this.#leaveResult();
     else if (other) this.watching = false;
     this.section = section;
   }
@@ -215,7 +218,7 @@ class App {
 
   /** The person goes on with something else. A result nobody has looked at yet stays. */
   goOn(free: boolean): void {
-    if (!this.running) this.#leaveResult();
+    if (!this.running && !this.left.clearing) this.#leaveResult();
     else if (free) this.watching = false;
   }
   #leaveResult(): void {
@@ -232,6 +235,7 @@ class App {
     this.space.cleaned = null;
     if (!this.run || !isOver(this.run)) return;
     this.run = null;
+    this.left.hide();
     // Rust only forgets the result. Nobody has to wait for that.
     bridge.answer('finish').catch(console.error);
   }

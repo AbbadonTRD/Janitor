@@ -83,6 +83,7 @@ button {
   cursor: pointer;
 }
 input[type='text'],
+input[type='password'],
 input[type='search'] {
   user-select: text;
 }
@@ -121,14 +122,14 @@ svg {
   outline-offset: 2px;
 }
 /* The ring lies inside, so it never touches what is next to it. */
-:root[data-keys] :is(.button, input[type='search']):focus-visible {
+:root[data-keys] :is(.button, input[type='search'], input[type='password']):focus-visible {
   outline-offset: -2px;
 }
 :root[data-keys] .button.main:focus-visible {
   outline-color: var(--on-accent);
   outline-offset: -5px;
 }
-input:is([type='search'], [type='text']):focus {
+input:is([type='search'], [type='text'], [type='password']):focus {
   border-color: var(--accent-text);
 }
 

@@ -333,6 +333,113 @@
   color: var(--muted);
 }
 
+/* What a run came to, and below it what the programs left behind. One of them scrolls, not both. */
+.result > .run {
+  border-top: 1px solid var(--line);
+}
+.result > .left:not(:first-child) {
+  padding-top: 8px;
+}
+.left {
+  display: grid;
+  gap: 12px;
+}
+.left h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.left > .link {
+  justify-self: start;
+}
+.left [role='group'] + [role='group'] {
+  padding-top: 8px;
+}
+.group-name {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.group-name b {
+  font-weight: 600;
+}
+.find-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.find-row.bare {
+  grid-template-columns: minmax(0, 1fr) auto;
+  cursor: default;
+}
+.find-row.locked {
+  cursor: default;
+}
+.find-row input {
+  align-self: center;
+}
+.find-row b,
+.find-row .below {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Below the name, as wide as the row. */
+.find-row .below {
+  grid-column: 2 / -1;
+}
+.find-row.bare .below {
+  grid-column: 1 / -1;
+}
+.find-row b {
+  font-weight: 400;
+}
+/* The whole way is in the tip, here it takes one line. */
+.find-row .way {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.find-row .said {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.find-row .said b {
+  font-weight: 600;
+}
+.ask {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding-top: 10px;
+}
+.left summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  border-radius: 4px;
+  cursor: pointer;
+  list-style: none;
+}
+.left summary svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1.4;
+  color: var(--muted);
+  transition: rotate 0.2s var(--curve);
+}
+.left [open] > summary svg {
+  rotate: 180deg;
+}
+.run .notice span {
+  display: block;
+}
+
 /* The programs of a run: the name below the title, on the other side how it went. */
 #right > .run {
   gap: 0;
@@ -579,6 +686,10 @@
 }
 .narrow #right .do > :is(.back, .link) {
   justify-self: end;
+}
+.narrow #right .do > .small {
+  text-align: end;
+  text-wrap: balance;
 }
 .narrow #right .do .button {
   flex: 0 1 auto;

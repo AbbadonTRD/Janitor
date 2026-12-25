@@ -1,19 +1,23 @@
 //! What the helper really does. It looks everything up itself, right before it starts it.
 
-use crate::order::{Because, Refusal};
+use crate::order::{program_id, Because, Keeping, Refusal};
 use crate::serve::Work;
-use crate::{msi, trust};
+use crate::{msi, place, point, trust};
 use janitor_core::location::is_inside;
-use janitor_core::merge::Context;
+use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Program, ProgramId};
-use janitor_core::run::{Live, RunKind, Step as Doing};
+use janitor_core::registry::Roots;
+use janitor_core::run::{Live, RestorePoint, RunKind, Step as Doing};
 use janitor_packages::catalog::Scope;
 use janitor_packages::run::{arguments, Package};
 use janitor_removal::flow::{Job, State};
 use janitor_removal::plan::{full_path, needs_administrator, step, Step};
 use janitor_removal::process::{Look, StartError, Tree};
 use janitor_removal::system::{state, system_folder};
+use janitor_safety::backup::Error;
+use janitor_safety::cabinet::Cabinet;
 use janitor_safety::guard::Held;
+use janitor_safety::search::Places;
 use std::fs::{File, OpenOptions};
 use std::io::Read;
 use std::os::windows::fs::OpenOptionsExt;
@@ -110,6 +114,8 @@ pub fn winget_file() -> Option<PathBuf> {
 pub struct Machine {
     /// Only administrators can change it. Whatever starts here unpacks itself there.
     pub temp: PathBuf,
+    /// The folder of Janitor itself. What it keeps for the whole PC lies there too.
+    pub home: PathBuf,
 }
 
 fn started(result: Result<Tree, StartError>) -> Result<Tree, Refusal> {
@@ -136,6 +142,30 @@ impl Work for Machine {
 
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
         self.winget(RunKind::Install, id)
+    }
+
+    fn keep(&self, backup: i64, what: &Keeping) -> Result<(), String> {
+        let folder = place::kept(&self.home).map_err(|_| "unreadable")?;
+        let cabinet = Cabinet::new(folder.path().into(), Places::system(), Roots::system());
+        let there = |id: &str| match program_id(id).map(|id| state(&Context::system(), &id)) {
+            Some(State::There(program)) => Ok(*program),
+            _ => Err("gone".to_string()),
+        };
+        let done = match what {
+            Keeping::Remember { id } => cabinet.remember(backup, &there(id)?),
+            Keeping::ClearEntry { id } => cabinet.clear_entry(backup, &there(id)?),
+            Keeping::PutAway { id, find } => {
+                let id = program_id(id).ok_or("gone")?;
+                cabinet.put(backup, &id, find, &scan(&Context::system()).programs)
+            }
+            Keeping::PutBack { number } => cabinet.back(backup, *number),
+            Keeping::Forget => cabinet.forget(backup),
+        };
+        done.map_err(|e: Error| e.code())
+    }
+
+    fn point(&self) -> RestorePoint {
+        point::make("Janitor")
     }
 }
 

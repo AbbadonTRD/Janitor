@@ -33,12 +33,21 @@ async function cut({ blob }: Picture, { x, y, w, h }: Area): Promise<Picture> {
 /** Two frames later the page is drawn as it is now. */
 const drawn = () => tick().then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
+const REFUSED = { offline: 'notReached', tooLarge: 'reportTooLarge', busy: 'reportBusy' } as const;
+type Trouble = 'pictureFailed' | 'reportNotOpened' | 'notCopied' | 'reportRefused' | (typeof REFUSED)[keyof typeof REFUSED];
+
 /** What the person is writing. It stays until it was sent. */
 export class Report {
   text = $state('');
+  /** How to reach the person. Only `send` passes it on, and nothing keeps it. */
+  contact = $state('');
   /** The technical details go along. */
   details = $state(true);
   info = $state.raw<ReportInfo | null>(null);
+  /** There is a way without GitHub. */
+  sends = $derived(this.info?.sends ?? false);
+  /** The details are there, or they do not come. Before that nobody could read what would be sent. */
+  known = $state(false);
   failures = $state.raw<string[]>([]);
   /** The run it is about, otherwise the last one. */
   run = $state.raw<Run | null>(null);
@@ -54,10 +63,13 @@ export class Report {
   taking = $state(false);
   busy = $state(false);
   opened = $state(false);
+  sending = $state(false);
+  /** What the receiver called the last one. */
+  number = $state<string | null>(null);
   /** The picture waits in the clipboard. */
   copied = $state(false);
   textCopied = $state(false);
-  trouble = $state<'pictureFailed' | 'reportNotOpened' | 'notCopied' | null>(null);
+  trouble = $state<Trouble | null>(null);
   /** The last Janitor broke, and nobody has said anything about it yet. */
   crashed = $state(false);
   #about: Run | null = null;
@@ -69,13 +81,13 @@ export class Report {
     const last = this.#about
       ? (this.run = this.#about)
       : bridge.history().then((runs) => (this.run = runs.filter(isOver).toSorted((a, b) => b.id - a.id)[0] ?? null), console.error);
-    return (this.#loading = Promise.all([info, last]));
+    return (this.#loading = Promise.all([info, last]).then(() => (this.known = true)));
   }
 
   /** Something was written or changed, so what was opened before is old. */
   touch(): void {
     this.opened = this.textCopied = false;
-    this.trouble = null;
+    this.trouble = this.number = null;
   }
 
   /** Begins a report about something Janitor said itself. Their own words are never lost. */
@@ -155,6 +167,27 @@ export class Report {
     this.busy = false;
   }
 
+  /** Straight to the maker. Until it has arrived, everything stays as it is. */
+  async send(details: string | null): Promise<void> {
+    if (this.busy) return;
+    this.busy = this.sending = true;
+    this.trouble = null;
+    this.textCopied = false;
+    const { text: words, picture } = this;
+    const { text, rest } = body(words, null, details);
+    try {
+      const number = await bridge.sendReport(titleOf(words), text, rest, this.contact.trim(), picture?.url.split(',')[1] ?? null);
+      // Somebody may have gone on writing in the meantime.
+      if (this.text === words && this.picture === picture) this.clear();
+      this.contact = '';
+      this.number = number;
+    } catch (e) {
+      console.error(e);
+      this.trouble = REFUSED[e as keyof typeof REFUSED] ?? 'reportRefused';
+    }
+    this.busy = this.sending = false;
+  }
+
   async copyText(details: string | null): Promise<void> {
     const { text, rest } = body(this.text, null, details);
     try {
@@ -166,9 +199,9 @@ export class Report {
     }
   }
 
-  /** It is on GitHub, or nobody wants it any more. */
+  /** It has arrived, it is on GitHub, or nobody wants it any more. */
   clear(): void {
-    this.text = '';
+    this.text = this.contact = '';
     this.picture = this.whole = this.#about = null;
     this.details = true;
     this.copied = false;

@@ -9,8 +9,8 @@ use crate::{icon, size, store, Error};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END, THREAD_PRIORITY,
 };
@@ -47,9 +47,13 @@ pub trait Sources {
     fn store(&self, existing: &[Program]) -> Result<Vec<Program>, Error>;
     fn icon(&self, source: &str) -> Option<Icon>;
     fn size(&self, p: &Program) -> Option<u64>;
+    /// Somebody wants the list again, so nobody waits for the rest of this one.
+    fn outdated(&self) -> bool {
+        false
+    }
 }
 
-pub struct RealSources(pub Context);
+pub struct RealSources(pub Context, pub Arc<AtomicBool>);
 
 impl Sources for RealSources {
     fn list(&self) -> Snapshot {
@@ -67,7 +71,11 @@ impl Sources for RealSources {
     fn size(&self, p: &Program) -> Option<u64> {
         let _low = LowPriority::begin();
         let folder = p.location.as_deref().filter(|l| place(l, &*self.0.files) == Place::Here)?;
-        size::folder_kb(Path::new(folder), &AtomicBool::new(false))
+        size::folder_kb(Path::new(folder), &self.1)
+    }
+
+    fn outdated(&self) -> bool {
+        self.1.load(Ordering::Relaxed)
     }
 }
 
@@ -93,6 +101,7 @@ impl Drop for LowPriority {
     }
 }
 
+/// Once it is outdated it stops early. What it knows by then is kept, and the newer one says when all is done.
 pub fn refresh(
     old: Vec<Program>,
     sources: &dyn Sources,
@@ -115,6 +124,9 @@ pub fn refresh(
     // The Store is not read yet. Until then its apps stay.
     update(&mut list, programs, &[&unreadable[..], &[Root::Store]].concat(), report);
     report(Message::Fresh);
+    if sources.outdated() {
+        return;
+    }
 
     let known: Vec<Program> = list.iter().filter(|p| p.id.root != Root::Store).cloned().collect();
     report(Message::Step { stage: Stage::Store, done: 0, total: 0 });
@@ -132,6 +144,9 @@ pub fn refresh(
     let missing = |p: &Program| p.size_kb.is_none() && p.location.is_some();
     let total = list.iter().filter(|p| missing(p)).count();
     for (done, program) in list.iter_mut().filter(|p| missing(p)).enumerate() {
+        if sources.outdated() {
+            break;
+        }
         report(Message::Step { stage: Stage::Sizes, done, total });
         if let Some(kb) = sources.size(program) {
             program.size_kb = Some(kb);
@@ -143,7 +158,9 @@ pub fn refresh(
     if !sizes.is_empty() {
         report(Message::Change(sizes));
     }
-    report(Message::Done);
+    if !sources.outdated() {
+        report(Message::Done);
+    }
 }
 
 fn load_icons(
@@ -164,6 +181,9 @@ fn load_icons(
     let new: Vec<_> = new.collect();
     for (done, (program, source, mark)) in new.iter().enumerate() {
         report(Message::Step { stage: Stage::Icons, done, total: new.len() });
+        if sources.outdated() {
+            break;
+        }
         let Some(icon) = sources.icon(source) else { continue };
         if lock(storage).set_icon(&program.id, mark, &icon).is_ok() {
             loaded.push(IconMessage { id: program.id.clone(), plate: icon.plate });

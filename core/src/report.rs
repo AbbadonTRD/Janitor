@@ -156,6 +156,8 @@ mod tests {
         assert_eq!(without_names("nothing to hide", None), "nothing to hide");
         // Lower case letters can be longer than their capitals.
         assert_eq!(without_names(r"İ C:\USERS\MAX MUSTER\x", own), r"İ %USERPROFILE%\x");
+        // Whoever wants an answer gives an address, and that must arrive whole.
+        assert_eq!(without_names("max.muster@example.org", Some(r"C:\Users\max.muster")), "max.muster@example.org");
         // Half a name would leave the rest behind.
         assert_eq!(without_names("x", Some("")), "x");
     }

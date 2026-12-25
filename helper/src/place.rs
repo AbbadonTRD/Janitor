@@ -1,7 +1,7 @@
 //! Makes the surroundings safe before anything is started: variables and the temp folder both
 //! belong to the account that clicked, and any of its programs can change them.
 
-use crate::trust;
+use crate::{trust, KEPT};
 use janitor_safety::guard::Held;
 use std::ffi::c_void;
 use std::io;
@@ -17,6 +17,9 @@ use windows::Win32::UI::Shell::*;
 
 /// Only administrators may even look into it.
 const CLOSED: &str = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// Everybody may look, only administrators may change something.
+const READABLE: &str = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
 
 /// Whatever is older was left by a helper that is long gone.
 const OLD: Duration = Duration::from_secs(24 * 60 * 60);
@@ -46,6 +49,14 @@ impl Temp {
         self._held.clear();
         let _ = std::fs::remove_dir_all(&self.path);
     }
+}
+
+/// Where leftovers of the whole PC wait, in case somebody wants them back. Next to the program for the same
+/// reason as the temp folder.
+pub fn kept(base: &Path) -> io::Result<Held> {
+    let path = base.join(KEPT);
+    create(&path, READABLE)?;
+    trust::hold_folder(&path).map_err(|e| io::Error::other(e.to_string()))
 }
 
 /// Removes the folders in it that nobody has touched for so long.

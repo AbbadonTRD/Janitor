@@ -5,4 +5,4 @@
 </script>
 
 <!-- Quiet way out of a result. Going on with anything else closes it as well. -->
-<button class="back" onclick={() => app.close()}><Glyph name="back" /><i>{t('back')}</i></button>
+<button class="back" onclick={() => app.close()}><Glyph name="back" />{t('back')}</button>

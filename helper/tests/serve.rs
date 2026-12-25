@@ -1,7 +1,8 @@
 //! What the helper refuses, whoever asks.
 
 use janitor_core::model::ProgramId;
-use janitor_helper::order::{read, write, Answer, Order, Refusal};
+use janitor_core::run::RestorePoint;
+use janitor_helper::order::{read, write, Answer, Keeping, Order, Refusal};
 use janitor_helper::serve::{serve, Life, Work};
 use janitor_removal::flow::Job;
 use janitor_removal::process::Look;
@@ -39,6 +40,13 @@ impl Work for Seen {
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
         self.0.borrow_mut().push(format!("install {id}"));
         Ok(Box::new(Busy))
+    }
+    fn keep(&self, backup: i64, what: &Keeping) -> Result<(), String> {
+        self.0.borrow_mut().push(format!("{backup} {what:?}"));
+        if matches!(what, Keeping::PutBack { .. }) { Err("taken".into()) } else { Ok(()) }
+    }
+    fn point(&self) -> RestorePoint {
+        RestorePoint::Exists
     }
 }
 
@@ -121,6 +129,51 @@ fn wrong_ids_never_reach_the_work() {
     }
 }
 
+fn keep(backup: i64, what: Keeping) -> Order {
+    Order::Keep { backup, what }
+}
+
+#[test]
+fn leftovers_are_named_and_never_shown_the_way_to() {
+    let (id, find) = (|| "hklm64:A".to_string(), || "0123456789abcdef".to_string());
+    let good = [
+        keep(5, Keeping::Remember { id: id() }),
+        keep(5, Keeping::PutAway { id: id(), find: find() }),
+        keep(5, Keeping::ClearEntry { id: id() }),
+        keep(5, Keeping::Forget),
+        keep(5, Keeping::PutBack { number: 3 }),
+        Order::Point,
+    ];
+    let (answers, seen) = talk(&long(), orders(&[&[Order::Begin][..], &good].concat()));
+    assert!(answers[1..5].iter().all(|a| *a == Answer::Done), "{answers:?}");
+    assert_eq!(answers[5], Answer::Stays { why: "taken".into() });
+    assert_eq!(answers[6], Answer::Point { point: RestorePoint::Exists });
+    assert_eq!(seen.len(), 5);
+
+    let mut bad = vec![keep(0, Keeping::Forget), keep(-5, Keeping::PutBack { number: 1 })];
+    for id in ["", "hkcu:Own", "store:App", r"hklm64:A\B", r"C:\Windows"] {
+        let id = || id.to_string();
+        bad.push(keep(5, Keeping::Remember { id: id() }));
+        bad.push(keep(5, Keeping::ClearEntry { id: id() }));
+        bad.push(keep(5, Keeping::PutAway { id: id(), find: find() }));
+    }
+    for find in ["", r"C:\Windows", "0123456789abcdeg", "0123456789abcdef0"] {
+        bad.push(keep(5, Keeping::PutAway { id: id(), find: find.into() }));
+    }
+    for order in bad {
+        let (answers, seen) = talk(&long(), orders(&[Order::Begin, order.clone()]));
+        assert!(matches!(answers[1], Answer::Refused { why: Refusal::Invalid }), "{order:?}");
+        assert!(seen.is_empty(), "{order:?}");
+    }
+
+    // Not outside of a run, and not while an uninstaller works.
+    let (answers, seen) = talk(&long(), orders(&good));
+    assert!(answers.iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Late })) && seen.is_empty());
+    let (answers, seen) = talk(&long(), orders(&[&[Order::Begin, remove("hklm64:B")][..], &good].concat()));
+    assert!(answers[2..].iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Busy })));
+    assert_eq!(seen, ["hklm64:B"]);
+}
+
 #[test]
 fn nothing_starts_outside_a_run_or_too_late() {
     let (answers, seen) = talk(&long(), orders(&[install("Git.Git"), remove("hklm64:A"), Order::Begin, Order::End, remove("hklm64:A"), install("Git.Git")]));
@@ -191,6 +244,8 @@ fn anything_else_ends_the_connection() {
         framed(r#"{"order":"update","id":"Git.Git","kind":"install"}"#),
         framed(r#"{"order":"install","id":"Git.Git","source":"other"}"#),
         framed(r#"{"order":"install","id":"Git.Git","override":"/x"}"#),
+        framed(r#"{"order":"keep","backup":5,"what":{"putAway":{"id":"hklm64:A","find":"0123456789abcdef","path":"C:\\x"}}}"#),
+        framed(r#"{"order":"keep","backup":5,"what":{"delete":{"path":"C:\\x"}}}"#),
         framed("nonsense"),
         u32::MAX.to_le_bytes().to_vec(),
         vec![1],

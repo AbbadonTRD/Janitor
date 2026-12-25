@@ -1,11 +1,12 @@
 //! Both sides look who is on the other end.
 
 use janitor_core::model::ProgramId;
-use janitor_core::run::{Live, Step};
+use janitor_core::run::{Live, RestorePoint, Step};
 use janitor_helper::client::Helper;
-use janitor_helper::order::Refusal;
+use janitor_helper::order::{Keeping, Refusal};
 use janitor_helper::pipe::{connect, is_name, is_program, Listener, Process};
 use janitor_helper::serve::{serve, Life, Work};
+use janitor_helper::trust;
 use janitor_removal::flow::Job;
 use janitor_removal::process::{Look, LOST};
 use std::io::{BufRead, BufReader};
@@ -117,6 +118,12 @@ impl Work for Fake {
     fn update(&self, _: &str) -> Result<Box<dyn Job>, Refusal> {
         Err(Refusal::Windows(-2147024891))
     }
+    fn keep(&self, backup: i64, _: &Keeping) -> Result<(), String> {
+        if backup == 5 { Ok(()) } else { Err("locked:a.dll".into()) }
+    }
+    fn point(&self) -> RestorePoint {
+        RestorePoint::Made
+    }
 }
 
 impl Job for Running {
@@ -164,6 +171,9 @@ fn the_app_sees_a_job_as_if_it_were_its_own() {
     // Dropped while it still runs, and the next one starts all the same.
     drop(helper.remove(&id("Mine")).unwrap());
     drop(helper.remove(&id("Mine")).unwrap());
+    assert_eq!(helper.keep(5, Keeping::Forget), Ok(()));
+    assert_eq!(helper.keep(6, Keeping::Forget), Err("locked:a.dll".into()));
+    assert_eq!(helper.point(), RestorePoint::Made);
     helper.end();
 
     // Once the helper is gone, a job is over and says why.
@@ -174,14 +184,18 @@ fn the_app_sees_a_job_as_if_it_were_its_own() {
     assert!(!job.look().running);
     assert_eq!(job.exit_code(), Some(LOST));
     assert!(!helper.begin());
+    assert_eq!(helper.keep(5, Keeping::Forget), Err("helperLost".into()));
+    assert_eq!(helper.point(), RestorePoint::Failed);
 }
 
-/// The real program, without rights and without a question of Windows.
+/// The real program, without a question of Windows. Without rights it does nothing, and with them it still
+/// refuses, because any account could swap it where it lies here.
 #[test]
-fn without_rights_it_does_nothing() {
+fn from_here_it_does_nothing() {
     let listener = Listener::new().unwrap();
     let program = Path::new(env!("CARGO_BIN_EXE_janitor-helper"));
     let mut child = Command::new(program).arg(listener.name()).spawn().unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(2));
+    let expected = if trust::is_administrator() { 3 } else { 2 };
+    assert_eq!(child.wait().unwrap().code(), Some(expected));
     assert!(listener.accept(child.id(), &|| false, WAIT).is_err());
 }

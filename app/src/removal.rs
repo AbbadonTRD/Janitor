@@ -10,10 +10,10 @@ use janitor_core::registry::Roots;
 use janitor_core::run::{Answer, Run};
 use janitor_helper::work::takes;
 use janitor_removal::flow::{new_run, recover, Flow, Timing};
-use janitor_removal::plan::Windows;
+use janitor_removal::plan::{needs_helper, Windows};
 use janitor_removal::preview::{self, Preview};
 use janitor_removal::system::{state, Administrator, System, Vault};
-use janitor_safety::backup::{Backups, Error};
+use janitor_safety::backup::Backups;
 use janitor_safety::search::Places;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,15 +25,26 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub struct Runs {
     current: Mutex<Option<Run>>,
     answers: Mutex<Option<Sender<Answer>>>,
+    /// Something short that is no run, by the backup it belongs to.
+    aside: Mutex<Option<i64>>,
     /// The person wants to close Janitor and is being asked what becomes of the run.
     pub closing: AtomicBool,
+}
+
+/// As long as it lives, no run begins and nothing else happens aside.
+pub struct Aside<'a>(&'a Runs);
+
+impl Drop for Aside<'_> {
+    fn drop(&mut self) {
+        *open(&self.0.aside) = None;
+    }
 }
 
 impl Runs {
     /// Only one run at a time. The answers of the person come through the channel.
     pub fn begin(&self, run: Run) -> Result<Receiver<Answer>, String> {
         let mut current = open(&self.current);
-        if current.as_ref().is_some_and(|run| !run.finished()) {
+        if current.as_ref().is_some_and(|run| !run.finished()) || self.is_aside() {
             return Err("busy".into());
         }
         let (send, answers) = channel();
@@ -46,7 +57,21 @@ impl Runs {
     /// Does something short while no run is going on, and lets none begin meanwhile.
     pub fn alone<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
         let current = open(&self.current);
-        (!current.as_ref().is_some_and(|run| !run.finished())).then(work)
+        (!current.as_ref().is_some_and(|run| !run.finished()) && !self.is_aside()).then(work)
+    }
+
+    /// The same for something that may wait for Windows. The page can go on asking meanwhile.
+    pub fn aside(&self, id: i64) -> Option<Aside<'_>> {
+        self.alone(|| *open(&self.aside) = Some(id)).map(|()| Aside(self))
+    }
+
+    pub fn is_aside(&self) -> bool {
+        open(&self.aside).is_some()
+    }
+
+    /// Whether the page still shows a run, over or not.
+    pub fn is_shown(&self) -> bool {
+        open(&self.current).is_some()
     }
 
     pub fn going_on(&self) -> bool {
@@ -59,9 +84,10 @@ impl Runs {
         }
     }
 
-    /// Whether this very run goes on. The next one can begin right after it.
+    /// Whether this very run goes on, or something aside. The next one can begin right after it.
     pub fn is_on(&self, id: i64) -> bool {
-        open(&self.current).as_ref().is_some_and(|run| run.id == id && !run.finished())
+        let run = open(&self.current).as_ref().is_some_and(|run| run.id == id && !run.finished());
+        run || *open(&self.aside) == Some(id)
     }
 
     pub fn end(&self, id: i64) {
@@ -94,10 +120,7 @@ impl Vault for Kept {
     }
 
     fn clear_entry(&self, id: i64, program: &ProgramId) -> Result<(), String> {
-        self.0.clear_entry(id, program).map_err(|e| match e {
-            Error::NeedsHelper => "needsSetup".into(),
-            e => e.to_string(),
-        })
+        self.0.clear_entry(id, program).map_err(|e| e.code())
     }
 }
 
@@ -134,7 +157,7 @@ pub fn start_remove(handle: AppHandle, app: State<App>, runs: State<Runs>, ids: 
     let answers = runs.begin(run.clone())?;
     crate::outside::watch(&handle, id);
     std::thread::spawn(move || {
-        let Ok(helper) = helper::ask(&handle, &run, programs.iter().any(takes)) else { return };
+        let Ok(helper) = helper::ask(&handle, &run, programs.iter().any(|p| needs_helper(p) || takes(p))) else { return };
         let world = System {
             context: Context::system(),
             vault: Kept(backups()),
@@ -149,6 +172,7 @@ pub fn start_remove(handle: AppHandle, app: State<App>, runs: State<Runs>, ids: 
         };
         flow.remove(run, &programs);
         if let Some(helper) = helper {
+            crate::leftovers::sweep(&handle, &helper);
             helper.end();
         }
         handle.state::<Runs>().end(id);
@@ -222,4 +246,22 @@ pub fn now() -> (i64, String) {
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
     );
     (id, at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn something_aside_and_a_run_keep_out_of_each_others_way() {
+        let runs = Runs::default();
+        let aside = runs.aside(5).unwrap();
+        assert!(runs.is_on(5) && !runs.is_on(6) && !runs.going_on() && !runs.is_shown());
+        assert!(runs.aside(6).is_none() && runs.alone(|| ()).is_none());
+        assert_eq!(runs.begin(new_run(6, String::new(), &[])).err(), Some("busy".into()));
+        drop(aside);
+        assert!(!runs.is_aside() && runs.alone(|| ()).is_some());
+        runs.begin(new_run(6, String::new(), &[])).unwrap();
+        assert!(runs.aside(5).is_none() && runs.going_on() && runs.is_shown());
+    }
 }

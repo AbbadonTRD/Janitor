@@ -19,6 +19,8 @@ const DARK: Color = Color(0x22, 0x24, 0x26, 0xff);
 const LIGHT: Color = Color(0xe3, 0xe6, 0xe8, 0xff);
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 const SHOW_AT_THE_LATEST: Duration = Duration::from_secs(3);
+/// Someone who does not answer Windows must not keep Janitor alive for ever.
+const ASIDE_AT_MOST: Duration = Duration::from_secs(120);
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let state = place(app.state::<App>().settings().window, &screens(app));
@@ -49,6 +51,18 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             if runs.going_on() && !runs.closing.swap(true, Ordering::Relaxed) {
                 api.prevent_close();
                 let _ = own.emit("closing", ());
+            } else if runs.is_aside() {
+                // Short, and better finished than cut off.
+                api.prevent_close();
+                let _ = own.hide();
+                let own = own.clone();
+                std::thread::spawn(move || {
+                    let start = Instant::now();
+                    while own.state::<Runs>().is_aside() && start.elapsed() < ASIDE_AT_MOST {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    let _ = own.destroy();
+                });
             }
         }
         _ => {}

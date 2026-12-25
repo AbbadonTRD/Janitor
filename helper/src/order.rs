@@ -1,7 +1,7 @@
 //! Everything the two sides can say to each other.
 
 use janitor_core::model::{ProgramId, Root};
-use janitor_core::run::Live;
+use janitor_core::run::{Live, RestorePoint};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
@@ -21,6 +21,10 @@ pub enum Order {
     Update { id: String },
     /// Installs a package of winget for the whole PC, only from its own source.
     Install { id: String },
+    /// Something with the leftovers of the whole PC. They belong to one backup of the app.
+    Keep { backup: i64, what: Keeping },
+    /// A restore point of Windows.
+    Point,
     /// The app does not wait any longer for what was started last, for example because it left a
     /// program running.
     LetGo,
@@ -28,6 +32,40 @@ pub enum Order {
     Look,
     Show,
     Stop,
+}
+
+/// Never says where something lies. The helper knows that itself, or it does not do it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum Keeping {
+    /// Writes down what nobody can tell any more once the program is gone.
+    Remember { id: String },
+    /// Puts one of its own finds aside, named by its mark.
+    PutAway { id: String, find: String },
+    /// Takes an entry out of the uninstall list whose program is gone.
+    ClearEntry { id: String },
+    PutBack { number: u32 },
+    /// The backup is gone, and with it all of this.
+    Forget,
+}
+
+impl Keeping {
+    fn is_valid(&self) -> bool {
+        match self {
+            Self::Remember { id } | Self::ClearEntry { id } => program_id(id).is_some(),
+            Self::PutAway { id, find } => program_id(id).is_some() && is_mark(find),
+            Self::PutBack { .. } | Self::Forget => true,
+        }
+    }
+}
+
+fn is_mark(text: &str) -> bool {
+    text.len() == 16 && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Whether both make sense at all.
+pub fn is_keeping(backup: i64, what: &Keeping) -> bool {
+    backup > 0 && what.is_valid()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +76,9 @@ pub enum Answer {
     Shown { yes: bool },
     #[serde(rename_all = "camelCase")]
     Look { running: bool, idle_ms: u64, window: bool, code: Option<u32>, live: Option<Live> },
+    /// Everything lies where it was, with a code that says why.
+    Stays { why: String },
+    Point { point: RestorePoint },
     Refused { why: Refusal },
 }
 

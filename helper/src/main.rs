@@ -35,7 +35,8 @@ fn run() -> Result<(), i32> {
     let mut arguments = std::env::args().skip(1);
     let (Some(name), None) = (arguments.next(), arguments.next()) else { return Err(4) };
 
-    let temp = Temp::new(me.parent().ok_or(5)?).map_err(|_| 5)?;
+    let home = me.parent().ok_or(5)?.to_path_buf();
+    let temp = Temp::new(&home).map_err(|_| 5)?;
     let path = temp.path.clone();
     let temp = Arc::new(Mutex::new(temp));
     let life = Arc::new(Life::new(STAYS, MOST));
@@ -74,7 +75,7 @@ fn run() -> Result<(), i32> {
             }
         });
         // It ends when the app lets go of the line, whether on purpose or not.
-        let _ = serve(&mut line, &Machine { temp: path.clone() }, &life);
+        let _ = serve(&mut line, &Machine { temp: path.clone(), home }, &life);
         Ok(())
     });
     clear();

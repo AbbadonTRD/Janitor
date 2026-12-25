@@ -1,5 +1,6 @@
 //! Everything in a temp folder and below `HKCU\Software\JanitorTest`.
 
+use janitor_helper::{APP, KEPT};
 use janitor_setup::place::{Failure, File, Place, FILES, REMOVER};
 use std::path::Path;
 use tempfile::TempDir;
@@ -148,15 +149,47 @@ fn never_uses_a_folder_that_anybody_can_change() {
 fn removes_only_what_it_brought() {
     let pc = Pc::new();
     pc.place(fine).install(&files("one"), true, "0.1.0", &mut |_| {}).unwrap();
-    pc.place(fine).remove(&mut |_| {}).unwrap();
+    pc.place(fine).remove(false, &mut |_| {}).unwrap();
     assert!(!pc.dir.path().join("Janitor").exists());
     assert!(pc.names("menu").is_empty() && pc.names("desktop").is_empty());
     assert_eq!(pc.entry("DisplayName"), None);
 
     pc.place(fine).install(&files("one"), false, "0.1.0", &mut |_| {}).unwrap();
     std::fs::write(pc.dir.path().join(r"Janitor\notes.txt"), "mine").unwrap();
-    pc.place(fine).remove(&mut |_| {}).unwrap();
+    pc.place(fine).remove(false, &mut |_| {}).unwrap();
     assert_eq!(pc.names("Janitor"), ["notes.txt"]);
+}
+
+/// What the helper cleared away of the whole PC is part of the backups, and the person decides about those.
+#[test]
+fn what_was_cleared_away_stays_unless_everything_goes() {
+    let pc = Pc::new();
+    let kept = pc.dir.path().join("Janitor").join(KEPT);
+    let elsewhere = pc.dir.path().join("elsewhere");
+    let install = || {
+        pc.place(fine).install(&files("one"), false, "0.1.0", &mut |_| {}).unwrap();
+        std::fs::create_dir_all(kept.join("7")).unwrap();
+        std::fs::write(kept.join("7").join("part"), "x").unwrap();
+    };
+    install();
+    pc.place(fine).remove(false, &mut |_| {}).unwrap();
+    assert!(kept.join("7").join("part").exists());
+    assert!(!pc.dir.path().join("Janitor").join(APP).exists());
+
+    install();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("mine"), "x").unwrap();
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([kept.join("way"), elsewhere.clone()]).output();
+    assert!(made.unwrap().status.success());
+    pc.place(fine).remove(true, &mut |_| {}).unwrap();
+    assert!(!pc.dir.path().join("Janitor").exists());
+    assert!(elsewhere.join("mine").exists());
+
+    // Nothing in it is nothing to keep.
+    pc.place(fine).install(&files("one"), false, "0.1.0", &mut |_| {}).unwrap();
+    std::fs::create_dir_all(&kept).unwrap();
+    pc.place(fine).remove(false, &mut |_| {}).unwrap();
+    assert!(!pc.dir.path().join("Janitor").exists());
 }
 
 #[test]
@@ -166,7 +199,7 @@ fn does_not_begin_to_remove_while_janitor_runs() {
     use std::os::windows::fs::OpenOptionsExt;
     let app = pc.dir.path().join(r"Janitor\janitor.exe");
     let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(app).unwrap();
-    assert_eq!(pc.place(fine).remove(&mut |_| {}), Err(Failure::Open));
+    assert_eq!(pc.place(fine).remove(false, &mut |_| {}), Err(Failure::Open));
     drop(held);
     assert_eq!(pc.names("Janitor"), sorted());
     assert_eq!(pc.names("menu"), ["Janitor.lnk"]);
@@ -185,7 +218,7 @@ fn removes_itself_while_it_runs() {
         .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    let result = pc.place(fine).remove(&mut |_| {});
+    let result = pc.place(fine).remove(false, &mut |_| {});
     let left = (pc.dir.path().join("Janitor").exists(), pc.names("waiting").len());
     running.kill().unwrap();
     running.wait().unwrap();
@@ -197,6 +230,6 @@ fn what_is_gone_already_does_not_stand_in_the_way() {
     let pc = Pc::new();
     pc.place(fine).install(&files("one"), false, "0.1.0", &mut |_| {}).unwrap();
     std::fs::remove_dir_all(pc.dir.path().join("Janitor")).unwrap();
-    pc.place(fine).remove(&mut |_| {}).unwrap();
+    pc.place(fine).remove(false, &mut |_| {}).unwrap();
     assert_eq!(pc.entry("DisplayName"), None);
 }

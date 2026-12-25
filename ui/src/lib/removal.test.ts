@@ -4,7 +4,7 @@ import type { Guide, PreviewItem, RemovePreview } from '../bridge/types.ts';
 import { again, isOver, itemState, note, progress, screen, steps } from './removal.ts';
 
 const item = (id: string, more: Partial<PreviewItem> = {}): PreviewItem => ({ id, removal: 'silent', settingsKb: null, running: [], asksAgain: false, games: [], blocked: null, ...more });
-const preview = (items: PreviewItem[], more: Partial<RemovePreview> = {}): RemovePreview => ({ items, windows: 0, neededKb: 0, freeKb: 1, asksWindows: false, ...more });
+const preview = (items: PreviewItem[], more: Partial<RemovePreview> = {}): RemovePreview => ({ items, windows: 0, neededKb: 0, freeKb: 1, asksWindows: false, restorePoint: false, ...more });
 const join = (names: string[]) => names.join('+');
 const all = (p: RemovePreview) => steps(p, (id) => id.toUpperCase(), join, 'Yes', (kb) => `${kb} KB`);
 /** The first step without settings is always the same. */
@@ -44,6 +44,8 @@ test('a single program needs no number', () => {
 test('what is blocked is no step', () => {
   expect(plan(preview([item('a', { blocked: 'needsSetup' }), item('b')]))).toEqual([['stepSilent', { n: 1 }]]);
   expect(plan(preview([item('a', { blocked: 'needsSetup' })], { asksWindows: true }))).toEqual([]);
+  // Windows makes its point after the backup and before the first program.
+  expect(plan(preview([item('b')], { asksWindows: true, restorePoint: true })).map(([key]) => key)).toEqual(['stepAsk', 'stepPoint', 'stepSilentIt']);
 });
 
 test('every code of the plan has a sentence, others show themselves', () => {

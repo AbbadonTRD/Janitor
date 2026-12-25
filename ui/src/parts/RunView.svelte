@@ -1,13 +1,16 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Run } from '../bridge/types.ts';
   import { join } from '../lib/format.ts';
   import { market } from '../lib/market.svelte.ts';
-  import { again, isOver, itemState, note, saysItAll, screen, type Action } from '../lib/removal.ts';
+  import { again, isGone, isOver, itemState, note, saysItAll, screen, type Action } from '../lib/removal.ts';
   import { app, type Queued } from '../lib/state.svelte.ts';
   import { t } from '../texts/index.svelte.ts';
   import Back from './Back.svelte';
   import Helper from './Helper.svelte';
   import ItemMark from './ItemMark.svelte';
+  import Leftovers from './Leftovers.svelte';
+  import LeftoversDo from './LeftoversDo.svelte';
   import ReportThis from './ReportThis.svelte';
   import RunLine from './RunLine.svelte';
   import Track from './Track.svelte';
@@ -19,6 +22,13 @@
   const name = $derived(run.items[run.current ?? 0]?.name ?? '');
   const failed = $derived(again(run));
   const next = $derived(over && (app.queue.length > 0 || failed.length > 0));
+
+  /** What the programs left behind comes last, once nothing else has to go on. */
+  const looksBack = $derived(over && !next && run.kind === 'remove' && run.backup !== null && run.items.some(isGone));
+  $effect(() => {
+    const { backup } = run;
+    if (looksBack && backup !== null) untrack(() => app.left.show(backup));
+  });
 
   /** Cancelling now could leave something half done. */
   let sure = $state(false);
@@ -93,21 +103,29 @@
       {#if failed.length}<button class={['button', { main: !app.queue.length }]} aria-disabled={app.starting || undefined} onclick={() => app.starting || app.retry(market.begin)}>{t('tryAgain')}</button>{/if}
     </div>
     {#if app.starting}<p class="small">{t('liveStart')}</p>{:else}<Back />{/if}
+    <ReportThis {run} />
   {/if}
 </div>
 
+{#snippet rows()}
+  {#each run.items as item, i (item.id)}
+    <li class={{ current: i === run.current }} aria-current={i === run.current ? 'step' : undefined}>
+      <b>{item.name}</b>
+      <ItemMark state={item.state} />
+      <span>{t(itemState(item, run))}{#if item.note && i !== run.current}. {t(...note(item.note, run.kind))}{/if}</span>
+    </li>
+  {/each}
+{/snippet}
+
 <!-- The title names a single one already. -->
-{#if app.queue.length || (over ? !saysItAll(run) : run.items.length > 1)}
+{#if looksBack}
+  <div class="body result">
+    {#if !saysItAll(run)}<ul class="run">{@render rows()}</ul>{/if}
+    <Leftovers />
+  </div>
+{:else if app.queue.length || (over ? !saysItAll(run) : run.items.length > 1)}
   <ul class="body run" bind:this={list}>
-    {#if over ? !saysItAll(run) : run.items.length > 1}
-      {#each run.items as item, i (item.id)}
-        <li class={{ current: i === run.current }} aria-current={i === run.current ? 'step' : undefined}>
-          <b>{item.name}</b>
-          <ItemMark state={item.state} />
-          <span>{t(itemState(item, run))}{#if item.note && i !== run.current}. {t(...note(item.note, run.kind))}{/if}</span>
-        </li>
-      {/each}
-    {/if}
+    {#if over ? !saysItAll(run) : run.items.length > 1}{@render rows()}{/if}
     {#each app.queue as waiting (waiting)}
       <li>
         <b>{t(LATER[waiting.kind], { n: waiting.ids.length })}</b>
@@ -116,4 +134,11 @@
     {/each}
   </ul>
 {/if}
-{#if over}<div class="do">{#if !next}<Back />{/if}<ReportThis {run} /></div>{/if}
+<!-- With something to go on with, all of this stands above the list. -->
+{#if over && !next}
+  <div class="do">
+    {#if looksBack}<LeftoversDo />{/if}
+    {#if !app.left.clearing}<Back />{/if}
+    <ReportThis {run} />
+  </div>
+{/if}

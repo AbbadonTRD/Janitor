@@ -5,7 +5,7 @@ use janitor_core::location::Protected;
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Program, ProgramId, Removal, Root};
 use janitor_core::registry::{read_one, Branch, Roots};
-use janitor_core::run::{Answer, ItemState, Run, RunPhase};
+use janitor_core::run::{Answer, ItemState, RestorePoint, Run, RunPhase};
 use janitor_removal::flow::{new_run, recover, Flow, State, Timing, World};
 use janitor_removal::plan::Windows;
 use janitor_removal::system::{state, System, Vault};
@@ -264,11 +264,13 @@ fn one_command_removes_all_that_share_it() {
     let key = CURRENT_USER.create(format!(r"{}\B", pc.root)).unwrap();
     key.set_string("UninstallString", a.command.as_ref().unwrap()).unwrap();
     let list = [pc.program("A"), pc.program("B")];
-    let mut starts = 0;
+    let (mut starts, mut was_there) = (0, false);
     let run = pc.run(&list, |run, answer| {
-        if run.guide.as_ref().is_some_and(|g| g.covers.len() == 2) {
-            starts += 1;
+        // It says so again when nothing has happened for a while, that is no second start.
+        if run.guide.as_ref().is_some_and(|g| g.covers.len() == 2 && !g.quiet) {
+            starts += usize::from(!was_there);
         }
+        was_there = run.guide.is_some();
         if run.items.iter().any(|i| i.state == ItemState::StillThere) {
             answer.send(Answer::Skip).unwrap();
         }
@@ -385,6 +387,13 @@ fn what_the_helper_starts_is_not_started_again() {
     }
     struct Helps;
     impl Administrator for Helps {
+        fn remember(&self, _: i64, _: &ProgramId) {}
+        fn clear_entry(&self, _: i64, id: &ProgramId) -> Result<(), String> {
+            Err(format!("helper:{}", id.name))
+        }
+        fn restore_point(&self) -> RestorePoint {
+            RestorePoint::Off
+        }
         fn remove(&self, id: &ProgramId) -> Option<Result<Box<dyn Job>, StartError>> {
             Some(match id.name.as_str() {
                 "Lost" => Err(StartError::Windows(windows::core::HRESULT(LOST as i32).into())),
@@ -401,4 +410,8 @@ fn what_the_helper_starts_is_not_started_again() {
     p.id.name = "Lost".into();
     let Err(StartError::Windows(e)) = world.start(&p, &step) else { panic!() };
     assert_eq!(start_note(&e), "helperLost");
+    // It also clears the entry, not the backup of the account.
+    let run = new_run(1, String::new(), &[]);
+    assert_eq!(world.clear_entry(&run, &p), Err("helper:Lost".into()));
+    assert_eq!((world.may_use_helper(), world.restore_point()), (true, Some(RestorePoint::Off)));
 }

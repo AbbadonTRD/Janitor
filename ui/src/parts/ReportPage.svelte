@@ -29,6 +29,13 @@
     </div>
     {#if report.trouble === 'pictureFailed'}<p class="notice" role="alert">{t('pictureFailed')}</p>{/if}
 
+    {#if report.sends}
+      <h2><label for="contact">{t('reportContact')}</label></h2>
+      <p id="contact-hint">{t('reportContactHint')}</p>
+      <!-- The browser inside Janitor must not remember it either. -->
+      <input id="contact" type="text" aria-describedby="contact-hint" maxlength="120" autocomplete="off" spellcheck="false" bind:value={report.contact} />
+    {/if}
+
     <h2>{t('reportDetails')}</h2>
     <p>{t('reportDetailsHint')}</p>
     <label class="along"><input type="checkbox" bind:checked={report.details} onchange={() => report.touch()} />{t('sendDetails')}</label>

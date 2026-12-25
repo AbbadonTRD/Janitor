@@ -24,6 +24,8 @@ pub struct Preview {
     pub free_kb: u64,
     /// Windows will ask for permission before anything happens.
     pub asks_windows: bool,
+    /// Windows is asked for a restore point after the backup. Only the helper can do that.
+    pub restore_point: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -60,14 +62,14 @@ pub fn preview(
     free_kb: u64,
 ) -> Preview {
     let open = running();
-    let taken = |p: &Program| needs_administrator(p) && helper.is_some_and(|h| (h.takes)(p));
+    let taken = |p: &Program| needs_administrator(p) && helper.is_some_and(|h| needs_helper(p) || (h.takes)(p));
     let mut free_to_go = Vec::new();
     let items: Vec<Item> = chosen
         .iter()
         .map(|p| {
             let blocked = match step(p) {
                 Err(refusal) => Some(refusal.code()),
-                Ok(_) if needs_helper(p) => Some("needsSetup"),
+                Ok(_) if needs_helper(p) && helper.is_none() => Some("needsSetup"),
                 Ok(_) => None,
             };
             if blocked.is_none() {
@@ -89,6 +91,7 @@ pub fn preview(
         needed_kb: items.iter().filter(|i| i.blocked.is_none()).filter_map(|i| i.settings_kb).sum(),
         windows: steps.iter().filter(|g| g.step.has_window()).count(),
         asks_windows: helper.is_some_and(|h| h.asks) && free_to_go.iter().any(taken),
+        restore_point: free_to_go.iter().any(taken),
         free_kb,
         items,
     }

@@ -9,6 +9,7 @@ pub mod order;
 pub mod pipe;
 pub mod msi;
 pub mod place;
+pub mod point;
 pub mod serve;
 pub mod trust;
 pub mod work;
@@ -16,3 +17,5 @@ pub mod work;
 /// File name of the helper and of the only program it obeys. Both lie in the same folder.
 pub const HELPER: &str = "janitor-helper.exe";
 pub const APP: &str = "janitor.exe";
+/// Folder next to them for the leftovers of the whole PC.
+pub const KEPT: &str = "Kept";

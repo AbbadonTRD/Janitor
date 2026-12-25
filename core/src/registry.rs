@@ -3,6 +3,7 @@
 //! Reads uninstall entries. Opens every key read-only.
 
 use crate::model::{ProgramId, RawEntry, Root};
+use serde::{Deserialize, Serialize};
 use windows::core::{HRESULT, HSTRING};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
@@ -11,7 +12,7 @@ use windows_registry::{Key, Type, Value, CURRENT_USER, LOCAL_MACHINE};
 const UNINSTALL: &str = r"Microsoft\Windows\CurrentVersion\Uninstall";
 
 /// A key below HKLM (`machine`) or HKCU.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Branch {
     pub machine: bool,
     pub path: String,

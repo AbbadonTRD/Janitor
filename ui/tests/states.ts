@@ -3,7 +3,7 @@ import type { Fixture } from '../src/bridge/fixture.ts';
 import type { CatalogApp } from '../src/bridge/types.ts';
 import rules from '../../rules/apps.json' with { type: 'json' };
 import { send } from './helpers';
-import { runItem, sample, sampleJunk, sampleRun, sampleUpdate, sampleBackup, sampleDevice, savedProgram } from './samples';
+import { runItem, sample, sampleJunk, sampleRun, sampleUpdate, sampleBackup, sampleDevice, sampleFind, savedProgram } from './samples';
 
 const kb = 1024;
 export const programs = [
@@ -105,13 +105,33 @@ const past = [
     current: null,
     items: [runItem('Alpha', { state: 'done' }), runItem('Notes of the Whole Team', { state: 'done' }), runItem('Sound Panel', { state: 'done' }), runItem('Paint Box', { state: 'failed', note: 'exit:1603' })],
     backup: 3,
+    restorePoint: 'made',
     alsoGone: ['Space Farm'],
   }),
   sampleRun({ id: 2, kind: 'update', at: '2026-12-14T08:12:00', phase: 'done', current: null, backup: null, items: [runItem('Webber', { state: 'done', from: '5.1', to: '5.2' }), runItem('Tool 5', { state: 'failed', note: 'offline' })] }),
   sampleRun({ id: 1, kind: 'install', at: '2026-11-30T21:03:00', phase: 'done', current: null, backup: null, items: [runItem('Webber', { state: 'done' })] }),
 ];
 const saved = [savedProgram('Alpha'), savedProgram('Notes of the Whole Team', { installed: false }), savedProgram('Sound Panel', { restored: true })];
-const historyFixture: Fixture = { history: past, backups: [sampleBackup({ id: 3, at: past[0]!.at, programs: saved })] };
+const cleared = [
+  { program: 'hkcu:sound panel', kind: 'folder' as const, path: 'C:\\Program Files\\Sound Panel', kb: 12 * kb },
+  { program: 'hkcu:sound panel', kind: 'key' as const, path: 'HKCU\\Software\\Sound Panel', kb: 1 },
+];
+const historyFixture: Fixture = { history: past, backups: [sampleBackup({ id: 3, at: past[0]!.at, programs: saved, cleared })] };
+const finds = [
+  sampleFind('C:\\Program Files\\North Wind Audio\\Sound Panel', { machine: true, kb: 140 * kb }),
+  sampleFind('C:\\Users\\Sample\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sound Panel.lnk', { kind: 'shortcut', kb: 1, why: 'starts:SoundPanelServiceHost.exe' }),
+  sampleFind('HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\Sound Panel', { kind: 'autostart', kb: 0, why: 'starts:SoundPanelServiceHost.exe', machine: true }),
+  sampleFind('C:\\Users\\Sample\\AppData\\Roaming\\Sound Panel', { group: 'settings', why: 'name', kb: 90 }),
+  sampleFind('HKCU\\Software\\North Wind Audio\\Sound Panel', { kind: 'key', group: 'settings', why: 'name', kb: 0 }),
+  sampleFind('C:\\ProgramData\\North Wind Audio', { group: 'unclear', why: 'similar', but: 'vendor:North Wind Audio', kb: 3 * kb }),
+  sampleFind('D:\\Recordings\\Sound Panel', { group: 'untouched', why: 'home', but: 'personal:first song.wav', kb: 900 * kb }),
+];
+const leftovers = { finds, asksWindows: true };
+const gone = sampleRun({ phase: 'done', current: null, items: [runItem('Sound Panel', { state: 'done' })] });
+const goneMore = sampleRun({ phase: 'done', current: null, items: [runItem('Sound Panel', { state: 'done' }), runItem('Paint Box', { state: 'failed', note: 'exit:1603' })] });
+const everyCode = ['home', 'named', 'installer', 'installerFolder', 'starts:a.exe', 'name', 'similar'];
+const everyBut = ['other:notes.txt', 'personal:cat.jpg', 'link:way', 'vendor:Maker', 'common', 'shared:Paint Box', 'unreadable', 'rights'];
+const everyStay = ['gone', 'taken', 'link:way', 'refused', 'stillThere', 'notInstalled', 'noBackup', 'noSettings', 'otherDrive', 'halfway:C:\\Users\\Sample\\AppData\\Local\\Old', 'denied', 'needsSetup', 'changed', 'locked:tool.exe'];
 const toHistory = async (page: Page) => {
   await section(page, HISTORY).click();
   await page.locator('.entry, .empty .button').first().waitFor();
@@ -143,6 +163,10 @@ const MAIN = '#right .button.main';
 const ready = (page: Page) => page.locator(`${MAIN}:not([aria-disabled])`).waitFor();
 
 /** Everything the right column can show, and how to get there. */
+const toSettings = (page: Page) => page.locator('#sections .last button').last().click();
+/** One has a name like a path, so it is wider than small windows. */
+export const MODELS = ['large:12b', 'small:4b', 'hub.example/SomebodyElse/Large-12B-Instruct-Somebody-Balanced:Q4_K_M'];
+
 export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promise<void> }> = {
   nothing: {},
   one: { go: async (page) => (await pick(page, 'Alpha'), ready(page)) },
@@ -347,6 +371,30 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
   },
   reportCrop: { go: photographed },
   reportPicture: { go: cropped },
+  reportSend: { fixture: { reportInfo: { sends: true } }, go: written },
+  reportSending: {
+    fixture: { reportInfo: { sends: true }, stuck: ['sendReport'] },
+    go: async (page) => {
+      await cropped(page);
+      await page.locator(MAIN).click();
+    },
+  },
+  reportSent: {
+    fixture: { reportInfo: { sends: true } },
+    go: async (page) => {
+      await written(page);
+      await page.locator(MAIN).click();
+      await page.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>('.report textarea')!.value);
+    },
+  },
+  reportNotSent: {
+    fixture: { reportInfo: { sends: true }, fail: { sendReport: 'offline' } },
+    go: async (page) => {
+      await cropped(page);
+      await page.locator(MAIN).click();
+      await page.locator('#right [role="alert"]').waitFor();
+    },
+  },
   reportOpened: {
     go: async (page) => {
       await cropped(page);
@@ -355,7 +403,64 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
     },
   },
   crashed: { fixture: { crashed: true }, go: (page) => page.locator('#right .notes .link').waitFor() },
+  leftovers: { fixture: { run: gone, leftovers }, go: (page) => page.locator('.find-row').first().waitFor() },
+  leftoversMore: { fixture: { run: goneMore, leftovers }, go: (page) => page.locator('.left summary').click() },
+  leftoversExplained: {
+    fixture: { run: gone, leftovers: { finds: finds.slice(5) }, settings: { ai: { service: 'claude', model: null } }, explained: { [finds[5]!.mark]: 'In diesem Ordner legt der Hersteller die Lizenzen aller seiner Programme ab. Ohne ihn fragt ein anderes Programm von ihm vielleicht neu nach dem Schlüssel.' } },
+    go: async (page) => {
+      await page.locator('.ask .link').click();
+      await page.locator('.said').waitFor();
+    },
+  },
+  leftoversTrouble: {
+    fixture: { run: gone, leftovers: { finds: finds.slice(5) }, settings: { ai: { service: 'ollama', model: null } }, fail: { explain: 'notRunning' } },
+    go: async (page) => {
+      await page.locator('.ask .link').click();
+      await page.locator('.ask .notice').waitFor();
+    },
+  },
+  leftoversNone: { fixture: { run: gone }, go: (page) => page.locator('.left p').waitFor() },
+  leftoversRestart: { fixture: { run: gone, leftovers: { restart: ['Sound Panel'] } }, go: (page) => page.locator('.left p').waitFor() },
+  leftoversFailed: { fixture: { run: gone, fail: { leftovers: 'noBackup' } }, go: (page) => page.locator('.left .link').waitFor() },
+  leftoversEvery: {
+    fixture: { run: gone, leftovers: { finds: [...everyCode.map((why, i) => sampleFind(`C:\\Sample\\Why ${i}`, { why })), ...everyBut.map((but, i) => sampleFind(`C:\\Sample\\But ${i}`, { but, group: 'unclear', why: 'similar' }))] } },
+    go: (page) => page.locator('.find-row').first().waitFor(),
+  },
+  leftoversAsks: {
+    fixture: { run: gone, leftovers, stuck: ['clear'] },
+    go: async (page) => {
+      await page.locator(MAIN).click();
+      await send(page, 'outside', { asks: { file: 'janitor-helper.exe' }, others: false });
+      await page.locator('#right .helper').waitFor();
+    },
+  },
+  leftoversCleared: {
+    fixture: {
+      run: gone,
+      leftovers: { finds: [...finds, ...everyStay.map((_, i) => sampleFind(`C:\\Sample\\Part ${i}`))] },
+      stayed: everyStay.map((note, i) => ({ path: `C:\\Sample\\Part ${i}`, note })),
+    },
+    go: async (page) => {
+      await page.locator(MAIN).click();
+      await page.locator('.left ul').first().waitFor();
+    },
+  },
+  leftoversRefused: {
+    fixture: { run: gone, leftovers, fail: { clear: 'busy' } },
+    go: async (page) => {
+      await page.locator(MAIN).click();
+      await page.locator('#right [role="alert"]').waitFor();
+    },
+  },
   history: { fixture: historyFixture, go: toHistory },
+  historyLeft: {
+    fixture: { ...historyFixture, leftovers },
+    go: async (page) => {
+      await toHistory(page);
+      await page.locator('#right .do .button').first().click();
+      await page.locator('.find-row').first().waitFor();
+    },
+  },
   historyUpdate: {
     fixture: historyFixture,
     go: async (page) => {
@@ -367,8 +472,8 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
     fixture: historyFixture,
     go: async (page) => {
       await toHistory(page);
-      await page.locator('#right .do .button').click();
-      await page.locator('#right [role="group"]').waitFor();
+      await page.locator('#right .do .button').last().click();
+      await page.locator('#right .do [role="group"]').waitFor();
     },
   },
   historyRefused: {
@@ -388,4 +493,27 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
   introSpace: { fixture: { settings: { introSeen: false } }, go: (page) => introStop(page, 5) },
   settings: { go: (page) => page.locator('#sections .last button').last().click() },
   settingsInRun: { fixture: { run: sampleRun() }, go: (page) => page.locator('#sections .last button').last().click() },
+  aiModels: { fixture: { models: MODELS, settings: { ai: { service: 'ollama', model: 'small:4b' } } }, go: toSettings },
+  aiModel: { fixture: { models: ['small:4b'], settings: { ai: { service: 'ollama', model: 'small:4b' } } }, go: toSettings },
+  aiLooking: { fixture: { stuck: ['aiModels'], settings: { ai: { service: 'ollama', model: null } } }, go: toSettings },
+  aiNotRunning: { fixture: { fail: { aiModels: 'notRunning' }, settings: { ai: { service: 'ollama', model: null } } }, go: toSettings },
+  aiNoKey: { fixture: { settings: { ai: { service: 'claude', model: null } } }, go: toSettings },
+  aiBadKey: {
+    fixture: { fail: { aiSaveKey: 'key' }, settings: { ai: { service: 'chatGpt', model: null } } },
+    go: async (page) => {
+      await toSettings(page);
+      await page.locator('.ai input').fill('half a page');
+      await page.keyboard.press('Enter');
+      await page.getByRole('alert').waitFor();
+    },
+  },
+  aiKey: { fixture: { keys: ['chatGpt'], settings: { ai: { service: 'chatGpt', model: null } } }, go: toSettings },
+  aiKeyAsk: {
+    fixture: { keys: ['claude'], settings: { ai: { service: 'claude', model: null } } },
+    go: async (page) => {
+      await toSettings(page);
+      await page.locator('.ai .buttons .button').click();
+      await page.locator('.ai .button.main').waitFor();
+    },
+  },
 };

@@ -47,7 +47,7 @@
   }
 
   let aside: HTMLElement;
-  const moment = $derived([app.shown, app.closing, app.space.cleaning, app.space.cleaned, app.history.list, app.report.whole, app.report.opened]);
+  const moment = $derived([app.shown, app.closing, app.space.cleaning, app.space.cleaned, app.history.list, app.report.whole, app.report.opened, app.report.number]);
   let before: unknown;
   // The button that was clicked is often gone with the next step. The focus then goes to the title.
   $effect(() => {

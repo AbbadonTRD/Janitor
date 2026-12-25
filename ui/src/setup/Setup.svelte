@@ -14,13 +14,18 @@
 
   let start = $state.raw<Start | null>(null);
   let programs = $state.raw<Programs | null>(null);
-  let page = $state<'start' | 'busy' | 'stopped' | 'end'>('start');
+  let page = $state<'start' | 'busy' | 'stopped' | 'report' | 'sent' | 'end'>('start');
   let phase = $state<'closing' | 'asking' | 'working'>('asking');
   let stopped = $state.raw<Stopped | null>(null);
   let desktop = $state(false);
   let keep = $state<'keep' | 'all'>('keep');
   let hidden = $state(false);
   let left = $state(false);
+  let details = $state('');
+  let contact = $state('');
+  let sending = $state(false);
+  let trouble = $state<Key | null>(null);
+  let number = $state('');
   /** What really happened, and how much of it the fill shows. */
   let done = $state(0);
   let shown = $state(0);
@@ -63,7 +68,7 @@
         ? ['stillOpen', 'stillOpenSay', 'retry']
         : stopped?.why === 'place'
           ? ['unsafe', 'unsafeSay', 'retry']
-          : ['failed', away ? 'failedRemove' : 'failedInstall', 'retry'],
+          : ['failed', away ? 'failedRemove' : stopped?.why === 'lost' ? 'lostInstall' : 'failedInstall', 'retry'],
   );
   const result = $derived.by((): [string, string] => {
     if (away) {
@@ -117,9 +122,35 @@
     } catch (e) {
       stopped = typeof e === 'object' && e !== null && 'why' in e ? (e as Stopped) : { why: 'windows', what: String(e) };
       // Janitor may have been opened or closed in the meantime.
-      start = await bridge.start().catch(() => start);
+      const next = await bridge.start().catch(() => start!);
+      // Taken off the list is not all there is to remove, so another try still removes.
+      start = away && next.mode === 'nothing' ? { ...start!, open: next.open } : next;
       await turn('stopped');
     }
+  }
+
+  const REFUSED: Record<string, Key> = { offline: 'notReached', busy: 'tooMany' };
+
+  /** Whoever cannot send it from here gets it filled in on GitHub. */
+  async function report() {
+    if (!start?.sends) return void bridge.report(work, stopped?.what ?? '');
+    trouble = null;
+    details = await bridge.reportDetails(work, stopped?.what ?? '');
+    await turn('report');
+  }
+  /** This button comes up where «Das melden» was, and the second half of a double click has not read anything. */
+  const inPublic = (e: MouseEvent) => e.detail < 2 && bridge.report(work, stopped?.what ?? '');
+  async function send() {
+    if (sending) return;
+    [sending, trouble] = [true, null];
+    try {
+      number = await bridge.sendReport(work, stopped?.what ?? '', contact.trim());
+      contact = '';
+      await turn('sent');
+    } catch (e) {
+      trouble = REFUSED[String(e)] ?? 'notTaken';
+    }
+    sending = false;
   }
 
   function hear(next: Phase) {
@@ -209,8 +240,25 @@
             {#if stopped?.what}<dl class="tall"><dt>{t('reason')}</dt><dd>{stopped.what}</dd></dl>{/if}
             <div class="foot">
               <button class="button main" onclick={go}>{@render shield()}{t(why[2])}</button>
-              {#if stopped?.why === 'windows'}<button class="button" onclick={() => bridge.report(work, stopped?.what ?? '')}>{t('report')}</button>{/if}
+              {#if stopped?.why === 'windows' || stopped?.why === 'lost'}<button class="button" onclick={report}>{t('report')}</button>{/if}
               <button class="button" onclick={bridge.close}>{t('cancel')}</button>
+            </div>
+          {:else if page === 'report'}
+            <h1 tabindex="-1" {@attach focus}>{t('report')}</h1>
+            {#if trouble}<p role="alert">{t(trouble)}</p>{:else}<p>{t('reportSay')}</p>{/if}
+            <pre>{details}</pre>
+            <label class="contact">{t('contact')}<input type="text" maxlength="120" autocomplete="off" spellcheck="false" bind:value={contact} /></label>
+            <div class="foot">
+              <button class="button main" aria-disabled={sending || undefined} onclick={send}>{t(sending ? 'sending' : 'send')}</button>
+              <button class="button" onclick={inPublic}>{t('inPublic')}</button>
+              <button class="button" onclick={() => turn('stopped')}>{t('back')}</button>
+            </div>
+          {:else if page === 'sent'}
+            <h1 tabindex="-1" {@attach focus}>{t('arrived')}</h1>
+            <p role="status">{t('arrivedSay', { x: number })}</p>
+            <div class="foot">
+              <button class="button main" onclick={bridge.close}>{t('close')}</button>
+              <button class="button" onclick={() => turn('stopped')}>{t('back')}</button>
             </div>
           {:else if page === 'end'}
             <h1 tabindex="-1" {@attach focus}>{result[0]}</h1>

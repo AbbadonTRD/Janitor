@@ -82,6 +82,8 @@ pub enum Step {
     Checking,
     /// The settings are copied into the backup.
     Saving,
+    /// Windows makes a restore point.
+    Point,
     /// The folder of the program gets smaller.
     Removing,
 }

@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod commands;
 mod devices;
 mod extras;
 mod helper;
+mod leftovers;
 mod outside;
 mod packages;
 mod removal;
@@ -56,14 +58,24 @@ fn main() {
             extras::list_backups,
             extras::restore_settings,
             extras::delete_backup,
+            extras::open_restore,
+            leftovers::leftovers,
+            leftovers::explain_leftovers,
+            leftovers::clear_leftovers,
+            leftovers::restore_leftovers,
             devices::devices,
             devices::check_devices,
             devices::open_device,
             report::report_info,
             report::crashed,
             report::open_report,
+            report::send_report,
             report::capture,
-            report::show_picture
+            report::show_picture,
+            ai::ai_models,
+            ai::ai_has_key,
+            ai::ai_save_key,
+            ai::ai_delete_key
         ])
         .setup(|app| {
             app.manage(crash);

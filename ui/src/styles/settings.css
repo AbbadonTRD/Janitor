@@ -112,7 +112,8 @@
   background: var(--accent);
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45);
 }
-.sliders input[type='text'] {
+.sliders input[type='text'],
+.ai input {
   width: 112px;
   height: 36px;
   padding: 0 12px;
@@ -120,4 +121,55 @@
   border: 1px solid var(--field-edge);
   background: var(--field);
   font-variant-numeric: tabular-nums;
+}
+
+/* Also stands on other pages, so it brings its own distances. */
+.ai,
+.ai form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+}
+.ai p {
+  max-width: 64ch;
+  margin: 0;
+  color: var(--muted);
+}
+.ai b {
+  color: var(--text);
+  font-weight: 600;
+}
+.ai p:focus {
+  outline: none;
+}
+.ai p.notice {
+  color: var(--text);
+}
+/* The question of parts/Confirm.svelte */
+.ai [role='group'] p {
+  margin-bottom: 12px;
+}
+/* Names of models can be longer than the window is wide. */
+.ai .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ai form {
+  grid-template-columns: minmax(0, 360px) auto;
+  gap: 6px 8px;
+}
+.ai form > :is(label, p) {
+  grid-column: 1 / -1;
+}
+.ai form p {
+  margin-bottom: 6px;
+}
+.ai input {
+  width: 100%;
+  height: 40px;
+}
+/* The eye of the browser. A key is pasted, there is nothing to read again. */
+.ai input::-ms-reveal {
+  display: none;
 }

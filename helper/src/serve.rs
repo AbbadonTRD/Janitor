@@ -1,7 +1,8 @@
 //! Answers one order after the other. Whoever is on the other end, it only does what stands here.
 
-use crate::order::{program_id, read, write, Answer, Order, Refusal};
+use crate::order::{is_keeping, program_id, read, write, Answer, Keeping, Order, Refusal};
 use janitor_core::model::ProgramId;
+use janitor_core::run::RestorePoint;
 use janitor_packages::run::is_id;
 use janitor_removal::flow::Job;
 use std::io::{self, Read, Write};
@@ -13,6 +14,9 @@ pub trait Work {
     fn remove(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal>;
     fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal>;
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal>;
+    /// Says with a code why something stays where it is.
+    fn keep(&self, backup: i64, what: &Keeping) -> Result<(), String>;
+    fn point(&self) -> RestorePoint;
 }
 
 /// How long the rights last: during a run, and a while after it for another try.
@@ -151,6 +155,17 @@ fn obey(order: Order, jobs: &mut Jobs, work: &dyn Work, life: &Life) -> Result<A
             *job = Some(work.install(&id)?);
             life.set_leaves(true);
             Ok(Answer::Done)
+        }
+        Order::Keep { backup, what } => {
+            free()?;
+            if !is_keeping(backup, &what) {
+                return Err(Refusal::Invalid);
+            }
+            Ok(work.keep(backup, &what).map_or_else(|why| Answer::Stays { why }, |()| Answer::Done))
+        }
+        Order::Point => {
+            free()?;
+            Ok(Answer::Point { point: work.point() })
         }
         Order::LetGo => {
             jobs.let_go();

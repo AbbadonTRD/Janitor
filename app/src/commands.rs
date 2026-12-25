@@ -10,7 +10,7 @@ use janitor_core::traits;
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -20,11 +20,19 @@ pub struct App {
     origin: Origin,
     refreshed: AtomicBool,
     reading: Mutex<()>,
+    /// Tells the newest reading that an even newer one is waiting.
+    outdated: Mutex<Arc<AtomicBool>>,
 }
 
 impl App {
     pub fn new((storage, origin): (Storage, Origin)) -> Self {
-        Self { storage: Mutex::new(storage), origin, refreshed: AtomicBool::new(false), reading: Mutex::new(()) }
+        Self {
+            storage: Mutex::new(storage),
+            origin,
+            refreshed: AtomicBool::new(false),
+            reading: Mutex::new(()),
+            outdated: Mutex::default(),
+        }
     }
 
     pub fn settings(&self) -> Settings {
@@ -67,17 +75,24 @@ pub fn refresh(app: AppHandle) {
     });
 }
 
-/// Finds out what changed since the list was saved. One after the other, never two at once.
+/// Finds out what changed since the list was saved. Never two at once, and the newest does not wait for the older ones:
+/// on a new PC measuring the folders takes minutes.
 pub fn read_again(app: &AppHandle) {
     let state = app.state::<App>();
+    let mine = Arc::new(AtomicBool::new(false));
+    let before = std::mem::replace(&mut *state.outdated.lock().unwrap_or_else(PoisonError::into_inner), mine.clone());
+    before.store(true, Ordering::Relaxed);
     let _one = state.reading.lock().unwrap_or_else(PoisonError::into_inner);
+    if mine.load(Ordering::Relaxed) {
+        return;
+    }
     let old = lock(&state.storage).programs();
     let start = Instant::now();
     let step = |stage: &str, done: usize, total: usize| {
         let milliseconds = start.elapsed().as_millis() as u64;
         app.emit("reading", json!({ "stage": stage, "done": done, "total": total, "milliseconds": milliseconds }))
     };
-    run(old, &RealSources(Context::system()), &state.storage, &mut |message| {
+    run(old, &RealSources(Context::system(), mine), &state.storage, &mut |message| {
         let _ = match message {
             Message::Step { stage, done, total } => step(
                 match stage {

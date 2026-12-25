@@ -36,6 +36,7 @@ export function steps(preview: RemovePreview, name: (id: string) => string, join
   else out.push({ glyph: 'backup', title: ['stepSave'], text: without.length ? ['stepSaveSome', { g, L: join(without) }] : ['stepSaveText', { g }] });
   // One question at the start comes before the backup, the others belong to single programs.
   if (questions) out.splice(preview.asksWindows ? 0 : 1, 0, { glyph: 'ask', title: ['stepAsk', { b: yes }], text: ['stepAskText', { n: questions }], yours: true });
+  if (preview.restorePoint) out.push({ glyph: 'backup', title: ['stepPoint'], text: ['stepPointText'] });
   if (own.length && own.length <= 2 && windows === own.length) out.push(...own.map((x): Step => ({ glyph: 'window', yours: true, title: ['stepWindow', { x }], text: ['stepWindowText'] })));
   else if (own.length) out.push({ glyph: 'window', yours: true, title: ['stepWindows', { n: windows }], text: [windows === 1 ? 'stepShared' : 'stepWindowsText', { L: join(own) }] });
   if (steam.length) out.push({ glyph: 'window', yours: true, title: ['stepSteam', { n: steam.length }], text: steam.length === 1 ? ['about', { x: steam[0]! }] : ['stepSteamText'] });
@@ -74,6 +75,16 @@ const NOTES: Record<string, { key: Key; bare?: true; valued?: Key }> = {
   offline: { key: 'noteOffline' },
   restartFirst: { key: 'noteRestartFirst' },
   notChecked: { key: 'noteNotChecked' },
+  gone: { key: 'noteGone' },
+  taken: { key: 'noteTaken' },
+  link: { key: 'noteLink', bare: true },
+  refused: { key: 'noteRefused' },
+  stillThere: { key: 'noteStillInstalled' },
+  notInstalled: { key: 'noteNotInstalled' },
+  noBackup: { key: 'noteNoBackup' },
+  noSettings: { key: 'noteNoSettings' },
+  otherDrive: { key: 'noteOtherDrive' },
+  halfway: { key: 'noteHalfway', bare: true },
   winget: { key: 'noteWinget', bare: true },
   needsOther: { key: 'noteNeedsOther' },
   installer: { key: 'noteInstaller' },
@@ -189,7 +200,7 @@ const SHOW_QUESTION: Action = { answer: 'showQuestion', label: 'showQuestion', m
 const SHOW: Action = { answer: 'showWindow', label: 'showWindow', main: true };
 
 const QUIET_OUTSIDE: Outside = { asks: null, others: false };
-const LIVE: Record<Live['step'], Key> = { preparing: 'livePreparing', downloading: 'liveDownloading', installing: 'liveInstalling', checking: 'liveChecking', saving: 'liveBackup', removing: 'liveRemoving' };
+const LIVE: Record<Live['step'], Key> = { preparing: 'livePreparing', downloading: 'liveDownloading', installing: 'liveInstalling', checking: 'liveChecking', saving: 'liveBackup', point: 'livePoint', removing: 'liveRemoving' };
 
 /** Another installation is in the way. Once ours has begun to do something, that is over. */
 const blocked = (run: Run, { others }: Outside): boolean =>

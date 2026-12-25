@@ -2,13 +2,13 @@
 .report h1 {
   margin-bottom: 8px;
 }
-.report :is(textarea, pre, img) {
+.report :is(textarea, pre, img, input[type='text']) {
   display: block;
   width: 100%;
   max-width: 640px;
   border-radius: 8px;
 }
-.report :is(textarea, pre) {
+.report :is(textarea, pre, input[type='text']) {
   margin: 0;
   padding: 12px 14px;
   border: 1px solid var(--field-edge);
@@ -21,6 +21,10 @@
   field-sizing: content;
   min-height: 118px;
   resize: none;
+}
+.report input[type='text'] {
+  height: 40px;
+  padding-block: 0;
 }
 .report textarea:focus {
   border-color: var(--accent-text);
@@ -137,8 +141,13 @@
   max-width: none;
 }
 .failed {
+  max-height: 100%;
+  overflow: auto;
   display: grid;
   justify-items: center;
   gap: 16px;
   text-align: center;
+}
+.failed pre {
+  text-align: left;
 }

@@ -34,6 +34,8 @@ fn main() {
             window::show_question,
             window::open_janitor,
             window::report,
+            window::report_details,
+            window::send_report,
             window::show
         ])
         .setup(move |app| {

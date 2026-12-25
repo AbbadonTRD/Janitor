@@ -41,16 +41,18 @@ fn counts_windows_and_space_only_for_what_can_go() {
     assert_eq!(asks, [true, false, false, false]);
     assert_eq!(without.items[0].games, ["hklm64:Steam App 2"]);
 
-    // One question at the start instead of one per program. A bare entry stays as it is.
+    // One question at the start instead of one per program, and a bare entry can go as well.
     let with = look(Some(&Rights { takes: &|_| true, asks: true }));
     assert!(with.items.iter().all(|i| !i.asks_again));
-    assert_eq!(with.items[3].blocked, Some("needsSetup"));
-    assert_eq!((with.windows, with.needed_kb, with.asks_windows), (3, 30, true));
+    assert_eq!(with.items[3].blocked, None);
+    assert_eq!((with.windows, with.needed_kb, with.asks_windows), (3, 40, true));
     // It is still there from the last run.
     assert!(!look(Some(&Rights { takes: &|_| true, asks: false })).asks_windows);
+    assert!(with.restore_point && !without.restore_point);
     // What it refuses asks on its own, and then the helper is not needed at all.
+    let look = |helper| preview(&chosen[..3], &all, &Windows::built_in(), helper, &|_| Some(10), 500);
     let refused = look(Some(&Rights { takes: &|_| false, asks: true }));
-    assert!(refused.items[0].asks_again && !refused.asks_windows);
+    assert!(refused.items[0].asks_again && !refused.asks_windows && !refused.restore_point);
 }
 
 #[test]

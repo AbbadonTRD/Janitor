@@ -1,7 +1,7 @@
 //! Puts Janitor in its place and takes it away again. Runs with administrator rights, so nothing in
 //! here listens to anybody: the files are in this program, and the places come from Windows.
 
-use janitor_helper::{trust, APP, HELPER};
+use janitor_helper::{trust, APP, HELPER, KEPT};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,6 +36,9 @@ pub enum Failure {
     /// A normal account could change the folder, so nothing with administrator rights may start there.
     #[error("not a safe place: {0}")]
     Place(String),
+    /// The other process ended in the middle of it, so nobody knows how far it came.
+    #[error("{0}")]
+    Lost(String),
     #[error("{0}")]
     Windows(String),
 }
@@ -221,7 +224,8 @@ impl Place<'_> {
     }
 
     /// The program itself goes first. If it does not, nothing has changed.
-    pub fn remove(&self, report: Report) -> Result<(), Failure> {
+    /// What the helper cleared away of the whole PC belongs to the backups and only goes with `all` of them.
+    pub fn remove(&self, all: bool, report: Report) -> Result<(), Failure> {
         if !self.folder.exists() {
             return Ok(self.forget()?);
         }
@@ -232,6 +236,8 @@ impl Place<'_> {
         }
         self.forget()?;
         let _ = std::fs::remove_dir_all(self.folder.join(TEMP));
+        let kept = self.folder.join(KEPT);
+        let _ = if all { std::fs::remove_dir_all(kept) } else { std::fs::remove_dir(kept) };
         // Everything else is gone by now, so this is no reason to call it a failure.
         let _ = self.remove_running(&self.folder.join(REMOVER));
         // Stays if somebody put something else into it.

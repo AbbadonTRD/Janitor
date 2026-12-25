@@ -3,7 +3,7 @@ import { runItem, sampleRun } from '../../tests/samples.ts';
 import type { ReportInfo } from '../bridge/types.ts';
 import { areaOf, body, frame, problems, quiet, remember, remembered, technical, titleOf, watched } from './report.ts';
 
-const info: ReportInfo = { version: '0.3.0', windows: 'Windows 11 25H2 (26300.1)', webview: '143.0', winget: 'v1.30.320', installed: true, log: ['19:56:44 Remove: started'], crash: null };
+const info: ReportInfo = { version: '0.3.0', windows: 'Windows 11 25H2 (26300.1)', webview: '143.0', winget: 'v1.30.320', installed: true, log: ['19:56:44 Remove: started'], crash: null, sends: false };
 
 describe('what may be read by anyone', () => {
   test('folders, addresses and quoted names stay out', () => {

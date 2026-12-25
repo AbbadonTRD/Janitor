@@ -2,7 +2,7 @@ mod common;
 use common::program;
 use janitor_core::model::Program;
 use janitor_core::run::{Run, RunKind, RunPhase};
-use janitor_core::storage::{Align, Brightness, Icon, Origin, Plate, Settings, Storage, WindowState};
+use janitor_core::storage::{AiChoice, AiService, Align, Brightness, Icon, Origin, Plate, Settings, Storage, WindowState};
 use rusqlite::Connection;
 use serde_json::json;
 use std::fs;
@@ -116,6 +116,13 @@ fn invalid_settings_are_rejected() {
         ("panes", json!({ "left": 196 })),
         ("align", json!("top")),
         ("installHelp", json!("no")),
+        ("ai", json!("claude")),
+        ("ai", json!({ "service": "other", "model": null })),
+        ("ai", json!({ "service": "ollama", "model": "" })),
+        ("ai", json!({ "service": "ollama", "model": "a\nb" })),
+        ("ai", json!({ "service": "ollama", "model": "a".repeat(300) })),
+        // The key has its place elsewhere, so it cannot get in here by mistake.
+        ("ai", json!({ "service": "claude", "model": null, "key": "sk-1" })),
     ] {
         assert!(s.set(key, &value).is_err(), "{key} {value}");
     }
@@ -128,6 +135,21 @@ fn invalid_settings_are_rejected() {
     assert!(s.settings().install_help);
     s.set("installHelp", &json!(false)).unwrap();
     assert!(!s.settings().install_help);
+}
+
+#[test]
+fn the_own_ai_is_off_until_somebody_chooses_one() {
+    let dir = tempdir().unwrap();
+    let (s, _) = Storage::open(dir.path());
+    assert_eq!(s.settings().ai, None);
+    s.set("ai", &json!({ "service": "ollama", "model": "gemma4:12b" })).unwrap();
+    let ollama = AiChoice { service: AiService::Ollama, model: Some("gemma4:12b".into()) };
+    assert_eq!(s.settings().ai, Some(ollama));
+    s.set("ai", &json!({ "service": "chatGpt", "model": null })).unwrap();
+    assert_eq!(s.settings().ai, Some(AiChoice { service: AiService::ChatGpt, model: None }));
+    assert_eq!(serde_json::to_value(s.settings()).unwrap()["ai"], json!({ "service": "chatGpt", "model": null }));
+    s.set("ai", &json!(null)).unwrap();
+    assert_eq!(s.settings().ai, None);
 }
 
 #[test]
@@ -156,7 +178,7 @@ fn a_file_of_version_1_keeps_everything() {
     drop(old);
     let (storage, origin) = Storage::open(dir.path());
     assert_eq!(origin, Origin::Existing);
-    assert_eq!(storage.settings().color, "teal");
+    assert_eq!((storage.settings().color.as_str(), storage.settings().ai), ("teal", None));
     storage.save_run(&run(7)).unwrap();
     drop(storage);
     let (storage, origin) = Storage::open(dir.path());

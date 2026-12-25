@@ -142,7 +142,8 @@ test('a waiting one can be taken back', async ({ page }) => {
 
 test('what failed can be tried again', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 600 });
-  await open(page, { programs, updates, run: over('failed', 'offline'), settings: en });
+  await open(page, { programs, updates, run: over('failed', 'needsOther'), settings: en });
+  await expect(right(page).getByRole('button', { name: 'Report this' })).toBeVisible();
   // Both ways out are there and none lies over the other.
   const [more, back] = [(await right(page).getByRole('button', { name: 'Try again' }).boundingBox())!, (await right(page).getByRole('button', { name: 'Back' }).boundingBox())!];
   expect(more.y + more.height <= back.y || more.x + more.width <= back.x || back.x + back.width <= more.x).toBe(true);

@@ -4,7 +4,7 @@
 use crate::plan::{groups, needs_helper, step, Group, Step, Windows};
 use crate::process::{start_note, Look, StartError, LOST};
 use janitor_core::model::{Program, ProgramId, Removal};
-use janitor_core::run::{Answer, Guide, ItemState, Live, Run, RunItem, RunKind, RunPhase, Step as Doing};
+use janitor_core::run::{Answer, Guide, ItemState, Live, RestorePoint, Run, RunItem, RunKind, RunPhase, Step as Doing};
 use janitor_core::size::folder_kb;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,6 +58,10 @@ pub trait World {
     /// Label of the button in Steam, if its language is known.
     fn steam_button(&self) -> Option<String>;
     fn may_use_helper(&self) -> bool;
+    /// An extra on top of our own backup. `None` if nobody here may make one.
+    fn restore_point(&self) -> Option<RestorePoint> {
+        None
+    }
 }
 
 pub struct Timing {
@@ -191,6 +195,12 @@ impl Flow<'_> {
             return self.finish(run, RunPhase::NothingSaved);
         }
         run.backup = Some(run.id);
+        if !self.restore_point(&mut run) {
+            for i in open(&run) {
+                set(&mut run, i, ItemState::Skipped, Some("stopped"));
+            }
+            return self.finish(run, RunPhase::Done);
+        }
         run.phase = RunPhase::Working;
         (self.report)(&run);
 
@@ -214,6 +224,30 @@ impl Flow<'_> {
         run.also_gone =
             before.into_iter().filter(|(id, _)| !after.contains(id) && !asked(id)).map(|(_, name)| name).collect();
         self.finish(run, RunPhase::Done)
+    }
+
+    /// False if the person does not want to go on without one.
+    fn restore_point(&mut self, run: &mut Run) -> bool {
+        if !self.world.may_use_helper() {
+            return true;
+        }
+        run.live = Some(Live { step: Doing::Point, done_kb: 0, total_kb: 0 });
+        (self.report)(run);
+        run.restore_point = self.world.restore_point();
+        run.live = None;
+        if run.restore_point != Some(RestorePoint::Failed) {
+            return true;
+        }
+        run.phase = RunPhase::AskNoPoint;
+        (self.report)(run);
+        loop {
+            // If nobody can answer any more, nothing is touched.
+            match self.answers.recv().unwrap_or(Answer::Cancel) {
+                Answer::GoOn => return true,
+                Answer::Cancel | Answer::StopAll => return false,
+                _ => {}
+            }
+        }
     }
 
     fn finish(&mut self, mut run: Run, phase: RunPhase) -> Run {

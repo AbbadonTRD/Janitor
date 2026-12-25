@@ -87,6 +87,57 @@ pub fn children(branch: &Branch) -> Result<Vec<String>, Error> {
     subkeys(&open_along(hive(branch), &names(&branch.path)?, KEY_READ)?)
 }
 
+/// The values of a key that are text. Empty if it cannot be read.
+pub(crate) fn texts(branch: &Branch) -> Vec<(String, String)> {
+    let text = |v: Value| {
+        let wide = v.data.as_chunks().0.iter().map(|b| u16::from_le_bytes(*b)).take_while(|&c| c != 0);
+        let known = matches!(REG_VALUE_TYPE(v.kind), REG_SZ | REG_EXPAND_SZ);
+        known.then(|| (v.name, String::from_utf16_lossy(&wide.collect::<Vec<_>>())))
+    };
+    open(branch, KEY_READ).and_then(|key| values(&key)).unwrap_or_default().into_iter().filter_map(text).collect()
+}
+
+/// The values of a key that are numbers. Empty if it cannot be read.
+pub(crate) fn numbers(branch: &Branch) -> Vec<(String, u32)> {
+    let number = |v: Value| Some((v.name, u32::from_le_bytes(v.data.try_into().ok()?)));
+    open(branch, KEY_READ).and_then(|key| values(&key)).unwrap_or_default().into_iter().filter_map(number).collect()
+}
+
+/// One value of a key.
+pub(crate) fn value(branch: &Branch, name: &str) -> Result<Value, Error> {
+    let all = values(&open(branch, KEY_READ)?)?;
+    all.into_iter().find(|v| v.name.eq_ignore_ascii_case(name)).ok_or(Error::Missing)
+}
+
+/// Deletes the value only if it still is exactly this one.
+pub(crate) fn delete_value(branch: &Branch, expected: &Value) -> Result<(), Error> {
+    if value(branch, &expected.name)? != *expected {
+        return Err(Error::Changed);
+    }
+    let key = open(branch, KEY_READ | KEY_WRITE)?;
+    // SAFETY: the key is open and the name lives until the call returns.
+    unsafe { RegDeleteValueW(key.0, &HSTRING::from(&expected.name)) }.ok()?;
+    Ok(())
+}
+
+/// Never touches a value that exists.
+pub(crate) fn write_value(branch: &Branch, new: &Value) -> Result<(), Error> {
+    match value(branch, &new.name) {
+        Err(Error::Missing) => {}
+        Err(e) => return Err(e),
+        Ok(_) => return Err(Error::Exists),
+    }
+    let key = match open(branch, KEY_READ | KEY_WRITE) {
+        Err(Error::Missing) => create(hive(branch), &parts(&branch.path)?.join("\\"))?.ok_or(Error::Exists)?,
+        key => key?,
+    };
+    set(&key, new)?;
+    match value(branch, &new.name)? == *new {
+        true => Ok(()),
+        false => Err(Error::Changed),
+    }
+}
+
 /// Creates the key. Never touches one that exists. Leaves nothing behind if it fails.
 pub fn write(branch: &Branch, tree: &Tree) -> Result<(), Error> {
     let parts = parts(&branch.path)?;
@@ -120,17 +171,19 @@ fn fill(top: &Key, tree: &Tree) -> Result<(), Error> {
             path => Some(create(top.0, path)?.ok_or(Error::Exists)?),
         };
         let key = below.as_ref().unwrap_or(top);
-        for value in &node.values {
-            let kind = REG_VALUE_TYPE(value.kind);
-            // Windows looks behind a text without an end and adds a zero it finds there.
-            let guarded = [&value.data[..], &[0xFF; 2]].concat();
-            let data = (!value.data.is_empty()).then_some(&guarded[..value.data.len()]);
-            // SAFETY: name and data live until the call returns.
-            unsafe { RegSetValueExW(key.0, &HSTRING::from(&value.name), None, kind, data) }.ok()?;
-        }
+        node.values.iter().try_for_each(|value| set(key, value))?;
     }
     // SAFETY: the key is open.
     Ok(unsafe { RegFlushKey(top.0) }.ok()?)
+}
+
+fn set(key: &Key, value: &Value) -> Result<(), Error> {
+    let kind = REG_VALUE_TYPE(value.kind);
+    // Windows looks behind a text without an end and adds a zero it finds there.
+    let guarded = [&value.data[..], &[0xFF; 2]].concat();
+    let data = (!value.data.is_empty()).then_some(&guarded[..value.data.len()]);
+    // SAFETY: name and data live until the call returns.
+    Ok(unsafe { RegSetValueExW(key.0, &HSTRING::from(&value.name), None, kind, data) }.ok()?)
 }
 
 /// Deletes the key only if it still is exactly `expected`. If something gets in the way, puts back what is gone.

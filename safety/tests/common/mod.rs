@@ -57,7 +57,7 @@ impl World {
         let temp = tempfile::tempdir().unwrap();
         let real = std::fs::canonicalize(temp.path()).unwrap();
         let base = PathBuf::from(real.to_str().unwrap().trim_start_matches(r"\\?\"));
-        for folder in ["Local", "Roaming", "LocalLow", r"Local\Packages", "Documents", "Programs"] {
+        for folder in ["Local", "Roaming", "LocalLow", r"Local\Packages", "Documents", "Programs", "Menu", "Machine"] {
             std::fs::create_dir_all(base.join(folder)).unwrap();
         }
         let key = TestKey::new();
@@ -70,7 +70,7 @@ impl World {
     pub fn protected(&self) -> Protected {
         let at = |name: &str| self.base.join(name).to_str().unwrap().to_string();
         Protected {
-            folders: vec![at("Local"), at("Roaming"), at("LocalLow"), at(r"Local\Packages"), at("Programs")],
+            folders: vec![at("Local"), at("Roaming"), at("LocalLow"), at(r"Local\Packages"), at("Programs"), at("Menu"), at("Machine"), at(r"Local\Microsoft")],
             trees: vec![at("Documents")],
         }
     }
@@ -82,6 +82,12 @@ impl World {
             local_low: self.base.join("LocalLow"),
             packages: self.base.join(r"Local\Packages"),
             software: format!(r"{}\Software", self.key.path),
+            runs: vec![self.key.branch("Run")],
+            menus: vec![self.base.join("Menu")],
+            shared_files: self.key.branch("SharedDLLs"),
+            programs: vec![self.base.join("Programs"), self.base.join("Machine")],
+            common: vec![self.base.join(r"Programs\Common Files")],
+            machine: vec![self.base.join("Machine")],
             protected: self.protected(),
         }
     }
@@ -158,4 +164,40 @@ pub fn read_only(path: &Path, on: bool) {
     let mut rights = std::fs::metadata(path).unwrap().permissions();
     rights.set_readonly(on);
     std::fs::set_permissions(path, rights).unwrap();
+}
+
+pub fn shortcut(link: &Path, target: &str) {
+    use windows::core::{Interface, HSTRING};
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    // SAFETY: COM is ready on this thread, and nothing leaves the function.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let new: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+        new.SetPath(&HSTRING::from(target)).unwrap();
+        new.cast::<IPersistFile>().unwrap().Save(&HSTRING::from(link), true).unwrap();
+    }
+}
+
+/// A real program that runs until it is dropped. It only talks to this PC.
+pub struct Running(std::process::Child);
+
+impl Running {
+    pub fn new(file: &Path) -> Self {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::copy(r"C:\Windows\System32\PING.EXE", file).unwrap();
+        let mut child = std::process::Command::new(file);
+        let child = child.args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let mut running = Self(child);
+        assert!(running.0.try_wait().unwrap().is_none(), "it runs");
+        running
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }

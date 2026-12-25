@@ -3,10 +3,12 @@
 pub mod classify;
 pub mod command;
 pub mod environment;
+pub mod http;
 pub mod icon;
 pub mod location;
 pub mod merge;
 pub mod model;
+pub mod receiver;
 pub mod refresh;
 pub mod registry;
 pub mod report;

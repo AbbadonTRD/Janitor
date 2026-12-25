@@ -1,0 +1,4 @@
+# A second lock. These files give nothing away on their own either.
+<FilesMatch "^config|^shared|\.(md|sh|txt|json)$">
+  Require all denied
+</FilesMatch>

@@ -17,6 +17,7 @@ tauri-build.workspace = true
 
 [dependencies]
 brotli = "9"
+janitor-ai.workspace = true
 janitor-core.workspace = true
 janitor-helper.workspace = true
 janitor-removal.workspace = true

@@ -5,7 +5,8 @@ use janitor_core::model::{Program, ProgramId, Root};
 use janitor_core::refresh::{refresh, Message, RealSources, Sources, Stage};
 use janitor_core::storage::{Icon, Plate, Storage};
 use janitor_core::{store::Package, Error};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
 
@@ -16,6 +17,9 @@ struct Fake {
     locked: Vec<ProgramId>,
     store: Option<Vec<Program>>,
     icon_loads: Mutex<Vec<String>>,
+    /// Somebody wants the list again, from this many sizes on.
+    newer_after: Option<usize>,
+    measured: AtomicUsize,
 }
 
 impl Sources for Fake {
@@ -36,7 +40,11 @@ impl Sources for Fake {
         Some(Icon { png: vec![1], plate: Plate::White })
     }
     fn size(&self, _: &Program) -> Option<u64> {
+        self.measured.fetch_add(1, Ordering::Relaxed);
         Some(500)
+    }
+    fn outdated(&self) -> bool {
+        self.newer_after.is_some_and(|n| self.measured.load(Ordering::Relaxed) >= n)
     }
 }
 
@@ -162,7 +170,7 @@ fn measuring_lowers_the_priority_only_for_itself() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("file"), [0; 4096]).unwrap();
     let probe = Program { location: Some(dir.path().to_str().unwrap().into()), ..program("hklm64:a") };
-    assert_eq!(RealSources(Context::system()).size(&probe), Some(4));
+    assert_eq!(RealSources(Context::system(), Arc::default()).size(&probe), Some(4));
     // SAFETY: only affects this thread. Ending the mode fails when the thread is not in it.
     let still_low = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) }.is_ok();
     assert!(!still_low);
@@ -178,4 +186,28 @@ fn says_what_it_is_doing() {
         .filter_map(|m| if let Message::Step { stage, done, total } = m { Some((stage, done, total)) } else { None })
         .collect();
     assert_eq!(steps, [(Stage::Registry, 0, 0), (Stage::Store, 0, 0), (Stage::Icons, 0, 1), (Stage::Sizes, 0, 1)]);
+}
+
+/// Otherwise what was just removed stays in the list until every folder of the PC is measured.
+#[test]
+fn makes_way_for_a_newer_reading() {
+    let new = |id| Program { size_kb: None, ..located(id) };
+    let list = vec![new("hkcu:a"), new("hkcu:b"), new("hkcu:c")];
+    let (_dir, storage) = storage(&[]);
+    let fake = Fake { list, store: Some(vec![]), newer_after: Some(1), ..Default::default() };
+    let messages = run(vec![], &fake, &storage);
+    assert_eq!(fake.measured.load(Ordering::Relaxed), 1);
+    // What it knows by then is kept and shown. Only the newer one says that it is done.
+    assert_eq!(kinds(&messages), ["change", "fresh", "icons", "change"]);
+    assert_eq!(storage.lock().unwrap().programs().iter().filter(|p| p.size_kb.is_some()).count(), 1);
+}
+
+#[test]
+fn a_reading_that_is_outdated_at_once_still_brings_the_list() {
+    let (_dir, storage) = storage(&[program("hkcu:gone")]);
+    let fake = Fake { list: vec![located("hkcu:a")], store: Some(vec![]), newer_after: Some(0), ..Default::default() };
+    let messages = run(vec![program("hkcu:gone")], &fake, &storage);
+    assert_eq!(kinds(&messages), ["change", "fresh"]);
+    assert!(fake.icon_loads.lock().unwrap().is_empty());
+    assert_eq!(storage.lock().unwrap().programs().len(), 1);
 }

@@ -1,4 +1,4 @@
-import type { Backup, BackupProgram, Device, Program, Junk, Run, RunItem, Update } from '../src/bridge/types.ts';
+import type { Backup, BackupProgram, Device, Leftover, Program, Junk, Run, RunItem, Update } from '../src/bridge/types.ts';
 
 /** An invented program for the tests. */
 export const sample = (id: string, more: Partial<Program> = {}): Program => ({
@@ -42,7 +42,7 @@ export const sampleRun = (more: Partial<Run> = {}): Run => ({
   guide: null,
   live: null,
   pausing: false,
-  restorePoint: 'made',
+  restorePoint: null,
   backup: 1,
   alsoGone: [],
   ...more,
@@ -67,6 +67,9 @@ export const sampleUpdate = (name: string, more: Partial<Update> = {}): Update =
 export const sampleJunk = (id: Junk['id'], more: Partial<Junk> = {}): Junk => ({ id, kb: 512 * 1024, files: 40, usual: id !== 'shaders' && id !== 'bin', open: [], ...more });
 
 export const savedProgram = (name: string, more: Partial<BackupProgram> = {}): BackupProgram => ({ id: `hkcu:${name.toLowerCase()}`, name, version: '1.0', hasSettings: true, restored: false, installed: true, ...more });
-export const sampleBackup = (more: Partial<Backup> = {}): Backup => ({ id: 1, at: '2026-12-23T10:00:00', sizeKb: 40 * 1024, programs: [savedProgram('Alpha'), savedProgram('Beta', { installed: false })], ...more });
+export const sampleBackup = (more: Partial<Backup> = {}): Backup => ({ id: 1, at: '2026-12-23T10:00:00', sizeKb: 40 * 1024, programs: [savedProgram('Alpha'), savedProgram('Beta', { installed: false })], cleared: [], ...more });
+
+/** Something a removed program left behind. */
+export const sampleFind = (path: string, more: Partial<Leftover> = {}): Leftover => ({ mark: path.toLowerCase(), program: 'Alpha', kind: 'folder', path, kb: 2048, group: 'sure', why: 'home', but: null, machine: false, ...more });
 
 export const sampleDevice = (name: string, more: Partial<Device> = {}): Device => ({ id: name, kind: 'graphics', name, vendor: 'Sample', version: '25.9.1', date: '2026-09-02', state: 'current', latest: null, checked: '2026-12-24T09:10:00', opens: 'adrenalin', ...more });

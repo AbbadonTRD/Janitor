@@ -1,10 +1,10 @@
 //! The side of the app. What the helper started looks like any other job from here.
 
-use crate::order::{read, write, Answer, Order, Refusal};
+use crate::order::{read, write, Answer, Keeping, Order, Refusal};
 use crate::pipe::Listener;
 use janitor_core::environment::data_dir;
 use janitor_core::model::ProgramId;
-use janitor_core::run::Live;
+use janitor_core::run::{Live, RestorePoint};
 use janitor_removal::flow::Job;
 use janitor_removal::process::{Look, StartError, Tree, LOST};
 use janitor_removal::system::Administrator;
@@ -134,15 +134,37 @@ impl Helper {
         self.start(&Order::Install { id: id.into() })
     }
 
-    fn start(&self, order: &Order) -> Result<Box<dyn Job>, Refusal> {
+    /// Something with the leftovers of the whole PC. Returns once it is done, with a code if it is not.
+    pub fn keep(&self, backup: i64, what: Keeping) -> Result<(), String> {
+        match self.tell(&Order::Keep { backup, what }) {
+            Ok(Answer::Done) => Ok(()),
+            Ok(Answer::Stays { why }) => Err(why),
+            Err(Refusal::Busy) => Err("busy".into()),
+            _ => Err("helperLost".into()),
+        }
+    }
+
+    pub fn point(&self) -> RestorePoint {
+        match self.tell(&Order::Point) {
+            Ok(Answer::Point { point }) => point,
+            _ => RestorePoint::Failed,
+        }
+    }
+
+    /// The same as `ask`, and writes down what came of it.
+    fn tell(&self, order: &Order) -> Result<Answer, Refusal> {
         let result = self.ask(order);
         // Only one that Windows let in, not the ones of the tests.
         let real = self.line(|line| line.process != 0);
         real.then(|| note(&match &result {
-            Ok(_) => format!("{order:?}: started"),
+            Ok(answer) => format!("{order:?}: {answer:?}"),
             Err(why) => format!("{order:?}: {why:?}"),
         }));
-        result?;
+        result
+    }
+
+    fn start(&self, order: &Order) -> Result<Box<dyn Job>, Refusal> {
+        self.tell(order)?;
         Ok(Box::new(Remote { helper: self.clone(), code: None, live: None }))
     }
 }
@@ -167,6 +189,19 @@ impl Administrator for Helper {
             Err(Refusal::NotMine(_)) => None,
             result => Some(result.map_err(StartError::from)),
         }
+    }
+
+    fn remember(&self, backup: i64, id: &ProgramId) {
+        // Without it the program still goes, only its leftovers of the whole PC stay where they are.
+        let _ = self.keep(backup, Keeping::Remember { id: id.to_string() });
+    }
+
+    fn clear_entry(&self, backup: i64, id: &ProgramId) -> Result<(), String> {
+        self.keep(backup, Keeping::ClearEntry { id: id.to_string() })
+    }
+
+    fn restore_point(&self) -> RestorePoint {
+        self.point()
     }
 }
 

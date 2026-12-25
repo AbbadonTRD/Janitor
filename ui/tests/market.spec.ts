@@ -121,3 +121,20 @@ test('what is opened comes into sight, also in a narrow window', async ({ page }
   await page.getByText('What is winget?').click();
   await expect(page.getByText('The app service of Windows')).toBeInViewport({ ratio: 1 });
 });
+
+test('the groups never lie over the apps, however many lines they need', async ({ page }) => {
+  await shop(page);
+  for (const width of [1240, 1024, 720])
+    for (const language of ['de', 'en', 'fr', 'it'] as const) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate((l) => window.__SPEAK__(l), language);
+      const room = () =>
+        page.evaluate(() => {
+          const below = Math.max(...[...document.querySelectorAll('.market .filters button')].map((b) => b.getBoundingClientRect().bottom));
+          const head = document.querySelector('.market .head')!.getBoundingClientRect().bottom;
+          const first = document.querySelector('.market .rows > *')!.getBoundingClientRect().top;
+          return Math.min(head - below, first - head);
+        });
+      await expect.poll(room, `${language} ${width}`).toBeGreaterThanOrEqual(0);
+    }
+});

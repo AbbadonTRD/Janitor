@@ -60,6 +60,31 @@ fn name(path: &Path) -> String {
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into()
 }
 
+/// Stops at a program that runs from here, or a library one has loaded. Windows would rename their folder all
+/// the same, it only refuses to open such a file for writing. Nothing is written.
+pub(crate) fn nothing_runs(path: &Path) -> Result<(), Fault> {
+    let is_program = |path: &str| {
+        let ending = path.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_lowercase());
+        ["exe", "dll", "scr", "com", "node", "pyd", "ocx"].contains(&ending.as_str())
+    };
+    // What cannot be listed cannot be moved either, and that says so itself.
+    let files = match list_all(path) {
+        Ok(all) if path.is_dir() => all.items.iter().filter(|i| !i.folder).map(|i| path.join(&i.path)).collect(),
+        _ => vec![path.to_path_buf()],
+    };
+    for file in files.iter().filter(|f| is_program(&f.to_string_lossy())) {
+        let busy = || {
+            let open = OpenOptions::new().write(true).share_mode(7).open(long(file));
+            matches!(open.map_err(|e| code(&e)), Err(Some(ERROR_SHARING_VIOLATION | ERROR_USER_MAPPED_FILE)))
+        };
+        // Virus scanners like to look at a file for a moment.
+        if (0..5).all(|k| busy() && (k == 4 || { std::thread::sleep(Duration::from_millis(100)); true })) {
+            return Err(Fault::Locked(name(file)));
+        }
+    }
+    Ok(())
+}
+
 /// What lies in a folder.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Listing {
@@ -100,7 +125,27 @@ impl Listing {
     }
 }
 
+/// Everything but caches, which a program makes again.
 pub(crate) fn list(top: &Path) -> Result<Listing, Fault> {
+    look(top, &CACHES)
+}
+
+pub(crate) fn list_all(top: &Path) -> Result<Listing, Fault> {
+    look(top, &[])
+}
+
+/// A single file, as if it were alone in its folder.
+pub(crate) fn list_one(file: &Path) -> Result<Listing, Fault> {
+    let data = std::fs::symlink_metadata(long(file)).map_err(|e| Fault::reading(file, e))?;
+    if is_link(data.file_attributes()) {
+        return Ok(Listing { skipped: vec![name(file)], ..Default::default() });
+    }
+    let (size, modified, attributes) = (data.file_size(), data.last_write_time(), data.file_attributes());
+    let item = Item { path: name(file), folder: false, size, modified, attributes, sha256: String::new() };
+    Ok(Listing { items: vec![item], ..Default::default() })
+}
+
+fn look(top: &Path, caches: &[&str]) -> Result<Listing, Fault> {
     let mut all = Listing::default();
     let mut open = vec![String::new()];
     while let Some(folder) = open.pop() {
@@ -120,7 +165,7 @@ pub(crate) fn list(top: &Path) -> Result<Listing, Fault> {
             let is_folder = attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
             if is_link(attributes) {
                 all.skipped.push(path);
-            } else if is_folder && CACHES.contains(&own.to_lowercase().as_str()) {
+            } else if is_folder && caches.contains(&own.to_lowercase().as_str()) {
                 all.caches.push(path);
             } else if !is_part(&own) {
                 return Err(Fault::Unreadable(own));

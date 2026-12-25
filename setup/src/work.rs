@@ -8,6 +8,7 @@ use janitor_helper::pipe::{connect, Listener, Process};
 use janitor_helper::trust::is_administrator;
 use janitor_removal::process::{ask_to_close, image, processes, StartError, Tree};
 use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
@@ -22,7 +23,8 @@ const CLOSES_WITHIN: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Task {
     Install { desktop: bool },
-    Remove,
+    /// With `all`, what was cleared away of the whole PC goes too.
+    Remove { all: bool },
 }
 
 impl Task {
@@ -30,13 +32,15 @@ impl Task {
         match self {
             Task::Install { desktop: false } => "install",
             Task::Install { desktop: true } => "install-desktop",
-            Task::Remove => "remove",
+            Task::Remove { all: false } => "remove",
+            Task::Remove { all: true } => "remove-all",
         }
     }
 
     pub fn from_word(word: &str) -> Option<Self> {
-        [Task::Install { desktop: false }, Task::Install { desktop: true }, Task::Remove]
+        [false, true]
             .into_iter()
+            .flat_map(|yes| [Task::Install { desktop: yes }, Task::Remove { all: yes }])
             .find(|task| task.word() == word)
     }
 }
@@ -44,6 +48,8 @@ impl Task {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Message {
+    /// From the window. Everything else goes the other way.
+    Begin,
     Step(f32),
     Done,
     Failed(Failure),
@@ -117,9 +123,17 @@ pub fn run(task: Task, folder: &Path, step: &mut dyn FnMut(Phase)) -> Result<(),
     })?;
     let mut pipe =
         listener.accept(worker.id(), &|| worker.exit_code().is_none(), COMES_WITHIN).map_err(|e| failed(&e))?;
+    hear(&mut pipe, step)
+}
+
+/// The side of the window. The other one only begins when it hears that somebody listens.
+fn hear(line: &mut (impl Read + Write), step: &mut dyn FnMut(Phase)) -> Result<(), Stopped> {
+    let lost = |e: std::io::Error| Stopped::Failed(Failure::Lost(e.to_string()));
+    write(line, &Message::Begin).map_err(lost)?;
     step(Phase::Working(0.0));
     loop {
-        match read(&mut pipe).map_err(|e| failed(&e))? {
+        match read(line).map_err(lost)? {
+            Message::Begin => {}
             Message::Step(done) => step(Phase::Working(done)),
             Message::Done => return Ok(()),
             Message::Failed(why) => return Err(Stopped::Failed(why)),
@@ -140,11 +154,23 @@ pub fn work(arguments: &[String]) -> Result<(), i32> {
     let me = std::env::current_exe().map_err(|_| 3)?;
     // Without the window nobody would hear what happens, so then nothing does.
     let mut line = connect(name, &|id| Process::of(id, &me).is_some()).map_err(|_| 6)?;
-    let result = carry_out(task, &mut |done| {
+    serve(&mut line, |step| carry_out(task, step))
+}
+
+/// The side with administrator rights. The work can be over before the window has looked for this
+/// process even once, and then it would take it for one that never came. So the window goes first.
+fn serve(
+    line: &mut (impl Read + Write),
+    work: impl FnOnce(&mut dyn FnMut(f32)) -> Result<(), Failure>,
+) -> Result<(), i32> {
+    if !matches!(read(line), Ok(Message::Begin)) {
+        return Err(6);
+    }
+    let result = work(&mut |done| {
         // A window that is gone does not stop what has begun.
-        let _ = write(&mut line, &Message::Step(done));
+        let _ = write(line, &Message::Step(done));
     });
-    let _ = write(&mut line, &result.clone().map_or_else(Message::Failed, |()| Message::Done));
+    let _ = write(line, &result.clone().map_or_else(Message::Failed, |()| Message::Done));
     result.map_err(|_| 7)
 }
 
@@ -158,7 +184,7 @@ fn carry_out(task: Task, step: &mut dyn FnMut(f32)) -> Result<(), Failure> {
             let files = payload::files().ok_or_else(|| Failure::Windows("nothing to install".into()))?;
             place.install(&files, desktop, payload::VERSION, step)
         }
-        Task::Remove => place.remove(step),
+        Task::Remove { all } => place.remove(all, step),
     }
 }
 
@@ -168,10 +194,10 @@ mod tests {
 
     #[test]
     fn knows_only_its_own_words() {
-        for task in [Task::Install { desktop: false }, Task::Install { desktop: true }, Task::Remove] {
+        for task in [false, true].into_iter().flat_map(|yes| [Task::Install { desktop: yes }, Task::Remove { all: yes }]) {
             assert_eq!(Task::from_word(task.word()), Some(task));
         }
-        for word in ["", "Install", "install ", r"C:\a.exe", "remove-all"] {
+        for word in ["", "Install", "install ", r"C:\a.exe", "remove-everything"] {
             assert_eq!(Task::from_word(word), None);
         }
     }
@@ -186,11 +212,60 @@ mod tests {
     #[test]
     fn both_sides_understand_each_other() {
         let failed = Message::Failed(Failure::Place("x".into()));
-        for message in [Message::Step(0.5), Message::Done, Message::Failed(Failure::Open), failed] {
+        for message in [Message::Begin, Message::Step(0.5), Message::Done, Message::Failed(Failure::Open), failed] {
             let mut line = Vec::new();
             write(&mut line, &message).unwrap();
             assert_eq!(read::<Message>(&mut &line[..]).unwrap(), message);
         }
+    }
+
+    /// Taking Janitor away can be over before the window has looked for the other process even once.
+    #[test]
+    fn the_window_hears_even_the_quickest_work() {
+        let listener = Listener::new().unwrap();
+        let name = listener.name().to_string();
+        let worker = std::thread::spawn(move || {
+            let mut line = connect(&name, &|_| true).unwrap();
+            serve(&mut line, |step| {
+                step(1.0);
+                Ok(())
+            })
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        let mut pipe = listener.accept(std::process::id(), &|| !worker.is_finished(), COMES_WITHIN).unwrap();
+        let mut steps = Vec::new();
+        assert_eq!(hear(&mut pipe, &mut |phase| steps.push(phase)), Ok(()));
+        assert_eq!(steps, [Phase::Working(0.0), Phase::Working(1.0)]);
+        assert_eq!(worker.join().unwrap(), Ok(()));
+    }
+
+    /// Somebody ended it, or the PC ran out of memory. Nobody may then say that all is as before.
+    #[test]
+    fn an_end_in_the_middle_is_its_own_reason() {
+        let listener = Listener::new().unwrap();
+        let name = listener.name().to_string();
+        let worker = std::thread::spawn(move || {
+            let mut line = connect(&name, &|_| true).unwrap();
+            assert_eq!(read::<Message>(&mut line).unwrap(), Message::Begin);
+            write(&mut line, &Message::Step(0.5)).unwrap();
+        });
+        let mut pipe = listener.accept(std::process::id(), &|| true, COMES_WITHIN).unwrap();
+        let result = hear(&mut pipe, &mut |_| {});
+        assert!(matches!(result, Err(Stopped::Failed(Failure::Lost(_)))), "{result:?}");
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn nothing_happens_without_the_window() {
+        let listener = Listener::new().unwrap();
+        let mut line = connect(listener.name(), &|_| true).unwrap();
+        drop(listener);
+        let mut worked = false;
+        let result = serve(&mut line, |_| {
+            worked = true;
+            Ok(())
+        });
+        assert_eq!((result, worked), (Err(6), false));
     }
 
     #[test]

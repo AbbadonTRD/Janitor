@@ -97,6 +97,13 @@ pub fn request(url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, seconds
     }
 }
 
+/// Sends JSON to one address. The status and the body of the answer, or nothing if there was none.
+pub fn post(url: &str, body: &[u8]) -> Option<(u32, Vec<u8>)> {
+    // With a header of its own the request never follows a redirect, see above.
+    let answer = request(url, &[("Accept", "application/json")], Some(body), 30).ok()?;
+    Some((answer.status, answer.body))
+}
+
 /// Host, port, path and whether it is encrypted.
 fn parts(url: &str) -> Option<(String, u16, String, bool)> {
     let (secure, rest) = match url.strip_prefix("https://") {
@@ -117,7 +124,64 @@ fn parts(url: &str) -> Option<(String, u16, String, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::parts;
+    use super::{parts, post};
+    use std::io::{ErrorKind, Read, Write};
+    use std::net::TcpListener;
+    use std::thread::JoinHandle;
+
+    /// Answers a single visitor on this PC. Afterwards it tells its address, what the visitor said, and who else came.
+    fn answers(answer: &str) -> (String, JoinHandle<(String, bool)>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/send.php", listener.local_addr().unwrap());
+        let answer = answer.replace("{url}", &url);
+        let visit = std::thread::spawn(move || {
+            let mut line = listener.accept().unwrap().0;
+            let (mut said, mut part) = (Vec::new(), [0; 4096]);
+            let complete = |said: &[u8]| {
+                let text = String::from_utf8_lossy(said);
+                let Some((head, body)) = text.split_once("\r\n\r\n") else { return false };
+                let length = head.lines().find_map(|l| l.strip_prefix("Content-Length: ")?.parse().ok());
+                body.len() >= length.unwrap_or(0)
+            };
+            while !complete(&said) {
+                let count = line.read(&mut part).unwrap();
+                said.extend_from_slice(&part[..count]);
+            }
+            line.write_all(answer.as_bytes()).unwrap();
+            drop(line);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            listener.set_nonblocking(true).unwrap();
+            let another = !matches!(listener.accept(), Err(e) if e.kind() == ErrorKind::WouldBlock);
+            (String::from_utf8(said).unwrap(), another)
+        });
+        (url, visit)
+    }
+
+    #[test]
+    fn json_arrives_as_it_was_and_the_answer_comes_back() {
+        let (url, visit) = answers("HTTP/1.1 429 Slow\r\nContent-Length: 3\r\nConnection: close\r\n\r\nyes");
+        assert_eq!(post(&url, "{\"ä\":\"\\n😀\"}".as_bytes()), Some((429, b"yes".to_vec())));
+        let (said, _) = visit.join().unwrap();
+        let (head, body) = said.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with("POST /send.php HTTP/1.1\r\n"), "{head}");
+        assert!(head.contains("\r\nContent-Type: application/json"), "{head}");
+        assert_eq!(body, "{\"ä\":\"\\n😀\"}");
+    }
+
+    #[test]
+    fn what_is_sent_never_goes_on_to_another_address() {
+        let moved = "HTTP/1.1 307 Moved\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (url, visit) = answers(moved);
+        assert_eq!(post(&url, b"{}"), Some((307, Vec::new())));
+        assert!(!visit.join().unwrap().1);
+    }
+
+    #[test]
+    fn without_an_answer_there_is_nothing() {
+        let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        assert_eq!(post(&format!("http://{nobody}/"), b"{}"), None);
+        assert_eq!(post("http://a.example/", b"{}"), None);
+    }
 
     #[test]
     fn plain_http_stays_on_this_pc() {

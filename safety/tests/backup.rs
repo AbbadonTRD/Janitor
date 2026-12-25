@@ -1,7 +1,8 @@
 mod common;
 use common::*;
-use janitor_core::model::{Program, ProgramId};
+use janitor_core::model::{Program, ProgramId, Removal};
 use janitor_safety::backup::{Backups, Error, Report};
+use janitor_safety::leftovers::Group;
 use janitor_safety::tree;
 use std::fs::OpenOptions;
 use std::os::windows::fs::OpenOptionsExt;
@@ -122,6 +123,23 @@ fn a_running_program_stops_the_way_back_without_a_trace() {
     assert_eq!(key_names(&world), ["Probe"]);
     assert!(!backups.list()[0].programs[0].restored);
     backups.restore_settings(1, &probe.id).unwrap();
+}
+
+/// Windows renames a folder although a program in it runs, so nobody else would stop this.
+#[test]
+fn a_program_that_runs_from_its_settings_keeps_them() {
+    let world = World::new();
+    let probe = probe(&world);
+    let backups = world.backups();
+    all_saved(&backups, 1, std::slice::from_ref(&probe));
+    world.write(r"Roaming\Probe\settings.json", "new");
+    let running = Running::new(&world.base.join(r"Roaming\Probe\probe.exe"));
+    assert!(matches!(backups.restore_settings(1, &probe.id), Err(Error::Locked(name)) if name == "probe.exe"));
+    drop(running);
+    assert_eq!(world.read(r"Roaming\Probe\settings.json"), "new");
+    only_these(&world, "Roaming", &["Probe"]);
+    backups.restore_settings(1, &probe.id).unwrap();
+    assert_eq!(world.read(r"Roaming\Probe\settings.json"), "old");
 }
 
 #[test]
@@ -515,4 +533,68 @@ fn expire_counts_days_and_keeps_when_in_doubt() {
     assert_eq!(backups.expire("2020-03-02", 30), Vec::<i64>::new());
     assert_eq!(backups.expire("2020-03-03", 30), [2]);
     assert_eq!(backups.list().iter().map(|s| s.id).collect::<Vec<_>>(), [3]);
+}
+
+/// Before it goes, a backup remembers what only the program could tell. Afterwards that decides.
+#[test]
+fn leftovers_are_known_from_the_backup_alone() {
+    let world = World::new();
+    let home = world.base.join(r"Programs\Probe");
+    let probe = Program { location: Some(home.display().to_string()), ..probe(&world) };
+    world.write(r"Programs\Probe\probe.exe", "x");
+    world.write(r"Programs\Probe\resources\app-update.yml", "updaterCacheDirName: probe-updater");
+    world.write(r"Local\probe-updater\pending\update.7z", "x");
+    let backups = world.backups();
+    all_saved(&backups, 1, std::slice::from_ref(&probe));
+
+    // Still installed: nothing is a leftover.
+    let still = backups.leftovers(1, &probe.id, std::slice::from_ref(&probe));
+    assert!(matches!(still, Err(Error::StillThere)));
+
+    std::fs::remove_dir_all(home.join("resources")).unwrap();
+    let finds = backups.leftovers(1, &probe.id, &[]).unwrap();
+    let sure: Vec<String> = finds.iter().filter(|f| f.group == Group::Sure).map(|f| f.path.clone()).collect();
+    assert_eq!(sure, [world.base.join(r"Local\probe-updater").display().to_string(), home.display().to_string()]);
+
+    let shelf = backups.shelf(1).unwrap();
+    for find in finds.iter().filter(|f| f.group == Group::Sure) {
+        shelf.put(&probe.id, find).unwrap();
+    }
+    assert!(!world.exists(r"Programs\Probe") && !world.exists(r"Local\probe-updater"));
+    let saved = backups.list().remove(0);
+    assert_eq!(saved.cleared.len(), 2);
+    assert!(saved.size_kb >= 2);
+    for kept in saved.cleared {
+        shelf.back(kept.number).unwrap();
+    }
+    assert!(world.exists(r"Programs\Probe\probe.exe") && world.exists(r"Local\probe-updater\pending\update.7z"));
+}
+
+/// The uninstaller and the folder are both missing, only the entry is there.
+#[test]
+fn a_bare_entry_counts_as_removed() {
+    let world = World::new();
+    let probe = Program { removal: Removal::EntryOnly, ..probe(&world) };
+    let backups = world.backups();
+    all_saved(&backups, 1, std::slice::from_ref(&probe));
+    assert!(!backups.leftovers(1, &probe.id, std::slice::from_ref(&probe)).unwrap().is_empty());
+}
+
+#[test]
+fn cleared_leftovers_go_with_their_backup_and_not_before() {
+    let world = World::new();
+    let probe = Program { location: Some(world.base.join(r"Programs\Probe").display().to_string()), ..probe(&world) };
+    world.write(r"Programs\Probe\probe.exe", "x");
+    world.write(r"Victim\a.exe", "x");
+    junction(&world.base.join(r"Programs\Probe\link"), &world.base.join("Victim"));
+    let backups = world.backups();
+    backups.create(1, "2020-01-01T00:00:00", std::slice::from_ref(&probe), &mut |_, _, _| {}).unwrap();
+    let finds = backups.leftovers(1, &probe.id, &[]).unwrap();
+    let folder = finds.iter().find(|f| f.why == "home").unwrap();
+    backups.shelf(1).unwrap().put(&probe.id, folder).unwrap();
+    // The backup is old, but something was moved into it right now.
+    assert!(backups.expire("2020-03-03", 30).is_empty());
+    backups.delete(1).unwrap();
+    assert!(!world.folder().join("1").exists());
+    assert!(world.exists(r"Victim\a.exe"));
 }

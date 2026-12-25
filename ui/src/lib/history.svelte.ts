@@ -1,5 +1,5 @@
 import { bridge } from '../bridge/index.ts';
-import type { Backup, Run } from '../bridge/types.ts';
+import type { Backup, Run, Stayed } from '../bridge/types.ts';
 import { isOver } from './removal.ts';
 
 /** A run, its backup, or both. The backup sometimes lives longer. */
@@ -30,12 +30,14 @@ export class History {
   /** Program whose settings are being put back. */
   restoring = $state<string | null>(null);
   deleting = $state(false);
+  /** What did not come back, by program. */
+  stayed = $state.raw<{ program: string; list: Stayed[] } | null>(null);
   /** What went wrong, by program or for the whole backup. */
   error = $state.raw<{ program: string | null; code: string } | null>(null);
   #newest = 0;
 
   show(id: number): void {
-    this.error = null;
+    this.error = this.stayed = null;
     this.#shown = id;
   }
 
@@ -62,6 +64,22 @@ export class History {
     } catch (e) {
       console.error(e);
       this.error = { program, code: String(e) };
+    }
+    await this.load();
+    this.restoring = null;
+  }
+
+  /** Leftovers that were cleared away. */
+  async bringBack(backup: number, program: string): Promise<void> {
+    if (this.restoring !== null || this.deleting) return;
+    this.restoring = program;
+    this.error = this.stayed = null;
+    try {
+      const list = await bridge.restoreLeftovers(backup, program);
+      if (list.length) this.stayed = { program, list };
+    } catch (e) {
+      console.error(e);
+      this.stayed = { program, list: [{ path: '', note: String(e) }] };
     }
     await this.load();
     this.restoring = null;

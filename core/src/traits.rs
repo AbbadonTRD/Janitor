@@ -63,13 +63,14 @@ fn shortcuts(hive: &Key, folder: &str) -> Vec<String> {
     let on = files.filter(|name| is_on(hive, &format!(r"{APPROVED}\StartupFolder"), name));
     on.filter_map(|name| {
         let path = format!(r"{folder}\{name}");
-        if name.to_lowercase().ends_with(".lnk") { target(&path) } else { Some(format!("\"{path}\"")) }
+        if name.to_lowercase().ends_with(".lnk") { shortcut_target(&path) } else { Some(format!("\"{path}\"")) }
     })
     .map(|file| if file.starts_with('"') { file } else { format!("\"{file}\"") })
     .collect()
 }
 
-fn target(shortcut: &str) -> Option<String> {
+/// Where a shortcut leads, as it says itself.
+pub fn shortcut_target(shortcut: &str) -> Option<String> {
     let mut buffer = [0u16; 1024];
     // SAFETY: COM is ready on this thread, all objects are used only here. The link is only read, never searched for.
     unsafe {
@@ -90,9 +91,14 @@ pub fn browser_commands(hive: &Key, clients: &str) -> Vec<String> {
 
 /// The programs these commands belong to, in the order of the list.
 pub fn owners(commands: &[String], programs: &[Program]) -> Vec<ProgramId> {
-    let files: Vec<String> = commands.iter().filter_map(|c| clean(&split(&expand(c))?.file)).collect();
+    let files: Vec<String> = commands.iter().filter_map(|c| command_file(c)).collect();
     let owned: Vec<&ProgramId> = files.iter().filter_map(|f| owner(f, programs)).map(|p| &p.id).collect();
     programs.iter().filter(|p| owned.contains(&&p.id)).map(|p| p.id.clone()).collect()
+}
+
+/// The full path of what a command starts.
+pub fn command_file(command: &str) -> Option<String> {
+    clean(&split(&expand(command))?.file)
 }
 
 /// The program with the closest folder: a game lies in the folder of its launcher too.

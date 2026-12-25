@@ -1,6 +1,6 @@
 //! What the vendors say themselves. Only AMD answers automatic questions, so nothing is claimed for the others.
 
-use crate::http;
+use janitor_core::http;
 use regex::Regex;
 
 const AMD: &str = "https://www.amd.com/en/support/downloads/drivers.html";

@@ -20,7 +20,12 @@ const RUN_KINDS = ['remove', 'update', 'install', 'restore'] as const;
 const RUN_PHASES = ['consent', 'backup', 'askNoPoint', 'working', 'done', 'denied', 'nothingSaved'] as const;
 const ITEM_STATES = ['waiting', 'running', 'done', 'stillThere', 'skipped', 'failed', 'notSaved', 'restart'] as const;
 const BLOCKED = ['needsSetup', 'driveMissing', 'noCommand', 'itself'] as const;
+export const AI_SERVICES = ['ollama', 'claude', 'chatGpt'] as const;
+/** Why the AI of the person said nothing. */
+export const AI_TROUBLES = ['off', 'noKey', 'wrongKey', 'noCredit', 'busy', 'offline', 'notRunning', 'noModel', 'time', 'answer'] as const;
 const RESTORE_POINTS = ['made', 'exists', 'off', 'failed'] as const;
+const FIND_KINDS = ['folder', 'file', 'key', 'autostart', 'shortcut', 'entry'] as const;
+const FIND_GROUPS = ['sure', 'settings', 'unclear', 'untouched'] as const;
 
 export type Language = (typeof LANGUAGES)[number];
 export type Brightness = (typeof BRIGHTNESS)[number];
@@ -80,6 +85,15 @@ export interface WindowState {
   maximized: boolean;
 }
 
+export type AiService = (typeof AI_SERVICES)[number];
+export type AiTrouble = (typeof AI_TROUBLES)[number];
+/** Its key is not in here, Windows keeps it. */
+export interface AiChoice {
+  service: AiService;
+  /** Only Ollama has a choice. */
+  model: string | null;
+}
+
 export interface Settings {
   /** null follows Windows. */
   language: Language | null;
@@ -101,6 +115,8 @@ export interface Settings {
   introSeen: boolean;
   /** The explanation on the page with the apps is still open. */
   installHelp: boolean;
+  /** null is off. */
+  ai: AiChoice | null;
 }
 
 export interface IconMessage {
@@ -147,6 +163,8 @@ export interface RemovePreview {
   freeKb: number;
   /** One single question at the start. Without it the app asks itself. */
   asksWindows: boolean;
+  /** Windows is asked for a restore point after the backup. */
+  restorePoint: boolean;
 }
 
 export interface RunItem {
@@ -172,7 +190,7 @@ export interface Guide {
   covers: string[];
 }
 
-export const LIVE_STEPS = ['preparing', 'downloading', 'installing', 'checking', 'saving', 'removing'] as const;
+export const LIVE_STEPS = ['preparing', 'downloading', 'installing', 'checking', 'saving', 'point', 'removing'] as const;
 /** What happens to the current item right now. Only what was really seen. */
 export interface Live {
   step: (typeof LIVE_STEPS)[number];
@@ -207,6 +225,8 @@ export interface ReportInfo {
   /** The last lines of the helper. */
   log: string[];
   crash: string | null;
+  /** This Janitor can send a report itself. */
+  sends: boolean;
 }
 
 /** What happens around a run and that no program tells. */
@@ -309,12 +329,55 @@ export interface BackupProgram {
   installed: boolean;
 }
 
+/** Something a removed program left behind. */
+export interface Leftover {
+  /** Names it when it is cleared. */
+  mark: string;
+  /** Name of the program. */
+  program: string;
+  kind: (typeof FIND_KINDS)[number];
+  path: string;
+  kb: number;
+  /** Only `sure` is chosen from the start, `untouched` never can be. */
+  group: (typeof FIND_GROUPS)[number];
+  /** Codes, see lib/leftovers.svelte.ts. */
+  why: string;
+  but: string | null;
+  /** It belongs to the whole PC. */
+  machine: boolean;
+}
+export interface Leftovers {
+  finds: Leftover[];
+  /** Names of programs that are only gone after a restart. */
+  restart: string[];
+  /** Windows asks once if something of the whole PC goes. */
+  asksWindows: boolean;
+}
+/** What the own AI of the person says about one of them. */
+export interface Explained {
+  mark: string;
+  text: string;
+}
+/** Something that lies where it was, with a code that says why. */
+export interface Stayed {
+  path: string;
+  note: string;
+}
+/** Something that was cleared away and can come back. `program` is an id. */
+export interface Cleared {
+  program: string;
+  kind: Leftover['kind'];
+  path: string;
+  kb: number;
+}
+
 /** `id` is the `backup` of the run it belongs to. */
 export interface Backup {
   id: number;
   at: string;
   sizeKb: number;
   programs: BackupProgram[];
+  cleared: Cleared[];
 }
 
 export interface Listeners {
@@ -370,6 +433,14 @@ export interface Bridge {
   clean(ids: JunkKind[]): Promise<Cleaned>;
   restoreSettings(backup: number, program: string): Promise<void>;
   deleteBackup(id: number): Promise<void>;
+  leftovers(backup: number): Promise<Leftovers>;
+  /** Asks the own AI about unclear ones. What it left out is missing. Rejects with a code of AI_TROUBLES. */
+  explainLeftovers(backup: number, marks: string[]): Promise<Explained[]>;
+  /** Both return what did not work. The marks come from `leftovers`. */
+  clearLeftovers(backup: number, marks: string[]): Promise<Stayed[]>;
+  restoreLeftovers(backup: number, program: string): Promise<Stayed[]>;
+  /** The window of Windows for restore points. */
+  openRestore(): Promise<void>;
   /** What was found out last, at once. */
   devices(): Promise<Device[]>;
   /** Asks the vendors, about half a minute. Without `again` an answer of today is enough. */
@@ -383,12 +454,20 @@ export interface Bridge {
   crashed(): Promise<boolean>;
   /** Opens a filled in issue in the browser. When it is too long, `text` is shortened, never `rest`. */
   openReport(title: string, text: string, rest: string): Promise<void>;
+  /** Straight to whoever made this Janitor. `picture` is the Base64 of a PNG. Gives the number of the report, or rejects with a code. */
+  sendReport(title: string, text: string, rest: string, contact: string, picture: string | null): Promise<string>;
   /** The window as it is drawn right now, as a PNG. */
   capture(): Promise<Blob>;
   copyPicture(picture: Blob): Promise<void>;
   copyText(text: string): Promise<void>;
   /** Saves it as a file and shows it in its folder. */
   showPicture(picture: Blob): Promise<void>;
+  /** What Ollama has on this PC. Rejects with a code of AI_TROUBLES. */
+  aiModels(): Promise<string[]>;
+  aiHasKey(service: AiService): Promise<boolean>;
+  /** The key goes this way only, it never comes back. */
+  aiSaveKey(service: AiService, key: string): Promise<void>;
+  aiDeleteKey(service: AiService): Promise<void>;
   /** Address of the picture. A new revision makes the page load it again. */
   icon(id: string, revision: number): string;
   window: {
@@ -448,6 +527,7 @@ const settings = object({
   offUpdates: list(text),
   introSeen: flag,
   installHelp: flag,
+  ai: orNull(object({ service: oneOf(AI_SERVICES), model: orNull(text) } satisfies Record<keyof AiChoice, Check>)),
   keepBackups: orNull((v, path) => v === 30 || v === 90 || fail(path)),
 } satisfies Record<keyof Settings, Check>);
 
@@ -482,6 +562,7 @@ const removePreview = object({
   neededKb: number,
   freeKb: number,
   asksWindows: flag,
+  restorePoint: flag,
 } satisfies Record<keyof RemovePreview, Check>);
 
 const outside = object({ asks: orNull(object({ file: orNull(text) })), others: flag } satisfies Record<keyof Outside, Check>);
@@ -572,8 +653,15 @@ const devices = list(
     opens: oneOf(OPENS),
   } satisfies Record<keyof Device, Check>),
 );
-const reportInfo = object({ version: text, windows: text, webview: text, winget: orNull(text), installed: flag, log: list(text), crash: orNull(text) } satisfies Record<keyof ReportInfo, Check>);
+const reportInfo = object({ version: text, windows: text, webview: text, winget: orNull(text), installed: flag, log: list(text), crash: orNull(text), sends: flag } satisfies Record<keyof ReportInfo, Check>);
 const cleaned = object({ kb: number, files: number, kept: number } satisfies Record<keyof Cleaned, Check>);
+const findKind = oneOf(FIND_KINDS);
+const leftovers = object({
+  finds: list(object({ mark: text, program: text, kind: findKind, path: text, kb: number, group: oneOf(FIND_GROUPS), why: text, but: orNull(text), machine: flag } satisfies Record<keyof Leftover, Check>)),
+  restart: list(text),
+  asksWindows: flag,
+} satisfies Record<keyof Leftovers, Check>);
+const stayed = list(object({ path: text, note: text } satisfies Record<keyof Stayed, Check>));
 const backups = list(
   object({
     id: number,
@@ -582,6 +670,7 @@ const backups = list(
     programs: list(
       object({ id: text, name: text, version: orNull(text), hasSettings: flag, restored: flag, installed: flag } satisfies Record<keyof BackupProgram, Check>),
     ),
+    cleared: list(object({ program: text, kind: findKind, path: text, kb: number } satisfies Record<keyof Cleared, Check>)),
   } satisfies Record<keyof Backup, Check>),
 );
 
@@ -597,9 +686,14 @@ export const checkMemory = checked<Memory>(memory, 'memory');
 export const checkUpdates = checked<Update[]>(updates, 'updates');
 export const checkCatalog = checked<CatalogApp[]>(catalog, 'catalog');
 export const checkAbout = checked<About | null>(orNull(object({ text: orNull(text), license: orNull(text), homepage: orNull(text) } satisfies Record<keyof About, Check>)), 'about');
+export const checkModels = checked<string[]>(list(text), 'models');
 export const checkJunk = checked<Junk[]>(junk, 'junk');
 export const checkDeviceList = checked<Device[]>(devices, 'devices');
 export const checkCleaned = checked<Cleaned>(cleaned, 'cleaned');
+export const checkLeftovers = checked<Leftovers>(leftovers, 'leftovers');
+export const checkExplained = checked<Explained[]>(list(object({ mark: text, text } satisfies Record<keyof Explained, Check>)), 'explained');
+export const checkStayed = checked<Stayed[]>(stayed, 'stayed');
 export const checkBackups = checked<Backup[]>(backups, 'backups');
 export const checkHistory = checked<Run[]>(list(run), 'history');
 export const checkReportInfo = checked<ReportInfo>(reportInfo, 'reportInfo');
+export const checkNumber = checked<string>(text, 'number');

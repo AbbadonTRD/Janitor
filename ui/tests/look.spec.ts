@@ -29,6 +29,8 @@ for (const [name, { fixture, go }] of Object.entries(STATES))
           while (walk.nextNode()) {
             const parent = walk.currentNode.parentElement!;
             if (walk.currentNode.nodeValue!.trim() && parent.offsetWidth && parseFloat(getComputedStyle(parent).fontSize) < 11) out.push(`too small: ${walk.currentNode.nodeValue}`);
+            // One typeface for everything, nothing leans.
+            if (walk.currentNode.nodeValue!.trim() && parent.offsetWidth && getComputedStyle(parent).fontStyle !== 'normal') out.push(`leans: ${walk.currentNode.nodeValue}`);
           }
           if (document.documentElement.scrollWidth > innerWidth) out.push('page too wide');
           // Whatever has to be clicked is in view without scrolling.

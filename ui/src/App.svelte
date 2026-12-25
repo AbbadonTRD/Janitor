@@ -5,7 +5,6 @@
   import type { Panes } from './bridge/types.ts';
   import { paint } from './lib/color.ts';
   import { screen } from './lib/removal.ts';
-  import { body, remembered, technical } from './lib/report.ts';
   import { app } from './lib/state.svelte.ts';
   import { LIMITS, paneWidths, START } from './lib/widths.ts';
   import Aim from './parts/Aim.svelte';
@@ -15,6 +14,7 @@
   import Market from './parts/Market.svelte';
   import Menu from './parts/Menu.svelte';
   import MarketRight from './parts/MarketRight.svelte';
+  import NotStarted from './parts/NotStarted.svelte';
   import Programs from './parts/Programs.svelte';
   import ReportPage from './parts/ReportPage.svelte';
   import Right from './parts/Right.svelte';
@@ -101,14 +101,6 @@
     await bridge.refresh();
   }
   void begin();
-
-  let notOpened = $state(false);
-  /** Without a list there is no page to write on, so GitHub takes the words. */
-  async function reportStart() {
-    const info = await bridge.reportInfo().catch(() => null);
-    const { text, rest } = body('Janitor did not start.', null, technical(info, '', null, remembered()));
-    notOpened = await bridge.openReport('Janitor did not start', text, rest).then(() => false, () => true);
-  }
 </script>
 
 <svelte:window onclickcapture={elsewhere} oncontextmenucapture={elsewhere} oninputcapture={elsewhere} />
@@ -147,13 +139,7 @@
       {/if}
     </div>
     {#if app.intro}<Intro />{/if}
-  {:else if app.failed}
-    <div class="failed">
-      <p role="alert">{t('failed')}</p>
-      <button class="button" onclick={reportStart}>{t('reportThis')}</button>
-      {#if notOpened}<p role="alert">{t('reportNotOpened')}</p>{/if}
-    </div>
-  {/if}
+  {:else if app.failed}<NotStarted />{/if}
 </div>
 {#if app.menu && entries.length}
   {#key app.menu}<Menu label={app.menu.label} items={entries} x={app.menu.x} y={app.menu.y} keys={app.menu.keys} close={closeMenu} />{/key}

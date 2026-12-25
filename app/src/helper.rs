@@ -3,7 +3,7 @@
 use crate::removal::{report, Runs};
 use janitor_core::run::{Run, RunPhase};
 use janitor_helper::client::{Helper, OpenError};
-use janitor_helper::{trust, HELPER};
+use janitor_helper::{trust, HELPER, KEPT};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -26,6 +26,11 @@ fn program() -> Option<&'static PathBuf> {
     static FILE: OnceLock<Option<PathBuf>> = OnceLock::new();
     let find = || std::env::current_exe().ok().map(|me| me.with_file_name(HELPER)).filter(|f| trust::hold(f).is_ok());
     FILE.get_or_init(find).as_ref()
+}
+
+/// Where it keeps leftovers of the whole PC. Everybody may look there.
+pub fn kept() -> Option<PathBuf> {
+    program().map(|helper| helper.with_file_name(KEPT))
 }
 
 impl Rights {

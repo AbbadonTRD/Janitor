@@ -1,8 +1,11 @@
-//! Reporting a problem: what this PC adds to it, a picture of the window, and the way to GitHub.
-//! Janitor sends nothing itself. The person sees everything first and sends it in the browser.
+//! Reporting a problem: what this PC adds to it, a picture of the window, and the two ways out: straight to
+//! whoever builds this Janitor, or in the browser to GitHub. The person sees everything first, and nothing
+//! leaves this PC before a click.
 
 use janitor_core::environment::{data_dir, winget};
+use janitor_core::receiver::{address, Letter};
 use janitor_core::report::{issue_url, log_lines, windows, without_names};
+use janitor_core::http::post;
 use serde::Serialize;
 use std::fs::File;
 use std::io::Write;
@@ -74,6 +77,8 @@ pub struct Info {
     installed: bool,
     log: Vec<String>,
     crash: Option<String>,
+    /// This Janitor can send a report itself.
+    sends: bool,
 }
 
 #[tauri::command(async)]
@@ -86,6 +91,7 @@ pub fn report_info(crash: State<Crash>) -> Info {
         installed: std::env::current_exe().is_ok_and(|own| own.with_file_name("uninstall.exe").exists()),
         log: log_lines(&std::fs::read_to_string(data_dir().join("helper.log")).unwrap_or_default(), 6),
         crash: crash.0.clone(),
+        sends: address().is_some(),
     }
 }
 
@@ -111,6 +117,23 @@ pub fn open_report(title: String, text: String, rest: String) -> Result<(), Stri
     // SAFETY: plain call with valid texts.
     let result = unsafe { ShellExecuteW(None, h!("open"), &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
     (result.0 as usize > 32).then_some(()).ok_or_else(|| format!("start:{}", result.0 as usize))
+}
+
+/// `picture` is the Base64 of a PNG. Gives the number of the report, or a code of `Letter::send`.
+#[tauri::command(async)]
+pub fn send_report(
+    title: String,
+    text: String,
+    rest: String,
+    contact: String,
+    picture: Option<String>,
+) -> Result<String, &'static str> {
+    letter([title, text, rest, contact], picture).send(address().ok_or("server")?, post)
+}
+
+fn letter(texts: [String; 4], picture: Option<String>) -> Letter {
+    let [title, text, rest, contact] = texts.map(|t| hide(&t));
+    Letter { title, text, rest, contact, picture }
 }
 
 /// The page as it is drawn right now, as a PNG. Nothing else on the screen is in it.
@@ -207,6 +230,13 @@ mod tests {
         assert!(told.starts_with(&format!("{} app\\src\\report.rs:", env!("CARGO_PKG_VERSION"))), "{told}");
         assert!(told.contains(r": no list in C:\Users\…\x aaa"), "{told}");
         assert!(told.chars().count() <= 410 && !told.contains('\n'));
+    }
+
+    #[test]
+    fn a_letter_names_nobody_by_a_folder() {
+        let text = |n: u32| format!(r"{n} C:\Users\somebody\x");
+        let Letter { title, text, rest, contact, .. } = letter([text(1), text(2), text(3), text(4)], None);
+        assert_eq!([title, text, rest, contact], [1, 2, 3, 4].map(|n| format!(r"{n} C:\Users\…\x")));
     }
 
     #[test]

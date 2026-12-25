@@ -98,6 +98,25 @@ pub struct Sort {
     pub ascending: bool,
 }
 
+/// Who explains unclear leftovers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AiService {
+    /// Runs on this PC.
+    Ollama,
+    Claude,
+    ChatGpt,
+}
+
+/// The own AI of the person. Its key lies in Windows, never here, so nothing else gets in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiChoice {
+    pub service: AiService,
+    /// `None` takes the usual one.
+    pub model: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -120,6 +139,8 @@ pub struct Settings {
     pub intro_seen: bool,
     /// The explanation on the page with the apps is still open.
     pub install_help: bool,
+    /// `None`: off.
+    pub ai: Option<AiChoice>,
 }
 
 impl Default for Settings {
@@ -138,6 +159,7 @@ impl Default for Settings {
             keep_backups: Some(30),
             intro_seen: false,
             install_help: true,
+            ai: None,
         }
     }
 }
@@ -155,6 +177,7 @@ impl Settings {
         let is_hex = |c: &String| {
             c.len() == 7 && c.starts_with('#') && c.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
         };
+        let is_model = |m: &str| !m.trim().is_empty() && m.len() <= 200 && !m.contains(char::is_control);
         let width = 40..=4000;
         match key {
             "language" => {
@@ -176,6 +199,11 @@ impl Settings {
             "offUpdates" => self.off_updates = read(value, |ids: &Vec<String>| ids.len() <= 1000)?,
             "introSeen" => self.intro_seen = read(value, |_: &bool| true)?,
             "installHelp" => self.install_help = read(value, |_: &bool| true)?,
+            "ai" => {
+                self.ai = read(value, |a: &Option<AiChoice>| {
+                    a.as_ref().and_then(|a| a.model.as_deref()).is_none_or(is_model)
+                })?;
+            }
             "keepBackups" => {
                 self.keep_backups = read(value, |d: &Option<u32>| matches!(d, None | Some(30 | 90)))?;
             }

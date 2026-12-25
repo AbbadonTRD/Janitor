@@ -2,7 +2,9 @@
 
 use crate::copy::{self, Fault, Item, Listing};
 use crate::guard::{self, is_part, long, wide, Refusal};
+use crate::leftovers::{self, Find, Traces};
 use crate::search::{self, Place, Places, Spot};
+use crate::shelf::{Kept, Shelf};
 use crate::tree::{self, Tree};
 use janitor_core::location::is_inside;
 use janitor_core::model::{Program, ProgramId, RawEntry, Root};
@@ -25,8 +27,10 @@ const REPLACED: &str = "replaced";
 /// Where the content of a slot in `REPLACED` belongs.
 const NOTE: &str = "place.json";
 const RESTORED: &str = "restored-";
+/// Leftovers that were cleared away.
+const CLEARED: &str = "cleared";
 /// Always stays free on the drive.
-const RESERVE_KB: u64 = 2 * 1024 * 1024;
+pub(crate) const RESERVE_KB: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -53,6 +57,14 @@ pub enum Error {
     Damaged(String),
     #[error("the app has to be installed first")]
     NotInstalled,
+    #[error("it is still installed")]
+    StillThere,
+    /// Something else lies there by now.
+    #[error("the place is taken")]
+    Taken,
+    /// A copy could not say where it led.
+    #[error("a link: {0}")]
+    Link(String),
     /// Moving is only safe within one drive.
     #[error("the backup lies on another drive than the settings")]
     OtherDrive,
@@ -65,6 +77,30 @@ pub enum Error {
     Registry(tree::Error),
     #[error(transparent)]
     Io(#[from] io::Error),
+}
+
+impl Error {
+    /// What the interface has a text for.
+    pub fn code(&self) -> String {
+        let code = match self {
+            Error::Locked(name) => return format!("locked:{name}"),
+            Error::Link(name) => return format!("link:{name}"),
+            Error::Halfway(place) => return format!("halfway:{place}"),
+            Error::NoBackup(_) | Error::NoProgram => "noBackup",
+            Error::NoSettings => "noSettings",
+            Error::NeedsHelper => "needsSetup",
+            Error::Changed => "changed",
+            Error::Space => "space",
+            Error::NotInstalled => "notInstalled",
+            Error::StillThere => "stillThere",
+            Error::Taken => "taken",
+            Error::OtherDrive => "otherDrive",
+            Error::Refused(Refusal::Missing) | Error::Registry(tree::Error::Missing) => "gone",
+            Error::Refused(_) | Error::Registry(tree::Error::Link) => "refused",
+            Error::Exists | Error::Invalid(_) | Error::Damaged(_) | Error::Registry(_) | Error::Io(_) => "unreadable",
+        };
+        code.into()
+    }
 }
 
 impl From<tree::Error> for Error {
@@ -106,6 +142,7 @@ pub struct Saved {
     pub at: String,
     pub size_kb: u64,
     pub programs: Vec<SavedProgram>,
+    pub cleared: Vec<Kept>,
 }
 
 pub struct SavedProgram {
@@ -136,6 +173,9 @@ struct Entry {
     keys: Vec<Key>,
     skipped: Vec<String>,
     caches: Vec<String>,
+    /// Not in backups from before version 0.4.
+    #[serde(default)]
+    traces: Option<Traces>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -303,6 +343,7 @@ impl Backups {
             keys: vec![],
             skipped: vec![],
             caches: vec![],
+            traces: Some(Traces::of(program, &self.places)),
         };
         let mut folders: Vec<(Place, String, PathBuf, Listing)> = Vec::new();
         for spot in search::find(program, &self.places).map_err(unreadable)? {
@@ -367,10 +408,12 @@ impl Backups {
                 (0..e.folders.len()).all(|f| dir.join(DATA).join(n.to_string()).join(f.to_string()).is_dir())
             };
             let whole = dir.join(DATA).is_dir() && manifest.programs.iter().enumerate().all(folders);
+            let cleared = self.shelf_in(&dir).list();
             whole.then(|| Saved {
                 id: manifest.id,
                 at: manifest.at,
-                size_kb: manifest.size_kb,
+                size_kb: manifest.size_kb + cleared.iter().map(|k| k.kb).sum::<u64>(),
+                cleared,
                 programs: manifest
                     .programs
                     .into_iter()
@@ -456,6 +499,9 @@ impl Backups {
             if folder.place == Place::Packages && !taken {
                 return Err(Error::NotInstalled);
             }
+            if taken {
+                copy::nothing_runs(&target)?;
+            }
             let needed = folder.items.iter().map(|i| i.size).sum::<u64>().div_ceil(1024);
             if needed.saturating_add(self.reserve_kb) > free_kb(&target) {
                 return Err(Error::Space);
@@ -507,12 +553,31 @@ impl Backups {
         Ok(scan.entries.into_iter().filter(is_other).filter_map(|e| e.location).collect())
     }
 
+    /// What a program of this backup left behind. `all` is the list of programs as it is now.
+    pub fn leftovers(&self, id: i64, program: &ProgramId, all: &[Program]) -> Result<Vec<Find>, Error> {
+        let (_, manifest) = self.open(id)?;
+        let entry = manifest.programs.into_iter().find(|e| e.program.id == *program).ok_or(Error::NoProgram)?;
+        let known = || Traces { home: entry.program.location.clone(), ..Default::default() };
+        let traces = entry.traces.unwrap_or_else(known);
+        leftovers::of_removed(&entry.program, &traces, all, &self.places)
+    }
+
+    /// Where the leftovers of this backup go.
+    pub fn shelf(&self, id: i64) -> Result<Shelf, Error> {
+        Ok(self.shelf_in(&self.open(id)?.0))
+    }
+
+    fn shelf_in(&self, dir: &Path) -> Shelf {
+        Shelf::new(dir.join(CLEARED), self.places.protected.clone())
+    }
+
     /// Removes one backup and nothing else.
     pub fn delete(&self, id: i64) -> Result<(), Error> {
         let (dir, _) = self.open(id)?;
         let held = guard::hold(&dir)?;
         let (data, removing, replaced) = (dir.join(DATA), dir.join(REMOVING), dir.join(REPLACED));
-        for folder in [&data, &removing, &replaced] {
+        let cleared = dir.join(CLEARED);
+        for folder in [&data, &removing, &replaced, &cleared] {
             if exists(folder)? {
                 drop(guard::hold(folder)?);
             }
@@ -521,7 +586,7 @@ impl Backups {
         if exists(&data)? && !exists(&removing)? {
             shift(&data, &removing)?;
         }
-        for folder in [&data, &removing, &replaced] {
+        for folder in [&data, &removing, &replaced, &cleared] {
             discard(folder)?;
         }
         for file in std::fs::read_dir(&dir)?.filter_map(Result::ok) {
@@ -538,8 +603,8 @@ impl Backups {
         }
     }
 
-    /// Deletes backups older than `days`. Putting settings back starts the time anew, because what was
-    /// replaced lies only there. When in doubt, a backup stays.
+    /// Deletes backups older than `days`. Putting settings back or clearing leftovers starts the time anew,
+    /// because what was moved lies only there. When in doubt, a backup stays.
     pub fn expire(&self, today: &str, days: u32) -> Vec<i64> {
         let Some(today) = day(today) else { return vec![] };
         let is_old = |id: &i64| {
@@ -549,7 +614,7 @@ impl Backups {
             let mut last = made;
             for entry in entries.filter_map(Result::ok) {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if name == REPLACED || name.starts_with(RESTORED) {
+                if name == REPLACED || name == CLEARED || name.starts_with(RESTORED) {
                     let Some(used) = entry.metadata().ok().and_then(|d| day_of(d.modified().ok()?)) else { return false };
                     last = last.max(used);
                 }
@@ -697,7 +762,7 @@ fn last(path: &str) -> &str {
 }
 
 /// Renames within one drive. Never replaces anything, never copies.
-fn shift(from: &Path, to: &Path) -> Result<(), Error> {
+pub(crate) fn shift(from: &Path, to: &Path) -> Result<(), Error> {
     let ((_from, source), (_to, target)) = (wide(from), wide(to));
     let mut tries = 0;
     loop {
@@ -730,7 +795,7 @@ fn new_slot(replaced: &Path, place: &str, tree: Option<Tree>) -> Result<PathBuf,
     Ok(slot)
 }
 
-fn free_name<T>(name: impl Fn(u32) -> T, taken: impl Fn(&T) -> io::Result<bool>) -> io::Result<T> {
+pub(crate) fn free_name<T>(name: impl Fn(u32) -> T, taken: impl Fn(&T) -> io::Result<bool>) -> io::Result<T> {
     for k in 0..10_000 {
         let name = name(k);
         if !taken(&name)? {
@@ -741,7 +806,7 @@ fn free_name<T>(name: impl Fn(u32) -> T, taken: impl Fn(&T) -> io::Result<bool>)
 }
 
 /// Anything with this name, also a link that leads nowhere.
-fn exists(path: impl AsRef<Path>) -> io::Result<bool> {
+pub(crate) fn exists(path: impl AsRef<Path>) -> io::Result<bool> {
     match std::fs::symlink_metadata(long(path.as_ref())) {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -750,7 +815,7 @@ fn exists(path: impl AsRef<Path>) -> io::Result<bool> {
 }
 
 /// Deletes a folder of ours. Links in it are removed, never followed.
-fn discard(folder: &Path) -> io::Result<()> {
+pub(crate) fn discard(folder: &Path) -> io::Result<()> {
     match std::fs::remove_dir_all(long(folder)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         done => done,
@@ -758,7 +823,7 @@ fn discard(folder: &Path) -> io::Result<()> {
 }
 
 /// Writes, flushes, and proves that the same comes back.
-fn write_json<T: Serialize + DeserializeOwned + PartialEq>(path: &Path, content: &T) -> Result<(), Error> {
+pub(crate) fn write_json<T: Serialize + DeserializeOwned + PartialEq>(path: &Path, content: &T) -> Result<(), Error> {
     let text = serde_json::to_vec(content).map_err(io::Error::from)?;
     let mut file = std::fs::File::create_new(long(path))?;
     file.write_all(&text)?;
@@ -770,13 +835,13 @@ fn write_json<T: Serialize + DeserializeOwned + PartialEq>(path: &Path, content:
     }
 }
 
-fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, Error> {
+pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, Error> {
     let text = std::fs::read(long(path))?;
     serde_json::from_slice(&text).map_err(|e| Error::Damaged(e.to_string()))
 }
 
 /// Of the drive a path lies on, even if the path does not exist yet. 0 if unknown.
-fn free_kb(path: &Path) -> u64 {
+pub(crate) fn free_kb(path: &Path) -> u64 {
     let Some(existing) = path.ancestors().find(|p| exists(p).unwrap_or(false)) else { return 0 };
     let (_text, folder) = wide(existing);
     let mut free = 0;

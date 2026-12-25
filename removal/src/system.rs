@@ -7,7 +7,7 @@ use janitor_core::classify::classify;
 use janitor_core::location::{clean, is_program_folder};
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Program, ProgramId, Root};
-use janitor_core::run::Run;
+use janitor_core::run::{RestorePoint, Run};
 use janitor_core::{registry, steam, store};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -37,6 +37,10 @@ pub trait Vault {
 pub trait Administrator {
     /// `None` if the app has to start this one itself.
     fn remove(&self, id: &ProgramId) -> Option<Result<Box<dyn Job>, StartError>>;
+    /// Writes down what nobody can tell any more once the program is gone.
+    fn remember(&self, backup: i64, id: &ProgramId);
+    fn clear_entry(&self, backup: i64, id: &ProgramId) -> Result<(), String>;
+    fn restore_point(&self) -> RestorePoint;
 }
 
 pub struct System<V> {
@@ -61,7 +65,12 @@ impl<V: Vault> World for System<V> {
         programs: &[Program],
         step: &mut dyn FnMut(&ProgramId, u64, u64),
     ) -> Result<Vec<(ProgramId, String)>, String> {
-        self.vault.save(run.id, &run.at, programs, step)
+        let failed = self.vault.save(run.id, &run.at, programs, step)?;
+        let saved = |p: &&Program| needs_administrator(p) && !failed.iter().any(|(id, _)| *id == p.id);
+        if let Some(helper) = &self.helper {
+            programs.iter().filter(saved).for_each(|p| helper.remember(run.id, &p.id));
+        }
+        Ok(failed)
     }
 
     fn folder(&self, program: &Program) -> Option<PathBuf> {
@@ -71,7 +80,10 @@ impl<V: Vault> World for System<V> {
     }
 
     fn clear_entry(&self, run: &Run, program: &Program) -> Result<(), String> {
-        self.vault.clear_entry(run.id, &program.id)
+        match &self.helper {
+            Some(helper) if needs_administrator(program) => helper.clear_entry(run.id, &program.id),
+            _ => self.vault.clear_entry(run.id, &program.id),
+        }
     }
 
     fn start(&self, program: &Program, step: &Step) -> Result<Box<dyn Job>, StartError> {
@@ -91,7 +103,11 @@ impl<V: Vault> World for System<V> {
     }
 
     fn may_use_helper(&self) -> bool {
-        false
+        self.helper.is_some()
+    }
+
+    fn restore_point(&self) -> Option<RestorePoint> {
+        self.helper.as_ref().map(|h| h.restore_point())
     }
 }
 

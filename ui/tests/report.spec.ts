@@ -162,6 +162,114 @@ test('when the browser does not open, the report can still be copied', async ({ 
   expect(copied).toMatch(/^### What happened\nx\n\n### Technical details/);
 });
 
+const SENDS = { programs, settings: EN, reportInfo: { sends: true } } as const;
+const contact = (page: Page) => page.getByRole('textbox', { name: 'How can you be reached? (optional)' });
+const letters = async (page: Page) => (await page.evaluate(() => window.__CALLS__)).filter(([name]) => name === 'sendReport') as string[][];
+
+test('with an address built in, the report goes straight to the maker', async ({ page }) => {
+  await open(page, SENDS);
+  await report(page).click();
+  await expect(page.locator('#right .button')).toHaveCount(0);
+  await field(page).fill('The list stays empty.\nI only opened Janitor.');
+  await contact(page).fill('  me@example.org ');
+  await expect(main(page)).toHaveText('Send');
+  await expect(page.locator('#right')).toContainText('Goes privately to the maker of Janitor. You need no account.');
+  const shown = await page.locator('.report pre').innerText();
+  expect(await letters(page)).toEqual([]);
+  await main(page).click();
+  await expect(page.locator('#right h2')).toHaveText('Thanks, it arrived');
+  await expect(page.locator('#right')).toContainText('number 17');
+  // The focus was on a button that is gone.
+  await expect(page.locator('#right h2')).toBeFocused();
+  const text = '### What happened\nThe list stays empty.\nI only opened Janitor.';
+  expect(await letters(page)).toEqual([['sendReport', 'The list stays empty', text, `\n\n### Technical details\n\`\`\`\n${shown}\n\`\`\`\n`, 'me@example.org', null]]);
+  expect(await calls(page)).not.toContain('copyPicture');
+  // Nothing of it stays, and the next one begins empty.
+  await expect(field(page)).toHaveValue('');
+  await expect(contact(page)).toHaveValue('');
+  await field(page).fill('Another one');
+  await expect(main(page)).toHaveText('Send');
+});
+
+test('the picture goes along by itself', async ({ page }) => {
+  await open(page, { ...SENDS, run: broken });
+  await page.locator('#right').getByRole('button', { name: 'Report this' }).click();
+  await page.locator('.report img').waitFor();
+  const shown = await page.locator('.report img').getAttribute('src');
+  await main(page).click();
+  await expect(page.locator('#right h2')).toHaveText('Thanks, it arrived');
+  const [[, , , rest, , picture]] = (await letters(page)) as [string[]];
+  expect(`data:image/png;base64,${picture}`).toBe(shown);
+  expect(rest).not.toContain('### Picture');
+  expect(await calls(page)).not.toContain('copyPicture');
+  await expect(page.locator('.report img')).toHaveCount(0);
+});
+
+test('while it is on its way it cannot be sent twice', async ({ page }) => {
+  await open(page, { ...SENDS, stuck: ['sendReport'] });
+  await report(page).click();
+  await field(page).fill('x');
+  await main(page).dblclick();
+  await expect(main(page)).toHaveText('Sending');
+  await expect(main(page)).toHaveAttribute('aria-disabled', 'true');
+  // A button that says it is off is clicked all the same.
+  await main(page).click({ force: true });
+  await page.getByRole('button', { name: 'Public on GitHub' }).click({ force: true });
+  expect(await letters(page)).toHaveLength(1);
+  expect(await sent(page)).toBeUndefined();
+});
+
+for (const [code, says] of [['offline', 'cannot get through'], ['tooLarge', 'too large'], ['busy', 'in an hour'], ['server', 'takes nothing'], ['moon', 'takes nothing']] as const)
+  test(`a report that did not arrive is still there: ${code}`, async ({ page }) => {
+    await open(page, { ...SENDS, fail: { sendReport: code } });
+    await report(page).click();
+    await field(page).fill('My words');
+    await contact(page).fill('me');
+    await main(page).click();
+    await expect(page.locator('#right [role="alert"]')).toContainText(says);
+    await expect(field(page)).toHaveValue('My words');
+    await expect(contact(page)).toHaveValue('me');
+    await expect(main(page)).toHaveText('Send');
+    // The other ways out are still open.
+    await page.getByRole('button', { name: 'Copy the report' }).click();
+    await expect(page.locator('#right')).toContainText('The report is copied');
+    await page.getByRole('button', { name: 'Public on GitHub' }).click();
+    await expect(page.locator('#right h2')).toHaveText('Now send it on GitHub');
+  });
+
+test('how somebody can be reached is only for the maker', async ({ page }) => {
+  await open(page, SENDS);
+  await report(page).click();
+  await field(page).fill('x');
+  await contact(page).fill('me@example.org');
+  await page.getByRole('button', { name: 'Copy the report' }).click();
+  await page.getByRole('button', { name: 'Public on GitHub' }).click();
+  await expect(page.locator('#right h2')).toHaveText('Now send it on GitHub');
+  const others = (await page.evaluate(() => window.__CALLS__)).filter(([name]) => name === 'openReport' || name === 'copyText');
+  expect(others).toHaveLength(2);
+  expect(JSON.stringify(await page.evaluate(() => window.__CALLS__))).not.toContain('example.org');
+  // Without that way nobody is even asked.
+  await open(page, { programs, settings: EN });
+  await report(page).click();
+  await expect(field(page)).toBeVisible();
+  await expect(contact(page)).toHaveCount(0);
+});
+
+test('nothing can be sent before all of it can be read', async ({ page }) => {
+  await open(page, { ...SENDS, run: broken, stuck: ['reportInfo'] });
+  await page.locator('#right').getByRole('button', { name: 'Report this' }).click();
+  await expect(page.locator('#right h2')).toHaveText('Ready to send');
+  await expect(page.locator('#right')).toContainText('collecting the details');
+  await expect(page.locator('#right .button')).toHaveCount(0);
+});
+
+test('when the details do not come, GitHub is still there', async ({ page }) => {
+  await open(page, { programs, settings: EN, fail: { reportInfo: 'broken' } });
+  await report(page).click();
+  await field(page).fill('x');
+  await expect(main(page)).toHaveText('Open on GitHub');
+});
+
 test('after a crash the next start offers a report, once', async ({ page }) => {
   await open(page, { programs, settings: EN, crashed: true });
   await expect(page.locator('#right .notes')).toContainText('Janitor closed by itself last time.');
@@ -178,4 +286,26 @@ test('a start that failed can be reported from there', async ({ page }) => {
   const [, title, , rest] = await sent(page);
   expect(title).toBe('Janitor did not start');
   expect(rest).toContain('### Technical details');
+});
+
+test('a start that failed is collected only once, however often somebody clicks', async ({ page }) => {
+  await open(page, { programs: [{}] as never, stuck: ['reportInfo'] }, 'page');
+  await page.locator('.failed .button').click();
+  await expect(page.locator('.failed .button')).toHaveAttribute('aria-disabled', 'true');
+  await page.locator('.failed .button').click({ force: true });
+  expect((await calls(page)).filter((name) => name === 'openReport')).toEqual([]);
+});
+
+test('a start that failed can be sent as well, after a look at it', async ({ page }) => {
+  await open(page, { programs: [{}] as never, reportInfo: { sends: true } }, 'page');
+  await page.locator('.failed .button').click();
+  const shown = await page.locator('.failed pre').innerText();
+  expect(shown).toContain('Janitor did not start.');
+  expect(shown).toContain('Janitor 0.3.0, installed');
+  expect(await letters(page)).toEqual([]);
+  await page.locator('.failed .button.main').click();
+  await expect(page.locator('.failed')).toContainText('17');
+  const [[, title, text, rest, reach, picture]] = (await letters(page)) as [string[]];
+  expect([title, text! + rest!, reach, picture]).toEqual(['Janitor did not start', shown, '', null]);
+  await expect(page.locator('.failed .button')).toHaveCount(0);
 });

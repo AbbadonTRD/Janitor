@@ -7,3 +7,4 @@ test-results/
 app/gen/
 setup/gen/
 private/
+reports/config.php
