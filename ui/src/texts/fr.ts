@@ -404,7 +404,7 @@ export const fr = {
   aiTroubleOffline: '{x} est injoignable. Vérifie si Internet fonctionne.',
   aiTroubleNotRunning: "Ollama ne tourne pas sur ce PC. Lance-le et réessaie. Si tu ne l'as pas encore, tu le trouves gratuitement sur ollama.com.",
   aiTroubleNoModel: "Ollama n'a aucun modèle capable de répondre. Ouvre Ollama et télécharges-en un.",
-  aiTroubleTime: "{x} n'a pas répondu pendant une minute. Réessaie.",
+  aiTroubleTime: "{x} a mis trop de temps à répondre. Réessaie.",
   aiTroubleAnswer: "La réponse de {x} n'était pas utilisable. Réessaie.",
 
   devices: 'Vérifier les pilotes',

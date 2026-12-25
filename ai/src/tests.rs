@@ -322,10 +322,17 @@ fn without_a_key_nobody_is_asked() {
     }
 }
 
+/// Measured: without a strong graphics card a small model needs more than a minute for its first answer.
+#[test]
+fn a_model_on_this_pc_gets_more_time() {
+    let limit = |service| Line::new(service, None).limit;
+    assert_eq!(limit(Service::Ollama), Duration::from_secs(300));
+    assert_eq!([limit(Service::Claude), limit(Service::ChatGpt)], [Duration::from_secs(60); 2]);
+}
+
 /// Also when the service keeps sending a little, so that no single wait is long.
 #[test]
 fn it_ends_when_the_time_is_up() {
-    assert_eq!(Line::new(Service::Claude, None).limit, Duration::from_secs(60));
     for drips in [false, true] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

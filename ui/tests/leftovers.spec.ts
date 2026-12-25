@@ -143,6 +143,16 @@ test('an AI that does not answer says why, and asking again is possible', async 
   await expect(right(page)).not.toContainText('läuft auf diesem PC nicht');
 });
 
+test('while a model on this PC thinks, the page says that it can take long', async ({ page }) => {
+  const slow = 'Ohne starke Grafikkarte kann das ein paar Minuten dauern.';
+  for (const service of ['ollama', 'claude'] as const) {
+    await open(page, { run: over, leftovers, settings: { ai: { service, model: null } }, stuck: ['explain'] });
+    await button(page, /fragen, was das ist/).click();
+    await expect(right(page)).toContainText('Janitor wartet auf');
+    await expect(right(page).getByText(slow)).toHaveCount(service === 'ollama' ? 1 : 0);
+  }
+});
+
 test('without an AI nothing is asked, and the way to the settings is there', async ({ page }) => {
   await open(page, { run: over, leftovers });
   await expect(right(page)).toContainText('Eine eigene KI kann dir erklären, was das ist.');

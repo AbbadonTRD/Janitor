@@ -19,6 +19,8 @@ const CLAUDE: &str = "claude-haiku-5-5";
 const CHAT_GPT: &str = "gpt-6-luna";
 
 const LIMIT: Duration = Duration::from_secs(60);
+/// Without a strong graphics card a model on this PC needs that long, the first time it is also loaded.
+const LIMIT_HERE: Duration = Duration::from_secs(300);
 
 /// Where a service is, and how long it may take. Only the tests set another address or time.
 #[derive(Debug)]
@@ -37,7 +39,8 @@ impl Line {
             Service::Claude => "https://api.anthropic.com",
             Service::ChatGpt => "https://api.openai.com",
         };
-        Self { service, base: base.into(), key, limit: LIMIT }
+        let limit = if service == Service::Ollama { LIMIT_HERE } else { LIMIT };
+        Self { service, base: base.into(), key, limit }
     }
 
     pub fn ask(&self, model: Option<&str>, question: &Question, account: &[String]) -> Result<Vec<Explained>, Trouble> {

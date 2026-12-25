@@ -404,7 +404,7 @@ export const en = {
   aiTroubleOffline: '{x} cannot be reached. Check whether the internet works.',
   aiTroubleNotRunning: 'Ollama is not running on this PC. Start it and try again. If you do not have it yet, you get it for free on ollama.com.',
   aiTroubleNoModel: 'Ollama has no model that can answer. Open Ollama and download one there.',
-  aiTroubleTime: '{x} did not answer for a minute. Try again.',
+  aiTroubleTime: '{x} took too long to answer. Try again.',
   aiTroubleAnswer: 'The answer from {x} was not usable. Try again.',
 
   devices: 'Check drivers',

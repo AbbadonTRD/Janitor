@@ -67,7 +67,7 @@
               {#if !service}
                 <p class="small">{t('leftAskNone')} <button class="link" onclick={() => app.open('settings')}>{t('leftAskChoose')}</button></p>
               {:else if left.asking}
-                <p class="small">{t('leftAsking', { x })}</p>
+                <p class="small">{t('leftAsking', { x })}{#if service === 'ollama'}{' '}<span>{t('leftAskingHere')}</span>{/if}</p>
               {:else}
                 {#if left.trouble}<p class="notice">{t(left.trouble, { x })}</p>{/if}
                 {#if left.unexplained.length}<button class="link" data-tip={t('aiSent', { x })} onclick={() => left.ask()}>{t('leftAsk', { x })}</button>{/if}

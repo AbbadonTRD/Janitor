@@ -404,7 +404,7 @@ export const it = {
   aiTroubleOffline: '{x} non è raggiungibile. Controlla se Internet funziona.',
   aiTroubleNotRunning: 'Ollama non è in esecuzione su questo PC. Avvialo e riprova. Se non lo hai ancora, lo trovi gratis su ollama.com.',
   aiTroubleNoModel: 'Ollama non ha nessun modello che possa rispondere. Apri Ollama e scaricane uno.',
-  aiTroubleTime: '{x} non ha risposto per un minuto. Riprova.',
+  aiTroubleTime: '{x} ha impiegato troppo tempo a rispondere. Riprova.',
   aiTroubleAnswer: 'La risposta di {x} non era utilizzabile. Riprova.',
 
   devices: 'Controlla i driver',

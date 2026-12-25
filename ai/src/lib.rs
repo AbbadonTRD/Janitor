@@ -63,7 +63,7 @@ pub enum Trouble {
     Answer,
 }
 
-/// Asks about all finds at once, in one minute at most. A find the service left out is missing in the answer.
+/// Asks about all finds at once, in one minute at most, Ollama in five. A find the service left out is missing in the answer.
 /// `model` is only needed for Ollama, `None` takes the first one that is installed.
 pub fn ask(service: Service, model: Option<&str>, question: &Question) -> Result<Vec<Explained>, Trouble> {
     if question.finds.is_empty() {
