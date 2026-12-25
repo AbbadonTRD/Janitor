@@ -174,7 +174,7 @@ The helper is kept narrow on purpose:
 
 ## Where it stands
 
-As of December 2026, everything planned for version 1 is built. Built does not mean proven, so here is the difference. "Tried" means the finished app did it for real, on the PC of the developer or on a fresh Windows 11 that was thrown away afterwards.
+As of December 2026, everything planned for version 1 is built. Built does not mean proven, so here is the difference. "Tried" means it ran for real, on the PC of the developer or on a fresh Windows 11 that was thrown away afterwards.
 
 | Part | Tried | Not yet |
 |---|---|---|
@@ -188,9 +188,9 @@ As of December 2026, everything planned for version 1 is built. Built does not m
 | Freeing up space | cleared a few files | many gigabytes |
 | Your own AI | a model on the same PC through Ollama | Claude and ChatGPT with a real key |
 | Reporting a problem | taking and cutting the picture | a whole report, sent |
-| Installer | installs, removes, keeps or deletes your data | |
+| Installer | installs, updates an older version while it is open, removes, keeps or deletes your data | |
 
-The fresh Windows 11 was tried in English and in German. It ran on an ARM processor, which runs Janitor through its built in translation. There winget may install the ARM version of an app next to the old one instead of replacing it. On Intel and AMD, Janitor has run only on the PC of the developer so far. The French and Italian texts have not been read by a native speaker.
+The fresh Windows 11 was tried in English and in German. It ran on an ARM processor, which runs Janitor through its built in translation. There winget may install the ARM version of an app next to the old one instead of replacing it, and the old one stays in the list of updates. On Intel and AMD, Janitor has run only on the PC of the developer so far. The French and Italian texts have not been read by a native speaker.
 
 ## Something went wrong
 
