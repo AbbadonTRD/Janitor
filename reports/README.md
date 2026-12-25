@@ -50,8 +50,9 @@ it into the issue. "Done" moves a report to the archive, and "Delete" removes it
 A report may have 6 MB. By default 10 reports are taken from one sender in an hour, 200 from everybody in a day, and 300 MB
 are kept in all. The last three are in `config.php`. After three wrong passwords the next try has to wait, longer each time.
 
-If your web space sits behind a service such as Cloudflare, all senders may look like one to it, and then the 10 in an hour
-count for everybody together. Set `'per_hour'` higher in that case.
+If your web space sits behind a service such as Cloudflare or the CDN of your hosting, all senders may look like one to it,
+and then the 10 in an hour count for everybody together. Switch that service off for this address, or set `'per_hour'`
+higher.
 
 ## Move it or switch it off
 

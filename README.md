@@ -187,28 +187,28 @@ As of December 2026, everything planned for version 1 is built. Built does not m
 | Drivers | versions of AMD graphics and chipset match the AMD website | NVIDIA and Intel cards, and the buttons that open the program of a vendor |
 | Freeing up space | cleared a few files | many gigabytes |
 | Your own AI | a model on the same PC through Ollama | Claude and ChatGPT with a real key |
-| Reporting a problem | taking and cutting the picture | a whole report, sent |
+| Reporting a problem | a whole report with a picture, sent from the finished app without an account, also after a try without a connection | sending one on GitHub |
 | Installer | installs, updates an older version while it is open, removes, keeps or deletes your data | |
 
 The fresh Windows 11 was tried in English and in German. It ran on an ARM processor, which runs Janitor through its built in translation. There winget may install the ARM version of an app next to the old one instead of replacing it, and the old one stays in the list of updates. On Intel and AMD, Janitor has run only on the PC of the developer so far. The French and Italian texts have not been read by a native speaker.
 
 ## Something went wrong
 
-Please say so, this is what the test version is for. Click "Report a problem" at the bottom left in Janitor.
+Please say so, this is what the test version is for. Click "Report a problem" at the bottom left in Janitor. You need no account for it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/report-dark.webp">
-  <img src="docs/images/report-light.webp" width="100%" alt="The page Report a problem with a short description and a picture of the program list. The right side says that GitHub opens in the browser with everything filled in.">
+  <img src="docs/images/report-light.webp" width="100%" alt="The page Report a problem with a short description and a picture of the program list. The right side has the button Send, which goes privately to the maker of Janitor and needs no account. Below it are Public on GitHub and Copy the report.">
 </picture>
 
 1. Write what happened.
 2. Add a picture if it helps. Janitor takes it of its own window only, and you can cut it down to the part that matters.
 3. Read the technical details that go along, word for word, or leave them out. They hold the versions of Janitor, Windows and winget, how the window looks, how the last run went, and recent errors. The names of programs and folders are left out.
-4. GitHub opens in your browser with everything filled in. You paste the picture and send it yourself. Until then nothing has left your PC.
+4. Click "Send". The report goes privately to the maker of Janitor, and you get a number for it. Until then nothing has left your PC.
 
-After a removal, an update or an installation that failed, "Report this" stands right beside the result. If Janitor does not open at all, [write it here](https://github.com/AbbadonTRD/Janitor/issues/new/choose). You need a GitHub account for it, and everybody can read what you send.
+After a removal, an update or an installation that failed, "Report this" stands right beside the result. If you would like an answer, write down how you can be reached. That is up to you.
 
-Sending a report without any account is built as well. It goes privately to the maker of Janitor, and you see all of it before. It needs a place on the internet that takes the reports, and that is not running yet. What it does and keeps is in [`reports`](reports).
+If you have a GitHub account and do not mind that everybody can read it, "Public on GitHub" opens the same report there with everything filled in. You paste the picture and send it yourself. If Janitor does not open at all, [write it here](https://github.com/AbbadonTRD/Janitor/issues/new/choose).
 
 Ideas and questions belong in the [discussions](https://github.com/AbbadonTRD/Janitor/discussions). Especially useful: which program is hard to remove on your PC, and which window did it open?
 
@@ -234,9 +234,11 @@ Scheduled updates, package managers other than winget and installing drivers are
 
 ## Your data
 
-- Janitor needs no account and sends nothing by itself, neither statistics nor crash reports. A report about a problem goes out only when you send it yourself in the browser.
+- Janitor needs no account and sends nothing by itself, neither statistics nor crash reports. A report about a problem goes out only when you send it yourself.
 - It connects to winget and its sources, to Windows Update and to the driver pages of the vendors.
 - An AI joins only if you set one up, and is asked only when you click. Claude and ChatGPT then get the name of the program and, for each unclear find, its kind, place, size and at most 50 file names. What is in your files is never sent, and your user name is replaced first. With Ollama all of it stays on your PC.
+- A report you send without an account goes to `janitor.duneify.com`, a web space of the maker of Janitor. It holds what you see on the page before: your words, the picture, the technical details, and how to reach you if you wrote it down. It lies behind a password, and after 180 days it is deleted. Your address on the internet is not kept with it, though the hosting company writes its usual logs. The code that takes the reports is in [`reports`](reports).
+- A Janitor you build yourself knows no such address and offers GitHub instead.
 - Backups stay on your PC.
 
 ## Technology
