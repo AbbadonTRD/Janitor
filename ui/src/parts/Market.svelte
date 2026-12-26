@@ -122,7 +122,7 @@
     </li>
   {:else if !free(a)}
     <li>
-      <button class="tile" data-id={a.id} data-tip={t('onGithub')} onclick={() => look(a)}>
+      <button class="tile" data-id={a.id} data-tip={t(a.extra?.commands.length ? 'onGithub' : 'ownSetup')} onclick={() => look(a)}>
         <Mark id={a.id} name={a.name} />
         <span class="words"><b class="clip">{a.name}</b><span class="small">{line}</span></span>
         <Glyph name="out" />

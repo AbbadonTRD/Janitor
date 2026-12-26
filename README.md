@@ -135,7 +135,7 @@ When something goes wrong, you read the reason in plain words and get a button t
 
 The page opens with 217 well known apps, sorted into groups, and six collections that pick five apps with one click. These were chosen by hand. The rest is there too: the search and "Whole catalog" cover everything winget has, about 17,700 apps in December 2026.
 
-"Developer's Choice" is what the maker of Janitor picked: Zed, Claude and Claude Code, and some things that winget does not have. Janitor gets those from GitHub: two apps, [Rustify](https://github.com/Davidonchik/rustify) and [Americas Launcher](https://github.com/isaac-btw/AmericasLauncher), and 15 collections of skills for Claude Code, such as [Superpowers](https://github.com/obra/superpowers) and [GSD Core](https://github.com/open-gsd/gsd-core). The list is fixed in [`rules/extras.json`](rules/extras.json).
+"Developer's Choice" is what the maker of Janitor picked: Zed, Claude and Claude Code, and some things that winget does not have. Janitor gets those from GitHub: two apps, [Rustify](https://github.com/Davidonchik/rustify) and [Americas Launcher](https://github.com/isaac-btw/AmericasLauncher), and 13 collections of skills for Claude Code, such as [Superpowers](https://github.com/obra/superpowers) and [GSD Core](https://github.com/open-gsd/gsd-core). Two more, gstack and Claude Mem, need the setup of their makers, so a click opens their page. The list is fixed in [`rules/extras.json`](rules/extras.json).
 
 > [!NOTE]
 > Nobody checks what comes from GitHub, neither Microsoft nor Janitor. For the two apps Janitor only makes sure that the file is the one GitHub has. A skill can do whatever Claude Code can do on your PC. Look at the project first, every entry has a link to it.
@@ -189,7 +189,7 @@ As of December 2026, everything planned for version 1 is built. Built does not m
 | Program list, search, settings | on both | |
 | Installing, updating and removing | on both, up to five programs in one run. 83 well known apps with builds of 0.4.0 on a fresh Windows Server 2025. What failed there was fixed, and most of it was tried again | very large programs, dozens at once, and removing Logitech G HUB and Windows Terminal to the end |
 | Searching the whole catalog | 21 names on a fresh Windows Server 2025, the right app came first every time | |
-| Developer's Choice | Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. All 15 collections of skills installed there, each found in the folder of Claude Code afterwards | working with the skills. For ECC, Caveman and Claude Mem, Claude Code says that it left out extra packages |
+| Developer's Choice | Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. All 13 collections of skills installed there, and Claude Code started with them without an error | working with the skills. For ECC, Caveman and Understand Anything, Claude Code says that it left out extra packages |
 | Entries whose uninstaller is missing | removed, also those of the whole PC | |
 | Backup and settings | Notepad++ removed, installed again, and its settings put back as they were | programs with many gigabytes of settings |
 | Leftovers | found, cleared away and brought back with the same permissions | |

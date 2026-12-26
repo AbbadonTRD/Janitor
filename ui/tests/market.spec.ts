@@ -154,6 +154,18 @@ test("Developer's Choice stands above the groups, with the skills under it", asy
   await expect(page.locator('.tiles').last()).not.toContainText('Skill:');
 });
 
+test('a skill with a setup of its own only leads to its page', async ({ page }) => {
+  await shop(page);
+  await page.getByRole('button', { name: "Developer's Choice" }).click();
+  const skills = page.locator('.tiles').last();
+  await expect(skills.getByRole('checkbox')).toHaveCount(13);
+  await expect(skills.locator('b')).toHaveText([...Array(13).fill(/./), 'gstack', 'Claude Mem']);
+  const tile = skills.locator('[data-id="skill:claude-mem"]');
+  await expect(tile).toHaveAttribute('data-tip', 'It has a setup of its own. A click opens the page on GitHub.');
+  await tile.click();
+  await expect(page.locator('#right h2')).toHaveText('Install apps');
+});
+
 test('a group shows its first apps, and all of them on a click', async ({ page }) => {
   await shop(page);
   const tools = catalog.filter((a) => a.group === 'tools').length;

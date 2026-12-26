@@ -9,13 +9,13 @@
     {"id": "skill:documents", "name": "Document Skills", "group": "skills", "maker": "anthropics", "page": "https://github.com/anthropics/skills", "way": "plugin", "market": "anthropics/skills", "plugin": "document-skills@anthropic-agent-skills"},
     {"id": "skill:frontend-design", "name": "Frontend Design", "group": "skills", "maker": "anthropics", "page": "https://github.com/anthropics/claude-plugins-official", "way": "plugin", "market": "anthropics/claude-plugins-official", "plugin": "frontend-design@claude-plugins-official"},
     {"id": "skill:skill-creator", "name": "Skill Creator", "group": "skills", "maker": "anthropics", "page": "https://github.com/anthropics/claude-plugins-official", "way": "plugin", "market": "anthropics/claude-plugins-official", "plugin": "skill-creator@claude-plugins-official"},
-    {"id": "skill:gstack", "name": "gstack", "group": "skills", "maker": "garrytan", "page": "https://github.com/garrytan/gstack", "way": "plugin", "market": "garrytan/gstack", "plugin": "gstack@gstack"},
     {"id": "skill:taste", "name": "Taste Skill", "group": "skills", "maker": "Leonxlnx", "page": "https://github.com/Leonxlnx/taste-skill", "way": "plugin", "market": "Leonxlnx/taste-skill", "plugin": "taste-skill@taste-skill"},
     {"id": "skill:impeccable", "name": "Impeccable", "group": "skills", "maker": "pbakaus", "page": "https://github.com/pbakaus/impeccable", "way": "plugin", "market": "pbakaus/impeccable", "plugin": "impeccable@impeccable"},
     {"id": "skill:caveman", "name": "Caveman", "group": "skills", "maker": "JuliusBrussee", "page": "https://github.com/JuliusBrussee/caveman", "way": "plugin", "market": "JuliusBrussee/caveman", "plugin": "caveman@caveman"},
-    {"id": "skill:claude-mem", "name": "Claude Mem", "group": "skills", "maker": "thedotmack", "page": "https://github.com/thedotmack/claude-mem", "way": "plugin", "market": "thedotmack/claude-mem", "plugin": "claude-mem@thedotmack"},
     {"id": "skill:understand-anything", "name": "Understand Anything", "group": "skills", "maker": "KnowifyLab", "page": "https://github.com/KnowifyLab/Understand-Anything", "way": "plugin", "market": "KnowifyLab/Understand-Anything", "plugin": "understand-anything@understand-anything"},
     {"id": "skill:last30days", "name": "Last 30 Days", "group": "skills", "maker": "mvanhorn", "page": "https://github.com/mvanhorn/last30days-skill", "way": "plugin", "market": "mvanhorn/last30days-skill", "plugin": "last30days@last30days-skill"},
-    {"id": "skill:context7", "name": "Context7", "group": "skills", "maker": "upstash", "page": "https://github.com/upstash/context7", "way": "plugin", "market": "anthropics/claude-plugins-official", "plugin": "context7@claude-plugins-official"}
+    {"id": "skill:context7", "name": "Context7", "group": "skills", "maker": "upstash", "page": "https://github.com/upstash/context7", "way": "plugin", "market": "anthropics/claude-plugins-official", "plugin": "context7@claude-plugins-official"},
+    {"id": "skill:gstack", "name": "gstack", "group": "skills", "maker": "garrytan", "page": "https://github.com/garrytan/gstack", "way": "page", "there": "skills/gstack"},
+    {"id": "skill:claude-mem", "name": "Claude Mem", "group": "skills", "maker": "thedotmack", "page": "https://github.com/thedotmack/claude-mem", "way": "page", "there": "plugins/cache/thedotmack/claude-mem"}
   ]
 }

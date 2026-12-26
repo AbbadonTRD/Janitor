@@ -38,6 +38,9 @@ pub enum Way {
     Plugin { market: String, plugin: String },
     /// Comes through Node and leaves `there` in the folder of Claude Code.
     Node { package: String, arguments: String, there: String },
+    /// Needs the setup of its maker, which asks things only the person can answer. Without it the plugin alone
+    /// fails at every start of Claude Code, so Janitor only leads to its page.
+    Page { there: String },
 }
 
 pub fn all() -> &'static [Extra] {
@@ -110,6 +113,7 @@ impl Extra {
             // Claude Code gets the projects with Git.
             Way::Plugin { .. } => ["claude", "git"].iter().all(|c| places.command(c).is_some()),
             Way::Node { .. } => ["claude", "npx"].iter().all(|c| places.command(c).is_some()),
+            Way::Page { .. } => false,
         }
     }
 
@@ -121,7 +125,7 @@ impl Extra {
                 names.any(|name| rule.is_match(name))
             }
             Way::Plugin { plugin, .. } => has_plugin(&places.claude, plugin),
-            Way::Node { there, .. } => places.claude.join(there).is_dir(),
+            Way::Node { there, .. } | Way::Page { there } => places.claude.join(there).is_dir(),
         }
     }
 
@@ -133,6 +137,7 @@ impl Extra {
                 vec![format!("claude plugin marketplace add {market}"), format!("claude plugin install {plugin}")]
             }
             Way::Node { package, arguments, .. } => vec![format!("npx --yes {package} {arguments}")],
+            Way::Page { .. } => vec![],
         }
     }
 
@@ -285,6 +290,7 @@ impl Work {
                 self.tell(Step::Installing);
                 self.commands(&format!("\"{}\" --yes {package} {arguments}", npx.to_string_lossy()))
             }
+            Way::Page { .. } => Err(FAILED),
         }
     }
 
@@ -450,6 +456,7 @@ mod tests {
                 Way::Node { package, arguments, there } => {
                     assert!(plain(package, &['@', '/', '-']) && plain(arguments, &['-', ' ']) && plain(there, &['-']));
                 }
+                Way::Page { there } => assert!(plain(there, &['-', '/'])),
             }
         }
         let mut ids: Vec<_> = all().iter().map(|e| &e.id).collect();
@@ -499,6 +506,23 @@ mod tests {
         assert!(node.is_there(&places, [].into_iter()));
         let app = find("github:Davidonchik/rustify").unwrap();
         assert!(app.is_there(&places, ["Uncrustify", "Rustify"].into_iter()) && !app.is_there(&places, ["Uncrustify"].into_iter()));
+    }
+
+    #[test]
+    fn what_needs_the_setup_of_its_maker_is_never_installed_from_here() {
+        let folder = tempfile::tempdir().unwrap();
+        let places = places(folder.path());
+        std::fs::create_dir_all(folder.path().join("bin")).unwrap();
+        for command in ["claude.exe", "git.exe", "npx.cmd"] {
+            std::fs::write(folder.path().join("bin").join(command), "").unwrap();
+        }
+        let pages: Vec<_> = all().iter().filter(|e| matches!(e.way, Way::Page { .. })).collect();
+        assert_eq!(pages.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["skill:gstack", "skill:claude-mem"]);
+        for e in pages {
+            assert!(!e.can(&places) && e.commands().is_empty() && !e.is_there(&places, [].into_iter()), "{}", e.id);
+        }
+        std::fs::create_dir_all(places.claude.join(r"skills\gstack")).unwrap();
+        assert!(find("skill:gstack").unwrap().is_there(&places, [].into_iter()));
     }
 
     /// Really runs the commands of Windows, but only in a folder of its own and on a key that does not exist.
