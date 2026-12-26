@@ -3,8 +3,17 @@ Options -Indexes
 ErrorDocument 403 "Nothing to see here."
 ErrorDocument 404 "Nothing to see here."
 
-# Of everything with a dot in its name only two files answer. The others give nothing away on their own either.
-<FilesMatch "^(?!(send|inbox)\.php$).*\.">
+# What is not here, or begins with a dot, gets the answer of nothing.php. Only the folder for certificates stays open.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule (^|/)\.(?!well-known(/|$)) nothing.php [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ nothing.php [L]
+</IfModule>
+
+# Of everything with a dot in its name only three files answer. The others give nothing away on their own either.
+<FilesMatch "^(?!(send|inbox|nothing)\.php$).*\.">
   Require all denied
 </FilesMatch>
 # PHP writes its complaints there on some hostings.
@@ -12,9 +21,9 @@ ErrorDocument 404 "Nothing to see here."
   Require all denied
 </Files>
 
-# What the web server answers by itself says the same as shared.php. The two files say it themselves, or it would stand there twice.
+# What the web server answers by itself says the same as shared.php. The three files say it themselves, or it would stand there twice.
 <IfModule mod_headers.c>
-  <FilesMatch "^(?!(send|inbox)\.php$)">
+  <FilesMatch "^(?!(send|inbox|nothing)\.php$)">
     Header always set Strict-Transport-Security "max-age=63072000"
     Header always set Content-Security-Policy "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     Header always set X-Frame-Options "DENY"

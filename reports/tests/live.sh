@@ -44,12 +44,18 @@ look 'a wrong form' 403 "$place/inbox.php" -H 'Sec-Fetch-Site: cross-site' -d do
 look 'the receiver, opened' 405 "$place/send.php"
 look 'the receiver, sent something else' 415 "$place/send.php" -H 'Content-Type: text/plain' -d x
 look 'the receiver, sent nothing' 400 "$place/send.php" -H 'Content-Type: application/json' -d '{}'
-for file in config.php config.example.php shared.php github.php apps.php README.md .htaccess config.php.bak config.php~ .user.ini .git/config tests/run.sh; do
+for file in config.php config.example.php shared.php github.php apps.php README.md config.php.bak config.php~ .user.ini tests/run.sh; do
   look "$file" '403|404' "$place/$file"
 done
 look 'something that is not there' '404' "$place/nothing"
+# Some web servers refuse these before any rule of ours counts, so only that they do.
+for file in .htaccess .git/config; do
+  status=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$place/$file")
+  echo "$status  $file"
+  check "$file: $status is not closed" grep -qE '^40[34]$' <<< "$status"
+done
 # PHP writes its complaints there on some hostings, with paths and all.
-look 'the log of PHP' '403' "$place/error_log"
+look 'the log of PHP' '403|404' "$place/error_log"
 case $place in https://*)
   status=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 20 "http://${place#https://}/inbox.php")
   check "http leads to https: $status" test "$status" = "301 $place/inbox.php"

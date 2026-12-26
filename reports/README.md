@@ -9,7 +9,7 @@ A Janitor that was built without an address knows nothing about this and offers 
 ## Set it up
 
 1. Make a folder on your web space, for example `reports`, and upload these files into it: `send.php`, `inbox.php`,
-   `shared.php`, `github.php`, `apps.php`, `config.example.php` and `.htaccess`. The folder `tests` stays at home.
+   `nothing.php`, `shared.php`, `github.php`, `apps.php`, `config.example.php`, `.htaccess` and `.user.ini`. The folder `tests` stays at home.
 2. Rename `config.example.php` to `config.php`.
 3. Look at the line `'data'` in it. This is where the reports are kept, and it must be a folder that no browser can open,
    so outside of `public_html`. The line as it stands fits if `reports` lies directly in `public_html`. If you give the receiver
