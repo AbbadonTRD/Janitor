@@ -19,6 +19,10 @@
   const about = $derived(only && market.about?.id === only.id ? market.about.is : null);
   const text = $derived(only ? (about?.text ?? describe(only.id)) : null);
 
+  const fromWinget = $derived(chosen.filter((c) => !c.extra).length);
+  const skills = $derived(chosen.filter((c) => c.group === 'skills'));
+  const fromGithub = $derived(chosen.filter((c) => c.extra && c.group !== 'skills'));
+
   /** Through the helper: then it is known for sure. */
   const once = $derived(chosen.filter((c) => c.asksOnce).length);
 
@@ -69,16 +73,21 @@
     <div class="body">
       <Steps
         steps={[
-          once
-            ? { glyph: 'ask', title: t('asksOnce'), text: t(once === chosen.length ? 'asksOnceText' : 'asksOnceSome'), yours: true }
-            : { glyph: 'ask', title: t('mayAskTitle'), text: t(chosen.length > 1 ? 'mayAskEach' : 'mayAskOnce'), yours: true },
+          ...(once
+            ? [{ glyph: 'ask' as const, title: t('asksOnce'), text: t(once === fromWinget ? 'asksOnceText' : 'asksOnceSome'), yours: true }]
+            : fromWinget
+              ? [{ glyph: 'ask' as const, title: t('mayAskTitle'), text: t(fromWinget > 1 ? 'mayAskEach' : 'mayAskOnce'), yours: true }]
+              : []),
+          ...fromGithub.filter((c) => c.extra?.window).map(({ name }) => ({ glyph: 'window' as const, title: t('ownInstaller', { x: name }), text: t('ownInstallerText'), yours: true })),
+          ...(fromGithub.length ? [{ glyph: 'install' as const, title: t('fromGithub', { L: join(fromGithub.map((c) => c.name)) }), text: t('fromGithubText') }] : []),
+          ...(skills.length ? [{ glyph: 'ask' as const, title: t('skillRuns'), text: t('skillRunsText') }] : []),
         ]}
       />
       <!-- Arrives later than the rest, so it stands where it moves no button. -->
       {#if text}<p>{text}</p>{/if}
       {#if only}
         <p class="small">{[only.publisher, only.version, about?.license && t('licenseIs', { x: about.license })].filter(Boolean).join(', ')}</p>
-        {#if about?.homepage}<div><button class="link" onclick={() => bridge.openHomepage(only.id).catch(console.error)}>{t('homepage')}</button></div>{/if}
+        {#if about?.homepage || only.extra}<div><button class="link" onclick={() => bridge.openHomepage(only.id).catch(console.error)}>{t(only.extra ? 'onGithub' : 'homepage')}</button></div>{/if}
       {/if}
       {#if !only}
         <ul class="picks">

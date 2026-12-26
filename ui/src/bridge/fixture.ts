@@ -2,6 +2,7 @@ import {
   checkAbout,
   checkBackups,
   checkCatalog,
+  checkFound,
   checkCleaned,
   checkDeviceList,
   checkExplained,
@@ -59,6 +60,12 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   atOnce?: CatalogApp[];
   /** What the whole catalog finds. */
   found?: CatalogApp[];
+  /** How many there really are, if not all are in `found`. */
+  total?: number;
+  /** The whole catalog by name, given out in parts of 120. */
+  whole?: CatalogApp[];
+  /** What winget says about single apps. */
+  details?: CatalogApp[];
   about?: About | null;
   devices?: Device[];
   /** After the vendors were asked. */
@@ -80,7 +87,7 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   /** What the AI says, by mark. */
   explained?: Record<string, string>;
   /** Codes these calls are rejected with. */
-  fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'search' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete' | 'leftovers' | 'clear' | 'bringBack' | 'openReport' | 'reportInfo' | 'sendReport' | 'capture' | 'copyPicture' | 'aiModels' | 'aiSaveKey' | 'aiDeleteKey' | 'explain', string>>;
+  fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'search' | 'browse' | 'details' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete' | 'leftovers' | 'clear' | 'bringBack' | 'openReport' | 'reportInfo' | 'sendReport' | 'capture' | 'copyPicture' | 'aiModels' | 'aiSaveKey' | 'aiDeleteKey' | 'explain', string>>;
   /** These calls never return. */
   stuck?: string[];
   /** What closing a program returns, for all or by id. */
@@ -174,7 +181,7 @@ export function createFixture(): Bridge {
   return {
     start: async () => {
       call('start');
-      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, holdClose: _hc, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
+      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, holdClose: _hc, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, total: _tt, whole: _w, details: _dt, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
       return checkStartData({
         programs: [],
         icons: [],
@@ -249,7 +256,17 @@ export function createFixture(): Bridge {
     },
     searchCatalog: async (query) => {
       await asked('search', query);
-      return checkCatalog(window.__FIXTURE__.found ?? []);
+      const apps = window.__FIXTURE__.found ?? [];
+      return checkFound({ apps, total: window.__FIXTURE__.total ?? apps.length });
+    },
+    browseCatalog: async (start) => {
+      await asked('browse', start);
+      const whole = window.__FIXTURE__.whole ?? [];
+      return checkFound({ apps: whole.slice(start, start + 120), total: whole.length });
+    },
+    catalogDetails: async (ids) => {
+      await asked('details', ids);
+      return checkCatalog((window.__FIXTURE__.details ?? []).filter((a) => ids.includes(a.id)));
     },
     about: async (id) => {
       call('about', id);

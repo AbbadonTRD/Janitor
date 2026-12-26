@@ -10,6 +10,8 @@ use janitor_core::refresh::lock;
 use janitor_core::run::{Run, RunKind};
 use janitor_packages::apps::built_in;
 use janitor_packages::catalog::{self, About, Entry, Scope, Update};
+use janitor_packages::extras::{self, Extra, Places};
+use janitor_packages::index::{self, Index};
 use janitor_helper::client::Helper;
 use janitor_helper::free::{free, shared_folder};
 use janitor_helper::order::Refusal;
@@ -22,9 +24,10 @@ use janitor_removal::process::StartError;
 use janitor_packages::window::Window;
 use serde::Serialize;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 
 /// What winget said last. Starting only accepts ids from here.
@@ -34,6 +37,31 @@ pub struct Known {
     apps: Mutex<Vec<Entry>>,
     /// Pages of apps the person looked at. Only these can be opened.
     pages: Mutex<Vec<(String, String)>>,
+    /// Everything winget has, and the file it came from.
+    index: Mutex<Option<(PathBuf, Arc<Index>)>>,
+    /// Ids and versions of what is installed, as winget sees it.
+    installed: Mutex<HashMap<String, String>>,
+}
+
+impl Known {
+    /// Reads the list again only if winget has a new one.
+    fn index(&self) -> Result<Arc<Index>, index::Error> {
+        let file = index::place().ok_or(index::Error::Missing)?;
+        let mut kept = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, index)) = kept.as_ref().filter(|(old, _)| *old == file) {
+            return Ok(index.clone());
+        }
+        let index = Arc::new(Index::read(&file)?);
+        *kept = Some((file, index.clone()));
+        Ok(index)
+    }
+
+    fn mark_installed(&self, apps: &mut [Entry]) {
+        let installed = self.installed.lock().unwrap_or_else(PoisonError::into_inner);
+        for app in apps {
+            app.installed = installed.get(&app.id.to_lowercase()).cloned();
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -87,19 +115,12 @@ fn show(update: &Update, programs: &[Program]) -> ShownUpdate {
 /// The picked apps without asking winget, so that the page is never empty.
 #[tauri::command(async)]
 pub fn catalog_at_once(app: State<App>, known: State<Known>, rights: State<Rights>) -> Vec<ShownEntry> {
-    let entry = |a: janitor_packages::apps::App| Entry {
-        id: a.id,
-        name: a.name,
-        group: Some(a.group),
-        publisher: None,
-        version: None,
-        installed: None,
-        scope: Scope::Unknown,
-    };
-    let mut apps = built_in().into_iter().map(entry).collect::<Vec<_>>();
-    find_installed(&mut apps, &lock(&app.storage).programs());
+    let mut apps = catalog::picked(known.index().ok().as_deref());
+    known.mark_installed(&mut apps);
+    let programs = lock(&app.storage).programs();
+    find_installed(&mut apps, &programs);
     remember(&known, &apps);
-    offer(apps, &rights)
+    with_extras(offer(apps, &rights), &programs)
 }
 
 #[derive(Serialize)]
@@ -109,11 +130,61 @@ pub struct ShownEntry {
     entry: Entry,
     /// As with the updates.
     asks_once: bool,
+    /// What winget does not have.
+    extra: Option<ShownExtra>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownExtra {
+    page: String,
+    /// Otherwise only its page is left.
+    can: bool,
+    /// Its installer shows a window and wants to be clicked through.
+    window: bool,
+    commands: Vec<String>,
+}
+
+/// The apps and skills that come straight from GitHub.
+fn with_extras(mut apps: Vec<ShownEntry>, programs: &[Program]) -> Vec<ShownEntry> {
+    let places = Places::system();
+    apps.extend(extras::all().iter().map(|e| ShownEntry {
+        entry: Entry {
+            id: e.id.clone(),
+            name: e.name.clone(),
+            group: Some(e.group.clone()),
+            publisher: Some(e.maker.clone()),
+            version: None,
+            installed: places.as_ref().filter(|p| e.is_there(p, programs.iter().map(|p| p.name.as_str()))).map(|_| String::new()),
+            scope: Some(Scope::User),
+        },
+        asks_once: false,
+        extra: Some(ShownExtra { page: e.page.clone(), can: places.as_ref().is_some_and(|p| e.can(p)), window: e.is_shown(), commands: e.commands() }),
+    }));
+    apps
+}
+
+fn package_of(e: &Extra, shown: bool) -> Package {
+    Package {
+        id: e.id.clone(),
+        name: e.name.clone(),
+        from: None,
+        to: None,
+        scope: Scope::User,
+        location: None,
+        shown: shown || e.is_shown(),
+    }
+}
+
+/// Looks at the PC itself, the list may be older.
+fn is_there(e: &Extra) -> bool {
+    let programs = scan(&Context::system()).programs;
+    Places::system().is_some_and(|p| e.is_there(&p, programs.iter().map(|p| p.name.as_str())))
 }
 
 fn offer(apps: Vec<Entry>, rights: &Rights) -> Vec<ShownEntry> {
     let usable = rights.usable();
-    apps.into_iter().map(|entry| ShownEntry { asks_once: usable && for_helper(&new(&entry)), entry }).collect()
+    apps.into_iter().map(|entry| ShownEntry { asks_once: usable && for_helper(&new(&entry)), entry, extra: None }).collect()
 }
 
 /// To be installed for the first time.
@@ -123,7 +194,7 @@ fn new(e: &Entry) -> Package {
         name: e.name.clone(),
         from: None,
         to: e.version.clone(),
-        scope: e.scope,
+        scope: e.scope.unwrap_or(Scope::Unknown),
         location: None,
         shown: false,
     }
@@ -131,10 +202,15 @@ fn new(e: &Entry) -> Package {
 
 #[tauri::command(async)]
 pub fn catalog(app: State<App>, known: State<Known>, rights: State<Rights>) -> Result<Vec<ShownEntry>, String> {
-    let mut apps = catalog::picked().map_err(|e| e.to_string())?;
-    find_installed(&mut apps, &lock(&app.storage).programs());
+    // winget brings its list up to date when it is asked, so this comes first.
+    let installed = catalog::installed().map_err(|e| e.to_string())?;
+    *known.installed.lock().unwrap_or_else(PoisonError::into_inner) = installed;
+    let mut apps = catalog::picked(known.index().ok().as_deref());
+    known.mark_installed(&mut apps);
+    let programs = lock(&app.storage).programs();
+    find_installed(&mut apps, &programs);
     remember(&known, &apps);
-    Ok(offer(apps, &rights))
+    Ok(with_extras(offer(apps, &rights), &programs))
 }
 
 /// winget does not recognize everything, the names in the program list help.
@@ -149,15 +225,57 @@ fn find_installed(apps: &mut [Entry], programs: &[Program]) {
     }
 }
 
+/// So many hits or apps of the whole list at once.
+const PART: usize = 120;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    apps: Vec<ShownEntry>,
+    /// Also what is not shown.
+    total: usize,
+}
+
+impl Found {
+    fn new<'a>(apps: impl IntoIterator<Item = &'a index::Listed>, total: usize, known: &Known, rights: &Rights) -> Self {
+        let mut apps: Vec<_> = apps.into_iter().map(catalog::listed).collect();
+        known.mark_installed(&mut apps);
+        remember(known, &apps);
+        Self { apps: offer(apps, rights), total }
+    }
+}
+
 #[tauri::command(async)]
-pub fn search_catalog(known: State<Known>, rights: State<Rights>, query: String) -> Result<Vec<ShownEntry>, String> {
-    let found = catalog::search(&query).map_err(|e| e.to_string())?;
-    remember(&known, &found);
-    Ok(offer(found, &rights))
+pub fn search_catalog(known: State<Known>, rights: State<Rights>, query: String) -> Result<Found, String> {
+    if let Ok(index) = known.index() {
+        let (apps, total) = index.search(&query, PART);
+        return Ok(Found::new(apps, total, &known, &rights));
+    }
+    let apps = catalog::search(&query).map_err(|e| e.to_string())?;
+    remember(&known, &apps);
+    Ok(Found { total: apps.len(), apps: offer(apps, &rights) })
+}
+
+/// A part of the whole list, by name.
+#[tauri::command(async)]
+pub fn browse_catalog(known: State<Known>, rights: State<Rights>, start: usize) -> Result<Found, String> {
+    let index = known.index().map_err(|e| e.to_string())?;
+    Ok(Found::new(index.part(start, PART), index.len(), &known, &rights))
+}
+
+/// For whom winget would install these. That is what it needs the network for, so only for what was chosen.
+#[tauri::command(async)]
+pub fn catalog_details(known: State<Known>, rights: State<Rights>, ids: Vec<String>) -> Result<Vec<ShownEntry>, String> {
+    let apps = catalog::entries(ids.iter().map(String::as_str)).map_err(|e| e.to_string())?;
+    remember(&known, &apps);
+    Ok(offer(apps, &rights))
 }
 
 #[tauri::command(async)]
 pub fn about(known: State<Known>, id: String) -> Result<Option<About>, String> {
+    if extras::find(&id).is_some() {
+        return Ok(None);
+    }
     let about = catalog::about(&id).map_err(|e| e.to_string())?;
     if let Some(page) = about.as_ref().and_then(|a| a.homepage.clone()) {
         let mut pages = known.pages.lock().unwrap_or_else(PoisonError::into_inner);
@@ -170,7 +288,10 @@ pub fn about(known: State<Known>, id: String) -> Result<Option<About>, String> {
 #[tauri::command(async)]
 pub fn open_homepage(known: State<Known>, id: String) -> Result<(), String> {
     let pages = known.pages.lock().unwrap_or_else(PoisonError::into_inner);
-    let (_, page) = pages.iter().find(|(own, _)| *own == id).ok_or("unknown")?;
+    let page = match extras::find(&id) {
+        Some(extra) => &extra.page,
+        None => &pages.iter().find(|(own, _)| *own == id).ok_or("unknown")?.1,
+    };
     std::process::Command::new("explorer.exe").arg(page).spawn().map(drop).map_err(|e| e.to_string())
 }
 
@@ -194,16 +315,20 @@ pub fn start_update(handle: AppHandle, known: State<Known>, ids: Vec<String>, sh
 
 #[tauri::command(async)]
 pub fn start_install(handle: AppHandle, known: State<Known>, ids: Vec<String>, shown: bool) -> Result<(), String> {
-    // Clicked before winget had answered, or tried again after Janitor was opened. Without the version it is
-    // not known either whether the helper can do it.
-    let is_known = |id: &&str| known.apps.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|e| e.id == **id && e.version.is_some());
-    let missing: Vec<&str> = ids.iter().map(String::as_str).filter(|id| !is_known(id)).collect();
+    // Clicked before winget had answered, or tried again after Janitor was opened. Until then it is not known
+    // whether the helper can do it.
+    let is_known = |id: &&str| known.apps.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|e| e.id == **id && e.scope.is_some());
+    let missing: Vec<&str> = ids.iter().map(String::as_str).filter(|id| extras::find(id).is_none() && !is_known(id)).collect();
     if !missing.is_empty() {
         // If winget does not answer, the start itself says what is wrong.
         remember(&known, &catalog::entries(missing).unwrap_or_default());
     }
     let all = known.apps.lock().unwrap_or_else(PoisonError::into_inner);
-    let chosen = ids.iter().filter_map(|id| all.iter().find(|e| e.id == *id)).map(|e| Package { shown, ..new(e) }).collect();
+    let one = |id: &String| match extras::find(id) {
+        Some(extra) => Some(package_of(extra, shown)),
+        None => all.iter().find(|e| e.id == *id).map(|e| Package { shown, ..new(e) }),
+    };
+    let chosen = ids.iter().filter_map(one).collect();
     drop(all);
     start(handle, RunKind::Install, chosen)
 }
@@ -270,6 +395,12 @@ struct Winget {
 
 impl World for Winget {
     fn start(&self, attempt: &Attempt) -> Result<Box<dyn Job>, StartError> {
+        if let Some(extra) = extras::find(&attempt.package.id) {
+            let nowhere = || StartError::Windows(std::io::Error::from(std::io::ErrorKind::NotFound).into());
+            let moment = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+            let folder = std::env::temp_dir().join(format!("janitor-get-{}-{moment:x}", std::process::id()));
+            return extra.start(Places::system().ok_or_else(nowhere)?, folder, move || is_there(extra));
+        }
         if attempt.administrator {
             let mut helper = self.helper.borrow_mut();
             if helper.is_none() {
@@ -320,6 +451,9 @@ impl World for Winget {
     }
 
     fn look(&self, id: &str) -> Result<(Option<String>, Option<String>), String> {
+        if let Some(extra) = extras::find(id) {
+            return Ok((is_there(extra).then(String::new), None));
+        }
         catalog::look(id).map_err(|e| e.to_string())
     }
 

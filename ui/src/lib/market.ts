@@ -1,35 +1,59 @@
-import type { CatalogApp } from '../bridge/types.ts';
+import { APP_GROUPS, type AppGroup, type CatalogApp } from '../bridge/types.ts';
 import type { Key } from '../texts/index.svelte.ts';
 
-export const APP_GROUPS = ['browsers', 'communication', 'media', 'games', 'office', 'tools', 'code'] as const;
-export const GROUP_TEXT: Record<(typeof APP_GROUPS)[number], Key> = {
+export { APP_GROUPS };
+export const GROUP_TEXT: Record<AppGroup, Key> = {
   browsers: 'groupBrowsers',
   communication: 'groupCommunication',
   media: 'groupMedia',
+  design: 'groupDesign',
   games: 'groupGames',
   office: 'groupOffice',
-  tools: 'groupTools',
+  ai: 'groupAi',
   code: 'groupCode',
+  network: 'groupNetwork',
+  tools: 'groupTools',
+  skills: 'groupSkills',
 };
 
-/** Apps that go well together. */
+/** The groups with a page of their own. The skills stand under Developer's Choice. */
+export const SHELVES = APP_GROUPS.filter((g) => g !== 'skills');
+
+/** Developer's Choice: picked by the maker of Janitor, who also chose the skills that follow them. */
+export const CHOICE = ['ZedIndustries.Zed', 'Anthropic.Claude', 'Anthropic.ClaudeCode', 'github:Davidonchik/rustify', 'github:isaac-btw/AmericasLauncher'];
+
+/** So many of a group next to the others. Fills one, two, three and four columns without a gap. */
+export const FIRST = 12;
+
+/** Apps that go well together. Six of them, so that no row has a gap. */
 export const SETS: { name: Key; ids: string[] }[] = [
   { name: 'setFresh', ids: ['Mozilla.Firefox', 'VideoLAN.VLC', '7zip.7zip', 'TheDocumentFoundation.LibreOffice', 'Bitwarden.Bitwarden'] },
   { name: 'setPlay', ids: ['Valve.Steam', 'EpicGames.EpicGamesLauncher', 'GOG.Galaxy', 'Discord.Discord', 'OBSProject.OBSStudio'] },
-  { name: 'setCreate', ids: ['BlenderFoundation.Blender', 'GIMP.GIMP.3', 'Audacity.Audacity', 'OBSProject.OBSStudio'] },
+  { name: 'setCreate', ids: ['Canva.Canva', 'Canva.Affinity', 'BlenderFoundation.Blender', 'GIMP.GIMP.3', 'Audacity.Audacity'] },
   { name: 'setCode', ids: ['Git.Git', 'Microsoft.VisualStudioCode', 'OpenJS.NodeJS.LTS', 'Python.Python.3.14', 'Docker.DockerDesktop'] },
+  { name: 'setAi', ids: ['Anthropic.ClaudeCode', 'OpenAI.Codex', 'Anysphere.Cursor', 'Anomaly.OpenCode', 'T3Tools.T3Code'] },
+  { name: 'setNetwork', ids: ['WiresharkFoundation.Wireshark', 'PuTTY.PuTTY', 'WinSCP.WinSCP', 'Insecure.Nmap', 'Postman.Postman'] },
 ];
 
-/** What runs, word for word as in `packages/src/run.rs`. */
-export const command = ({ id, scope }: Pick<CatalogApp, 'id' | 'scope'>): string =>
+/** Whether a click can choose it. Of some that come from GitHub only the page is left. */
+export const free = (a: CatalogApp): boolean => a.installed === null && a.extra?.can !== false;
+
+/** What runs, word for word as in `packages/src/run.rs` and `extras.rs`. */
+export const command = ({ id, scope, extra }: Pick<CatalogApp, 'id' | 'scope' | 'extra'>): string =>
+  extra?.commands.join('\n') ??
   `winget install --id ${id} --exact --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements${scope === 'machine' ? ' --scope machine' : ''}`;
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-/** The picked apps that contain every word. Names come first. */
+/** The picked apps that fit every word. Names that begin with it come first, then names that contain it. */
 export function matching(apps: CatalogApp[], query: string, about: (id: string) => string | null): CatalogApp[] {
   const words = plain(query).split(/\s+/).filter(Boolean);
-  const inName = (a: CatalogApp) => words.every((w) => plain(a.name).includes(w));
-  const anywhere = (a: CatalogApp) => words.every((w) => plain(`${a.name} ${a.publisher ?? ''} ${a.id} ${about(a.id) ?? ''}`).includes(w));
-  return [...apps.filter(inName), ...apps.filter((a) => !inName(a) && anywhere(a))];
+  const begins = (text: string) => words.every((w) => plain(text).split(/[^\p{L}\p{N}+#]+/u).some((part) => part.startsWith(w)));
+  const rank = (a: CatalogApp) => {
+    if (begins(a.name)) return 0;
+    if (words.every((w) => plain(a.name).includes(w))) return 1;
+    return begins(`${a.name} ${a.publisher ?? ''} ${a.id} ${about(a.id) ?? ''}`) ? 2 : 3;
+  };
+  const ranked = apps.map((app) => ({ app, rank: rank(app) }));
+  return [0, 1, 2].flatMap((r) => ranked.filter((x) => x.rank === r).map((x) => x.app));
 }

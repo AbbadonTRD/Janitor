@@ -13,6 +13,7 @@ pub mod refresh;
 pub mod registry;
 pub mod report;
 pub mod run;
+pub mod shortcut;
 pub mod size;
 pub mod start_data;
 pub mod steam;

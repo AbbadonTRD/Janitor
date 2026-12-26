@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Fixture } from '../src/bridge/fixture.ts';
 import type { CatalogApp } from '../src/bridge/types.ts';
 import rules from '../../rules/apps.json' with { type: 'json' };
+import extras from '../../rules/extras.json' with { type: 'json' };
 import { send } from './helpers';
 import { runItem, sample, sampleJunk, sampleRun, sampleUpdate, sampleBackup, sampleDevice, sampleFind, savedProgram } from './samples';
 
@@ -17,7 +18,19 @@ export const programs = [
   ...Array.from({ length: 130 }, (_, i) => sample(`hkcu:tool${i}`, { name: `Tool ${i}`, sizeKb: (130 - i) * kb, removal: 'silent' })),
 ];
 
-export const catalog: CatalogApp[] = rules.apps.map((a) => ({
+/** What does not come from winget, on a PC with Claude Code. */
+export const fromGithub: CatalogApp[] = extras.extras.map((a) => ({
+  id: a.id,
+  name: a.name,
+  group: a.group as CatalogApp['group'],
+  publisher: a.maker,
+  version: null,
+  installed: null,
+  scope: 'user',
+  asksOnce: false,
+  extra: { page: a.page, can: true, window: a.way === 'setup', commands: a.plugin ? [`claude plugin marketplace add ${a.market}`, `claude plugin install ${a.plugin}`] : [`# ${a.page}/releases/latest`] },
+}));
+const fromWinget: CatalogApp[] = rules.apps.map((a) => ({
   id: a.id,
   name: a.name,
   group: a.group as CatalogApp['group'],
@@ -26,7 +39,9 @@ export const catalog: CatalogApp[] = rules.apps.map((a) => ({
   installed: ['Valve.Steam', 'Git.Git'].includes(a.id) ? '1' : null,
   scope: ['Mozilla.Firefox', 'VideoLAN.VLC'].includes(a.id) ? 'machine' : 'unknown',
   asksOnce: ['Mozilla.Firefox', 'VideoLAN.VLC'].includes(a.id),
+  extra: null,
 }));
+export const catalog: CatalogApp[] = [...fromWinget, ...fromGithub];
 
 const items = [
   runItem('Alpha', { state: 'done' }),
@@ -34,7 +49,7 @@ const items = [
   runItem('Space Farm', { removal: 'steam' }),
 ];
 const steam = { vendor: 'Steam', button: 'Uninstall', quiet: false, window: true, covers: [] };
-const everyNote = ['running:Notes', 'exit:1603', 'hash', 'busy', 'space', 'noEffect', 'reinstall', 'stopped', 'locked', 'needsOther', 'installer', 'installer:Riot Client, North Wind Audio Studio, ollama', 'inUse', 'inUse:Riot Client, North Wind Audio Studio, ollama', 'memory', 'forbidden', 'notForThisPc', 'goesOn', 'winget:8A150011', 'locked:C:\\Program Files\\North Wind Audio\\SoundPanelServiceHost.dll', 'interrupted', 'driveMissing', 'needsSetup', 'installerBusy', 'unreadable', 'changed', 'noCommand', 'denied', 'ended', 'start:80070005', 'noUninstaller', 'source', 'moon:7'];
+const everyNote = ['running:Notes', 'exit:1603', 'hash', 'busy', 'space', 'noEffect', 'reinstall', 'stopped', 'locked', 'needsOther', 'installer', 'installer:Riot Client, North Wind Audio Studio, ollama', 'inUse', 'inUse:Riot Client, North Wind Audio Studio, ollama', 'memory', 'forbidden', 'notForThisPc', 'goesOn', 'winget:8A150011', 'locked:C:\\Program Files\\North Wind Audio\\SoundPanelServiceHost.dll', 'interrupted', 'driveMissing', 'needsSetup', 'installerBusy', 'unreadable', 'changed', 'noCommand', 'denied', 'ended', 'start:80070005', 'noUninstaller', 'source', 'github', 'moon:7'];
 
 export const pick = async (page: Page, ...names: string[]) => {
   for (const name of names) await page.locator('.rows .line', { hasText: name }).first().click();
@@ -295,7 +310,7 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
     },
   },
   marketFound: {
-    fixture: { catalog, found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: '3', scope: 'unknown', asksOnce: false }] },
+    fixture: { catalog, found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: '3', scope: 'unknown', asksOnce: false, extra: null }] },
     go: async (page) => {
       await section(page, INSTALL).click();
       await page.keyboard.type('fire');

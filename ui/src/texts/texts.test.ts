@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import rules from '../../../rules/apps.json';
+import { extras } from '../../../rules/extras.json';
 import { APPS } from './apps.ts';
 import { de } from './de.ts';
 import { en } from './en.ts';
@@ -29,7 +30,7 @@ test('house style', () => {
 });
 
 test('every picked app is described in every language', () => {
-  expect(Object.keys(APPS).sort()).toEqual(rules.apps.map((a) => a.id).sort());
+  expect(Object.keys(APPS).sort()).toEqual([...rules.apps, ...extras].map((a) => a.id).sort());
   for (const [id, lines] of Object.entries(APPS)) for (const line of lines) expect(line, id).toMatch(/^[^ß–—"]+$/);
 });
 

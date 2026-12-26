@@ -5,7 +5,7 @@ use janitor_helper::{trust, APP, HELPER, KEPT};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
-use windows::core::{Interface, GUID, HSTRING, PCWSTR};
+use windows::core::{GUID, HSTRING, PCWSTR};
 use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
@@ -283,15 +283,5 @@ fn open(e: io::Error) -> Failure {
 }
 
 fn link(at: &Path, to: &Path) -> Result<(), Failure> {
-    // SAFETY: COM is started for this thread and stays, the program ends soon after.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-        link.SetPath(&HSTRING::from(to))?;
-        if let Some(folder) = to.parent() {
-            link.SetWorkingDirectory(&HSTRING::from(folder))?;
-        }
-        link.cast::<IPersistFile>()?.Save(&HSTRING::from(at), true)?;
-    }
-    Ok(())
+    Ok(janitor_core::shortcut::create(at, to)?)
 }

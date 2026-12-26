@@ -47,6 +47,8 @@ fn main() {
             packages::catalog,
             packages::catalog_at_once,
             packages::search_catalog,
+            packages::browse_catalog,
+            packages::catalog_details,
             packages::about,
             packages::open_homepage,
             packages::start_update,

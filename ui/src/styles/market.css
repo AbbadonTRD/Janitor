@@ -28,6 +28,9 @@
 .market .empty:empty {
   display: none;
 }
+.market .rows {
+  container-type: inline-size;
+}
 .tiles,
 .sets {
   display: grid;
@@ -35,11 +38,31 @@
   gap: 12px;
   margin-inline: -8px;
 }
+/* Six of them: three, two or one next to each other never leave a gap. */
 .sets {
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 8px;
+}
+@container (width >= 420px) {
+  .sets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (width >= 640px) {
+  .sets {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* Thousands of them. What is out of sight costs nothing. */
+.long > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
 }
 .market .over + .small {
   margin-top: -4px;
+}
+.market .small + .tiles {
+  margin-top: 8px;
 }
 .market .rows > .tiles:first-child {
   margin-top: 12px;

@@ -3,6 +3,7 @@ import { language, t } from '../texts/index.svelte.ts';
 const UNIT = { de: ['MB', 'GB'], en: ['MB', 'GB'], fr: ['Mo', 'Go'], it: ['MB', 'GB'] } as const;
 
 let numbers = { whole: new Intl.NumberFormat(), tenth: new Intl.NumberFormat() };
+let counts = new Intl.NumberFormat();
 let dates = new Intl.DateTimeFormat();
 let times = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 
@@ -17,9 +18,13 @@ export function setRegion(region: string): void {
   const number = (digits: number) =>
     new Intl.NumberFormat(locale, { useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits });
   numbers = { whole: number(0), tenth: number(1) };
+  counts = new Intl.NumberFormat(locale);
   dates = new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' });
   times = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
 }
+
+/** Large numbers in groups of three. */
+export const count = (n: number): string => counts.format(n);
 
 /** The time of day of a moment. */
 export const time = (moment: number): string => times.format(moment);

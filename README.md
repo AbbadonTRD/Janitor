@@ -130,10 +130,15 @@ When something goes wrong, you read the reason in plain words and get a button t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/install-dark.webp">
-  <img src="docs/images/install-light.webp" width="100%" alt="The page Install apps with popular apps, grouped into browsers, communication and media. Three are selected.">
+  <img src="docs/images/install-light.webp" width="100%" alt="The page Install apps with six collections, and popular apps in groups below them. The collection Coding with AI is selected, and its five apps stand on the right.">
 </picture>
 
-The page offers 40 popular apps, sorted into groups. That helps most on a new PC. If something is missing, search the whole winget catalog.
+The page opens with 217 well known apps, sorted into groups, and six collections that pick five apps with one click. These were chosen by hand. The rest is there too: the search and "Whole catalog" cover everything winget has, about 17,700 apps in December 2026.
+
+"Developer's Choice" is what the maker of Janitor picked: Zed, Claude and Claude Code, and some things that winget does not have. Janitor gets those from GitHub: two apps, [Rustify](https://github.com/Davidonchik/rustify) and [Americas Launcher](https://github.com/isaac-btw/AmericasLauncher), and 15 collections of skills for Claude Code, such as [Superpowers](https://github.com/obra/superpowers) and [GSD Core](https://github.com/open-gsd/gsd-core). The list is fixed in [`rules/extras.json`](rules/extras.json).
+
+> [!NOTE]
+> Nobody checks what comes from GitHub, neither Microsoft nor Janitor. For the two apps Janitor only makes sure that the file is the one GitHub has. A skill can do whatever Claude Code can do on your PC. Look at the project first, every entry has a link to it.
 
 One click installs everything you picked, without a PowerShell window. From then on Janitor also finds the updates for it.
 
@@ -183,6 +188,8 @@ As of December 2026, everything planned for version 1 is built. Built does not m
 |---|---|---|
 | Program list, search, settings | on both | |
 | Installing, updating and removing | on both, up to five programs in one run. 83 well known apps with builds of 0.4.0 on a fresh Windows Server 2025. What failed there was fixed, and most of it was tried again | very large programs, dozens at once, and removing Logitech G HUB and Windows Terminal to the end |
+| Searching the whole catalog | 21 names on a fresh Windows Server 2025, the right app came first every time | |
+| Developer's Choice | Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. All 15 collections of skills installed there, each found in the folder of Claude Code afterwards | working with the skills. For ECC, Caveman and Claude Mem, Claude Code says that it left out extra packages |
 | Entries whose uninstaller is missing | removed, also those of the whole PC | |
 | Backup and settings | Notepad++ removed, installed again, and its settings put back as they were | programs with many gigabytes of settings |
 | Leftovers | found, cleared away and brought back with the same permissions | |
@@ -240,7 +247,7 @@ Scheduled updates, package managers other than winget and installing drivers are
 ## Your data
 
 - Janitor needs no account and sends nothing by itself, neither statistics nor crash reports. A report about a problem goes out only when you send it yourself.
-- It connects to winget and its sources, to Windows Update and to the driver pages of the vendors.
+- It connects to winget and its sources, to Windows Update and to the driver pages of the vendors. It connects to GitHub only when you install something that comes from there.
 - An AI joins only if you set one up, and is asked only when you click. Claude and ChatGPT then get the name of the program and, for each unclear find, its kind, place, size and at most 50 file names. What is in your files is never sent, and your user name is replaced first. With Ollama all of it stays on your PC.
 - A report you send without an account goes to `issues.duneify.com`, a web space of the maker of Janitor. It holds what you see on the page before: your words, the picture, the technical details, and how to reach you if you wrote it down. It lies behind a password, and after 180 days it is deleted. A bot copies your words and the technical details, but never the picture or how to reach you, into the public issues on GitHub, without your name. An issue stays until it is deleted there. Your address on the internet is not kept with it, though the hosting company writes its usual logs. The code that takes the reports is in [`reports`](reports).
 - A Janitor you build yourself knows no such address and offers GitHub instead.

@@ -192,6 +192,25 @@ fn an_update_that_lost_the_old_version_installs_the_new_one() {
     assert_eq!((result(&run).0, world.lines.borrow().len()), (ItemState::Failed, 1));
 }
 
+#[test]
+fn what_comes_from_github_never_reaches_winget_or_the_helper() {
+    let all = |note| (ItemState::Failed, Some(note));
+    let one = [package("skill:superpowers", Scope::Machine)];
+    let world = Fake { helper: true, ..fake(&[0]) };
+    assert_eq!(result(&go_as(RunKind::Install, &world, &one, |_| None)), (ItemState::Done, None));
+    assert_eq!((&world.lines.borrow()[..], &world.sides.borrow()[..]), (&[String::new()][..], &[false][..]));
+    // Its page says more than any code could.
+    assert_eq!(result(&go_as(RunKind::Install, &fake(&[1603]), &one, |_| None)), all("github"));
+    // A file that arrived damaged comes a second time, but the list of winget has nothing to do with it.
+    let world = Fake { refreshes: true, ..fake(&[0x8A15_0011; 5]) };
+    assert_eq!(result(&go_as(RunKind::Install, &world, &one, |_| None)), all("hash"));
+    assert_eq!(world.lines.borrow().len(), 2);
+    // Anything else with such a name goes nowhere.
+    let world = fake(&[]);
+    assert_eq!(result(&go_as(RunKind::Install, &world, &[package("skill:unknown", Scope::User)], |_| None)), all("noCommand"));
+    assert!(world.lines.borrow().is_empty());
+}
+
 fn fake(codes: &[u32]) -> Fake {
     Fake {
         codes: RefCell::new(codes.iter().map(|c| Some(*c)).collect()),

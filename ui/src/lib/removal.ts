@@ -98,6 +98,7 @@ const NOTES: Record<string, { key: Key; bare?: true; valued?: Key }> = {
   source: { key: 'noteSource' },
   open: { key: 'noteOpen', bare: true },
   oldGone: { key: 'noteOldGone' },
+  github: { key: 'noteGithub' },
 };
 /** What Janitor does between two tries. Only the line that moves says so. */
 const WAYS: Record<string, Key> = { again: 'liveAgain', refresh: 'liveRefresh', freeing: 'liveFreeing', instead: 'liveInstead' };

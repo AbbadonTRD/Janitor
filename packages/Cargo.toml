@@ -9,18 +9,23 @@ license.workspace = true
 janitor-core.workspace = true
 janitor-removal.workspace = true
 regex.workspace = true
+rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 windows-collections.workspace = true
 windows-core.workspace = true
 windows-future.workspace = true
+windows-registry.workspace = true
 
 [dependencies.windows]
 workspace = true
 features = [
+  "ApplicationModel",
   "Foundation",
   "Foundation_Collections",
+  "Management_Deployment",
   "Security_Cryptography_Certificates",
   "System",
   "Win32_Storage_FileSystem",

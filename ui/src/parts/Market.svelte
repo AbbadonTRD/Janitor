@@ -1,53 +1,78 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { CatalogApp } from '../bridge/types.ts';
-  import { join } from '../lib/format.ts';
-  import { APP_GROUPS, GROUP_TEXT, matching, SETS } from '../lib/market.ts';
+  import { bridge } from '../bridge/index.ts';
+  import type { AppGroup, CatalogApp } from '../bridge/types.ts';
+  import { count, join } from '../lib/format.ts';
+  import { CHOICE, FIRST, free, GROUP_TEXT, matching, SETS, SHELVES } from '../lib/market.ts';
   import { market } from '../lib/market.svelte.ts';
   import type { MenuItem } from '../lib/menu.ts';
   import { Picker } from '../lib/picker.ts';
   import { rowMenu } from '../lib/rows.ts';
   import { app } from '../lib/state.svelte.ts';
   import { describe } from '../texts/apps.ts';
-  import { t } from '../texts/index.svelte.ts';
+  import { t, type Key } from '../texts/index.svelte.ts';
   import Glyph from './Glyph.svelte';
   import Mark from './Mark.svelte';
+
+  /** So many hits come at most, as in `app/src/packages.rs`. */
+  const HITS = 120;
 
   let search: HTMLInputElement;
   let filters = $state(36);
   const query = $derived(market.query.trim());
   const apps = $derived(market.apps ?? []);
-  /** Titled lists, one per group, or one for a search. */
-  const lists = $derived.by((): { title: string; apps: CatalogApp[] }[] => {
-    if (query) return [{ title: '', apps: matching(apps, query, describe) }];
-    const groups = market.group === 'all' ? APP_GROUPS : [market.group];
-    return groups.map((g) => ({ title: t(GROUP_TEXT[g]), apps: apps.filter((a) => a.group === g) }));
+  type Shelf = AppGroup | 'choice';
+  /** Titled lists, one per shelf, or one for a search. */
+  const lists = $derived.by((): { shelf: Shelf | null; apps: CatalogApp[]; all: number; hint: Key | null }[] => {
+    const list = (shelf: Shelf | null, all: CatalogApp[], most = all.length, hint: Key | null = null) => ({ shelf, apps: all.slice(0, most), all: all.length, hint });
+    if (query) return [list(null, matching(apps, query, describe))];
+    if (market.group === 'whole') return [];
+    const of = (g: AppGroup) => apps.filter((a) => a.group === g);
+    const [choice, skills] = [CHOICE.flatMap((id) => apps.find((a) => a.id === id) ?? []), of('skills')];
+    if (market.group === 'all') return [list('choice', [...choice, ...skills], FIRST, 'choiceHint'), ...SHELVES.map((g) => list(g, of(g), FIRST))];
+    if (market.group !== 'choice') return [list(market.group, of(market.group))];
+    return [list('choice', choice, choice.length, 'choiceHint'), list('skills', skills, skills.length, skills.some((a) => a.extra?.can) ? 'skillsHint' : 'skillsMissing')];
   });
+  /** Everything there is. The picked ones know more about themselves. */
+  const whole = $derived(!query && market.group === 'whole' ? (market.whole?.apps ?? []).map((a) => apps.find((p) => p.id === a.id) ?? a) : []);
   const sets = $derived(
-    SETS.map(({ name, ids }) => ({ name, apps: ids.flatMap((id) => apps.find((a) => a.id === id) ?? []) })).map((s) => ({ ...s, open: s.apps.filter((a) => a.installed === null) })),
+    SETS.map(({ name, ids }) => ({ name, apps: ids.flatMap((id) => apps.find((a) => a.id === id) ?? []) })).map((s) => ({ ...s, open: s.apps.filter(free) })),
   );
 
-  /** Everything in view, in order. */
-  const shown = $derived([...lists.flatMap((l) => l.apps), ...(query ? market.found : [])]);
-  const byId = (id: string) => shown.find((a) => a.id === id);
+  /** Everything in view, in order. Developer's Choice shows some a second time, so the place counts and not the app. */
+  const shown = $derived([...lists.flatMap((l) => l.apps.map((a) => ({ a, place: `${l.shelf}/${a.id}` }))), ...(query ? market.found : whole).map((a) => ({ a, place: `/${a.id}` }))]);
+  const byId = (id: string) => shown.find((x) => x.a.id === id)?.a;
+  let rows: HTMLElement;
+  const top = () => rows.scrollTo(0, 0);
   const picker = new Picker();
-  function pick(a: CatalogApp) {
-    const reached = picker.reach(shown.map((x) => x.id), a.id);
-    market.set(shown.filter((x) => reached.includes(x.id)), !market.has(a.id));
+  function pick(a: CatalogApp, place: string) {
+    const reached = picker.reach(shown.map((x) => x.place), place);
+    market.set(shown.filter((x) => reached.includes(x.place)).map((x) => x.a), !market.has(a.id));
   }
 
   function items(id: string): MenuItem[] {
     const a = byId(id);
     if (!a) return [];
     const reason = app.taken.has(id) ? t('taken') : undefined;
-    if (a.installed !== null) return there(a, reason);
+    const github = a.extra ? [{ label: t('onGithub'), run: () => look(a) }] : [];
+    if (a.group === 'skills' && !free(a)) return github;
+    if (a.installed !== null) return [...there(a, reason), ...github];
+    if (!free(a)) return github;
     const chosen = market.has(id);
     const many = chosen && market.chosen.length > 1;
     const install = () => {
       if (!many) market.wanted = [a];
       void market.install();
     };
-    return [{ label: many ? t('installSome', { n: market.chosen.length }) : t('installIt'), reason, run: install }, ...(reason ? [] : [{ label: t(chosen ? 'deselectIt' : 'select'), run: () => market.toggle(a) }])];
+    return [{ label: many ? t('installSome', { n: market.chosen.length }) : t('installIt'), reason, run: install }, ...(reason ? [] : [{ label: t(chosen ? 'deselectIt' : 'select'), run: () => market.toggle(a) }]), ...github];
+  }
+  const look = (a: CatalogApp) => void bridge.openHomepage(a.id).catch(console.error);
+
+  /** Loads the next part before the person gets there. */
+  function near(e: HTMLElement) {
+    const watch = new IntersectionObserver((seen) => seen.some((s) => s.isIntersecting) && void market.more(), { root: e.closest('.rows'), rootMargin: '900px' });
+    watch.observe(e);
+    return () => watch.disconnect();
   }
 
   function there({ id, name }: CatalogApp, reason?: string): MenuItem[] {
@@ -85,18 +110,28 @@
   }
 </script>
 
-{#snippet tile(a: CatalogApp)}
-  {const line = $derived(describe(a.id) ?? a.publisher ?? a.id)}
+{#snippet tile(a: CatalogApp, shelf: Shelf | null | '' = '')}
+  {const about = $derived(describe(a.id) ?? a.publisher ?? a.id)}
+  <!-- Among apps it has to say what it is. -->
+  {const line = $derived(a.group === 'skills' && shelf !== 'skills' ? t('skillLine', { x: about }) : about)}
   {#if a.installed !== null}
     <li class="tile there" data-id={a.id}>
       <Mark id={a.id} name={a.name} />
       <span class="words"><b class="clip">{a.name}</b><span class="small clip">{t('isInstalled')}</span></span>
       <Glyph name="check" />
     </li>
+  {:else if !free(a)}
+    <li>
+      <button class="tile" data-id={a.id} data-tip={t('onGithub')} onclick={() => look(a)}>
+        <Mark id={a.id} name={a.name} />
+        <span class="words"><b class="clip">{a.name}</b><span class="small">{line}</span></span>
+        <Glyph name="out" />
+      </button>
+    </li>
   {:else}
     {const chosen = $derived(market.has(a.id))}
     <li>
-      <button class={['tile', { chosen }]} data-id={a.id} role="checkbox" aria-checked={chosen} aria-disabled={app.taken.has(a.id) || undefined} data-tip={app.taken.has(a.id) ? t('taken') : undefined} onclick={() => app.taken.has(a.id) || pick(a)}>
+      <button class={['tile', { chosen }]} data-id={a.id} role="checkbox" aria-checked={chosen} aria-disabled={app.taken.has(a.id) || undefined} data-tip={app.taken.has(a.id) ? t('taken') : undefined} onclick={() => app.taken.has(a.id) || pick(a, `${shelf}/${a.id}`)}>
         <Mark id={a.id} name={a.name} />
         <span class="words"><b class="clip">{a.name}</b><span class="small">{line}</span></span>
         <Glyph name={chosen ? 'check' : 'plus'} />
@@ -105,12 +140,13 @@
   {/if}
 {/snippet}
 
-{#snippet heading(title: string, apps: CatalogApp[])}
-  {const open = $derived(apps.filter((a) => a.installed === null))}
+{#snippet heading(shelf: Shelf, apps: CatalogApp[], total: number)}
+  {const open = $derived(apps.filter(free))}
   {const all = $derived(open.every((a) => market.has(a.id)))}
   <div class="over">
-    <h2>{title}</h2>
-    {#if open.length > 1}<button class="link" onclick={() => market.set(open, !all)}>{t(all ? 'deselectAll' : 'selectAll')}</button>{/if}
+    <h2>{t(shelf === 'choice' ? 'groupChoice' : GROUP_TEXT[shelf])}</h2>
+    {#if total > apps.length}<button class="link" onclick={() => ((market.group = shelf), top())}>{t('showAll', { n: total })}</button>
+    {:else if shelf !== 'skills' && open.length > 1}<button class="link" onclick={() => market.set(open, !all)}>{t(all ? 'deselectAll' : 'selectAll')}</button>{/if}
   </div>
 {/snippet}
 
@@ -138,13 +174,13 @@
       </div>
     </div>
     <div class="filters" role="group" aria-label={t('appsLabel')} bind:offsetHeight={filters}>
-      {#each ['all', ...APP_GROUPS] as const as group (group)}
-        <button aria-pressed={!query && market.group === group} onclick={() => ((market.group = group), market.search(''))}>{t(group === 'all' ? 'allApps' : GROUP_TEXT[group])}</button>
+      {#each ['all', 'choice', ...SHELVES, 'whole'] as const as group (group)}
+        <button aria-pressed={!query && market.group === group} onclick={() => ((market.group = group), market.search(''), top())}>{t(group === 'all' ? 'allApps' : group === 'choice' ? 'groupChoice' : group === 'whole' ? 'whole' : GROUP_TEXT[group])}</button>
       {/each}
     </div>
   </div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="rows" {...menu} tabindex="-1">
+  <div class="rows" bind:this={rows} {...menu} tabindex="-1">
     {#if market.failed && !market.apps}
       <div class="empty">
         <p>{t('catalogFailed')}</p>
@@ -183,22 +219,42 @@
                 <b>{t(name)}</b>
                 <Glyph name={chosen || !open.length ? 'check' : 'plus'} />
                 <span class="marks">{#each adds as a (a.id)}<Mark id={a.id} name={a.name} size={20} />{/each}</span>
-                <span class="names">{adds.map((a) => a.name).join(', ')}</span>
-                {#if !open.length}<span class="small">{t('setComplete')}</span>{:else if there.length}<span class="small">{t('alreadyHere', { L: join(there) })}</span>{/if}
+                <!-- One line each in every tile, so that all of them end at the same height. The mouse shows the rest. -->
+                {const names = $derived(adds.map((a) => a.name).join(', '))}
+                {const rest = $derived(!open.length ? t('setComplete') : there.length ? t('alreadyHere', { L: there.join(', ') }) : t('noneHere'))}
+                <span class="names clip" data-tip={names} data-tip-cut>{names}</span>
+                <span class="small clip" data-tip={rest} data-tip-cut>{rest}</span>
               </button>
             </li>
           {/each}
         </ul>
       {/if}
-      {#each lists as { title, apps: list } (title)}
+      {#each lists as { shelf, apps: list, all, hint } (shelf)}
         {#if list.length}
-          {#if title}{@render heading(title, list)}{/if}
-          <ul class="tiles">{#each list as a (a.id)}{@render tile(a)}{/each}</ul>
+          {#if shelf}{@render heading(shelf, list, all)}{/if}
+          {#if hint}<p class="small">{t(hint)}</p>{/if}
+          <ul class="tiles">{#each list as a (a.id)}{@render tile(a, shelf)}{/each}</ul>
         {/if}
       {/each}
+      {#if !query && market.group === 'whole'}
+        {#if market.whole}
+          <div class="over"><h2>{t('wholeCount', { x: count(market.whole.total) })}</h2></div>
+          <p class="small">{t('wholeHint')}</p>
+          <ul class="tiles long">{#each whole as a (a.id)}{@render tile(a)}{/each}</ul>
+        {/if}
+        {#if market.wholeFailed}
+          <div class="empty">
+            <p>{t('searchFailed')}</p>
+            <div class="buttons"><button class="button" onclick={() => market.more()}>{t('checkAgain')}</button></div>
+          </div>
+        {:else if !market.whole || market.whole.apps.length < market.whole.total}
+          {#key market.whole?.apps.length}<p class="empty" role="status" {@attach near}>{t('catalogLoading')}</p>{/key}
+        {/if}
+      {/if}
       {#if query}
         {#if market.found.length}
-          {@render heading(t('wholeCatalog'), market.found)}
+          <div class="over"><h2>{t('wholeCatalog')}</h2></div>
+          {#if market.hits > HITS}<p class="small">{t('bestHits', { x: HITS, y: count(market.hits) })}</p>{/if}
           <ul class="tiles">{#each market.found as a (a.id)}{@render tile(a)}{/each}</ul>
         {/if}
         <p class="empty" role="status">

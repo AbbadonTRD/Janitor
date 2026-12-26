@@ -1746,14 +1746,17 @@ dependencies = [
  "janitor-core",
  "janitor-removal",
  "regex",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "windows",
  "windows-collections",
  "windows-core",
  "windows-future",
+ "windows-registry",
 ]
 
 [[package]]

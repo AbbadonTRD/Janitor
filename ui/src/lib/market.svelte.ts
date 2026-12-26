@@ -1,31 +1,39 @@
 import { bridge } from '../bridge/index.ts';
-import type { About, CatalogApp } from '../bridge/types.ts';
-import type { APP_GROUPS } from './market.ts';
+import type { About, AppGroup, CatalogApp, Found } from '../bridge/types.ts';
+import { free } from './market.ts';
 import { app } from './state.svelte.ts';
 
-/** So fast nobody types on. */
-const PAUSE = 450;
+/** The search itself takes a few milliseconds, but not every letter needs its own list. */
+const PAUSE = 120;
 
 /** Apps to install and what the person chose. Stays when the page is left. */
 class Market {
   apps = $state.raw<CatalogApp[] | null>(null);
   failed = $state(false);
-  group = $state<(typeof APP_GROUPS)[number] | 'all'>('all');
+  group = $state<AppGroup | 'all' | 'choice' | 'whole'>('all');
   query = $state('');
   /** From the whole catalog, without the picked ones. */
   found = $state.raw<CatalogApp[]>([]);
+  /** How many the whole catalog has for it, also those that are not in `found`. */
+  hits = $state(0);
   searching = $state(false);
   searchFailed = $state(false);
+  /** The whole catalog as far as the person has scrolled. */
+  whole = $state.raw<Found | null>(null);
+  wholeFailed = $state(false);
   /** Everything the person clicked and that is not installed yet. */
   wanted = $state.raw<CatalogApp[]>([]);
   /** Without what is there by now. winget can lag behind, so its answer only hides a click and never loses it. */
-  chosen = $derived(this.wanted.filter((c) => !this.apps?.some((a) => a.id === c.id && a.installed !== null)));
+  chosen = $derived(this.wanted.filter((c) => !this.apps?.some((a) => a.id === c.id && a.installed !== null)).map((c) => ({ ...c, ...this.details[c.id] })));
+  /** What only winget itself knows, and only for what was chosen: each needs the network. */
+  details = $state.raw<Record<string, Pick<CatalogApp, 'scope' | 'asksOnce'>>>({});
   about = $state.raw<{ id: string; is: About | null } | null>(null);
 
   #timer = 0;
   #asked = 0;
   #loading = false;
   #again = false;
+  #more = false;
 
   /** Also after an installation, because something is there now. */
   async load(): Promise<void> {
@@ -41,6 +49,7 @@ class Market {
       this.apps = await bridge.catalog();
       // What a search found is as old as the list. It stays until the new answer is there.
       if (this.found.length) await this.#find(this.query.trim(), this.#asked);
+      if (this.whole) await this.#readAgain(this.whole.apps.length);
     } catch (e) {
       console.error(e);
       this.failed = true;
@@ -65,8 +74,10 @@ class Market {
 
   async #find(text: string, asked: number): Promise<void> {
     try {
-      const found = await bridge.searchCatalog(text);
-      if (asked === this.#asked) this.found = found.filter((f) => !this.apps?.some((a) => a.id === f.id));
+      const { apps, total } = await bridge.searchCatalog(text);
+      if (asked !== this.#asked) return;
+      this.found = apps.filter((f) => !this.apps?.some((a) => a.id === f.id));
+      this.hits = total;
     } catch (e) {
       console.error(e);
       if (asked === this.#asked) this.searchFailed = true;
@@ -75,15 +86,57 @@ class Market {
     }
   }
 
+  /** The next part of the whole catalog. */
+  async more(): Promise<void> {
+    const start = this.whole?.apps.length ?? 0;
+    if (this.#more || (this.whole && start >= this.whole.total)) return;
+    this.#more = true;
+    this.wholeFailed = false;
+    try {
+      const { apps, total } = await bridge.browseCatalog(start);
+      this.whole = { apps: [...(this.whole?.apps ?? []), ...apps], total };
+    } catch (e) {
+      console.error(e);
+      this.wholeFailed = true;
+    } finally {
+      this.#more = false;
+    }
+  }
+
+  /** Something was installed or removed. What the person sees must not jump. */
+  async #readAgain(length: number): Promise<void> {
+    if (this.#more) return;
+    this.#more = true;
+    try {
+      let next: Found = { apps: [], total: 1 };
+      while (next.apps.length < length && next.apps.length < next.total) {
+        const { apps, total } = await bridge.browseCatalog(next.apps.length);
+        if (!apps.length) break;
+        next = { apps: [...next.apps, ...apps], total };
+      }
+      this.whole = next;
+    } finally {
+      this.#more = false;
+    }
+  }
+
+  async #ask(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    // Without an answer Janitor says that Windows may ask, and that is true in any case.
+    const said = await bridge.catalogDetails(ids).catch((e) => (console.error(e), []));
+    this.details = { ...this.details, ...Object.fromEntries(said.map(({ id, scope, asksOnce }) => [id, { scope, asksOnce }])) };
+  }
+
   has(id: string): boolean {
     return this.chosen.some((c) => c.id === id);
   }
 
   /** What is installed already is left out. */
   set(apps: CatalogApp[], on: boolean): void {
-    this.wanted = on
-      ? [...this.wanted, ...apps.filter((a) => a.installed === null && !this.wanted.some((c) => c.id === a.id))]
-      : this.wanted.filter((c) => !apps.some((a) => a.id === c.id));
+    if (!on) return void (this.wanted = this.wanted.filter((c) => !apps.some((a) => a.id === c.id)));
+    const added = apps.filter((a) => free(a) && !this.wanted.some((c) => c.id === a.id));
+    this.wanted = [...this.wanted, ...added];
+    void this.#ask(added.filter((a) => a.scope === null && !(a.id in this.details)).map((a) => a.id));
   }
   toggle(app: CatalogApp): void {
     this.set([app], !this.has(app.id));

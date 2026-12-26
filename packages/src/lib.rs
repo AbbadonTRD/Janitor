@@ -3,6 +3,8 @@
 pub mod apps;
 pub mod catalog;
 pub mod codes;
+pub mod extras;
+pub mod index;
 pub mod run;
 pub mod version;
 pub mod window;

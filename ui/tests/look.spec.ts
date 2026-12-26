@@ -15,8 +15,9 @@ for (const [name, { fixture, go }] of Object.entries(STATES))
         await page.evaluate((l) => window.__SPEAK__(l), language);
         const bad = await page.evaluate(() => {
           const out: string[] = [];
+          // What shows the rest under the pointer may be cut off.
           for (const e of document.querySelectorAll<HTMLElement>('button, h1:not(.hidden), h2, .intro p, #right p, #right li, .rows .line > :last-child')) {
-            const inner = [e, ...e.querySelectorAll<HTMLElement>('.clip')].find((x) => x.offsetWidth && x.scrollWidth > x.clientWidth);
+            const inner = [e, ...e.querySelectorAll<HTMLElement>('.clip:not([data-tip-cut])')].find((x) => x.offsetWidth && x.scrollWidth > x.clientWidth);
             if (inner && !e.closest('.picked, .picks, .titles')) out.push(`too long: ${e.textContent!.trim()}`);
           }
           // The arrow beside a title takes no room, so only its letters count.

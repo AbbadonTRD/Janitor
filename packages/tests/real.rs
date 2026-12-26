@@ -1,7 +1,8 @@
 //! Asks the winget of this PC. Reads only. Run with `--ignored`, it needs the network.
 
 use janitor_core::environment::winget;
-use janitor_packages::catalog::{Scope, about, look, picked, search, updates};
+use janitor_packages::catalog::{Scope, about, entries, look, picked, search, updates};
+use janitor_packages::index::{Index, place};
 use janitor_packages::window::Window;
 
 /// Without this file next to the program the first call fails with 0x80073D54.
@@ -34,25 +35,13 @@ fn reads_updates_and_finds_apps() {
     // winget knows it for each. If this fails it has a new word for it, and the helper is left out.
     assert!(updates.iter().all(|u| u.scope != Scope::Unknown), "{updates:?}");
 
-    let apps = picked().unwrap();
-    assert_eq!(apps.len(), 40);
-    let missing: Vec<_> = apps
-        .iter()
-        .filter(|a| a.version.is_none())
-        .map(|a| &a.id)
-        .collect();
-    println!(
-        "installed: {}, without a version: {missing:?}",
-        apps.iter().filter(|a| a.installed.is_some()).count()
-    );
-    assert!(missing.len() < 5);
     // Decides who goes through the helper. These four stand for the ways vendors do it.
-    let scope = |id: &str| apps.iter().find(|a| a.id == id).unwrap().scope;
+    let apps = entries(["7zip.7zip", "VideoLAN.VLC", "Discord.Discord", "Microsoft.VisualStudioCode"]).unwrap();
+    let scope = |id: &str| apps.iter().find(|a| a.id == id).unwrap().scope.unwrap();
     assert_eq!(scope("7zip.7zip"), Scope::Machine);
     assert_eq!(scope("VideoLAN.VLC"), Scope::Machine);
     assert_eq!(scope("Discord.Discord"), Scope::Unknown);
     assert_eq!(scope("Microsoft.VisualStudioCode"), Scope::Unknown);
-    println!("for the whole PC: {}", apps.iter().filter(|a| a.scope == Scope::Machine).count());
 
     println!("{:?}", start.elapsed());
     let found = search("inkscape").unwrap();
@@ -62,6 +51,41 @@ fn reads_updates_and_finds_apps() {
     );
     assert!(look("Inkscape.Inkscape").is_ok());
     println!("{:?}", start.elapsed());
+}
+
+#[test]
+#[ignore = "needs the list of winget"]
+fn the_list_of_winget_has_the_picked_apps_and_finds_what_people_look_for() {
+    let start = std::time::Instant::now();
+    let index = Index::read(&place().unwrap()).unwrap();
+    println!("{} apps in {:?}", index.len(), start.elapsed());
+    assert!(index.len() > 10_000);
+    let missing: Vec<_> = picked(Some(&index)).into_iter().filter(|a| a.version.is_none()).map(|a| a.id).collect();
+    assert!(missing.len() < 5, "{missing:?}");
+    println!("without a version: {missing:?}");
+    for (query, id) in [
+        ("canva", "Canva.Canva"),
+        ("affinity", "Canva.Affinity"),
+        ("docker", "Docker.DockerDesktop"),
+        ("claude code", "Anthropic.ClaudeCode"),
+        ("cursor", "Anysphere.Cursor"),
+        ("zed", "ZedIndustries.Zed"),
+        ("wireshark", "WiresharkFoundation.Wireshark"),
+        ("winrar", "RARLab.WinRAR"),
+        ("rufus", "Rufus.Rufus"),
+        ("jdownloader", "AppWork.JDownloader"),
+        ("affine", "ToEverything.AFFiNE"),
+        ("speedtest", "Ookla.Speedtest.Desktop"),
+        ("vscode", "Microsoft.VisualStudioCode"),
+        ("steam", "Valve.Steam"),
+        ("git", "Git.Git"),
+    ] {
+        let start = std::time::Instant::now();
+        let (found, total) = index.search(query, 120);
+        let at = found.iter().position(|a| a.id == id);
+        println!("{query}: {total} hits, {id} at {at:?}, {:?}", start.elapsed());
+        assert!(at.is_some_and(|at| at < 4), "{query}: {:?}", found.iter().take(5).map(|a| &a.id).collect::<Vec<_>>());
+    }
 }
 
 #[test]

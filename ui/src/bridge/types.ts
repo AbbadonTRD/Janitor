@@ -10,7 +10,7 @@ const KINDS = ['msi', 'inno', 'nsis', 'steam', 'store', 'wingetPortable', 'other
 const ORIGINS = ['new', 'existing', 'replaced', 'newerVersion', 'locked'] as const;
 const PLATES = ['none', 'white', 'black'] as const;
 const SCOPES = ['user', 'machine', 'unknown'] as const;
-export const APP_GROUPS = ['browsers', 'communication', 'media', 'games', 'office', 'tools', 'code'] as const;
+export const APP_GROUPS = ['browsers', 'communication', 'media', 'design', 'games', 'office', 'ai', 'code', 'network', 'tools', 'skills'] as const;
 const DEVICES = ['graphics', 'chipset', 'network', 'sound'] as const;
 const DEVICE_STATES = ['current', 'new', 'nothingNewer', 'notFound', 'couldNotCheck', 'askVendor', 'notChecked'] as const;
 const OPENS = ['adrenalin', 'amdInstallManager', 'intel', 'nvidia', 'windowsUpdate'] as const;
@@ -276,9 +276,29 @@ export interface CatalogApp {
   version: string | null;
   /** Installed version, empty if that is unknown. */
   installed: string | null;
-  scope: (typeof SCOPES)[number];
+  /** Nothing until winget was asked about this app. */
+  scope: (typeof SCOPES)[number] | null;
   /** As with the updates. */
   asksOnce: boolean;
+  /** What winget does not have. */
+  extra: Extra | null;
+}
+
+/** Comes straight from GitHub. */
+export interface Extra {
+  page: string;
+  /** Otherwise this PC lacks something for it, and only its page is left. */
+  can: boolean;
+  /** Its installer shows a window and wants to be clicked through. */
+  window: boolean;
+  commands: string[];
+}
+
+/** A part of the whole catalog. */
+export interface Found {
+  apps: CatalogApp[];
+  /** Also what is not in `apps`. */
+  total: number;
 }
 
 /** What the vendor says about an app. */
@@ -423,11 +443,16 @@ export interface Bridge {
   /** The picked apps without asking winget, so without versions. */
   catalogAtOnce(): Promise<CatalogApp[]>;
   catalog(): Promise<CatalogApp[]>;
-  searchCatalog(query: string): Promise<CatalogApp[]>;
+  /** The best ones first. */
+  searchCatalog(query: string): Promise<Found>;
+  /** Everything winget has, by name, a part at a time. */
+  browseCatalog(start: number): Promise<Found>;
+  /** Asks winget itself for whom it would install these. */
+  catalogDetails(ids: string[]): Promise<CatalogApp[]>;
   startInstall(ids: string[], shown?: boolean): Promise<void>;
   /** Nothing if winget does not know it. */
   about(id: string): Promise<About | null>;
-  /** The page `about` named. */
+  /** The page `about` named, or the one on GitHub. */
   openHomepage(id: string): Promise<void>;
   junk(): Promise<Junk[]>;
   /** These three are refused with `busy` during a run. */
@@ -635,8 +660,9 @@ const catalog = list(
     publisher: orNull(text),
     version: orNull(text),
     installed: orNull(text),
-    scope: oneOf(SCOPES),
+    scope: orNull(oneOf(SCOPES)),
     asksOnce: flag,
+    extra: orNull(object({ page: text, can: flag, window: flag, commands: list(text) } satisfies Record<keyof Extra, Check>)),
   } satisfies Record<keyof CatalogApp, Check>),
 );
 const junk = list(object({ id: oneOf(JUNK), kb: number, files: number, usual: flag, open: list(text) } satisfies Record<keyof Junk, Check>));
@@ -686,6 +712,7 @@ export const checkTraits = checked<Traits>(traits, 'traits');
 export const checkMemory = checked<Memory>(memory, 'memory');
 export const checkUpdates = checked<Update[]>(updates, 'updates');
 export const checkCatalog = checked<CatalogApp[]>(catalog, 'catalog');
+export const checkFound = checked<Found>(object({ apps: catalog, total: number } satisfies Record<keyof Found, Check>), 'found');
 export const checkAbout = checked<About | null>(orNull(object({ text: orNull(text), license: orNull(text), homepage: orNull(text) } satisfies Record<keyof About, Check>)), 'about');
 export const checkModels = checked<string[]>(list(text), 'models');
 export const checkJunk = checked<Junk[]>(junk, 'junk');

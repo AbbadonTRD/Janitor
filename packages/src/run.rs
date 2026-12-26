@@ -2,6 +2,7 @@
 
 use crate::catalog::Scope;
 use crate::codes::{may_be_held, note, outcome, Outcome};
+use crate::extras;
 use crate::version::is_unknown;
 use janitor_core::run::{Answer, Guide, ItemState, Live, Run, RunItem, RunKind, RunPhase, Step};
 use janitor_removal::flow::{Job, Timing};
@@ -209,14 +210,18 @@ impl Flow<'_> {
         let failed = |note: String| (ItemState::Failed, Some(note));
         // Every way out has an end, so all of them together have one too.
         let (mut busy, mut again, mut fresh, mut freed, mut exact) = (0, 0, false, false, true);
-        let helper = self.world.has_helper() && !package.shown;
+        // Straight from GitHub, winget and the helper know nothing about it.
+        let extra = kind == RunKind::Install && extras::find(&package.id).is_some();
+        let helper = self.world.has_helper() && !package.shown && !extra;
         let mut administrator = helper && for_helper(package);
         let mut swapped = false;
         // Before the installer begins, some start it again at the end.
         let open = kind == RunKind::Update && self.world.runs(package);
         loop {
-            let Some(line) = arguments(kind, package, exact) else {
-                return failed("noCommand".into());
+            let line = match arguments(kind, package, exact) {
+                Some(line) => line,
+                None if extra => String::new(),
+                None => return failed("noCommand".into()),
             };
             let job = match self.world.start(&Attempt { kind, package, exact, administrator, arguments: &line }) {
                 Ok(job) => job,
@@ -230,6 +235,8 @@ impl Flow<'_> {
                 End::Stopped { rest_too, goes_on } => return ended(rest_too, goes_on),
             };
             match outcome(code) {
+                // Its page shows how to do it by hand.
+                Outcome::Installer if extra => return failed("github".into()),
                 Outcome::Busy if busy < 3 => {
                     busy += 1;
                     if self.cancelled_while_waiting(run, i, "busy", self.timing.busy) {
@@ -247,7 +254,7 @@ impl Flow<'_> {
                 Outcome::Source | Outcome::WrongHash if !fresh => {
                     fresh = true;
                     self.tell(run, i, Some("refresh"));
-                    if let Some(job) = self.world.refresh() {
+                    if let Some(job) = (!extra).then(|| self.world.refresh()).flatten() {
                         if let End::Stopped { rest_too, goes_on } = self.follow(run, job, package) {
                             return ended(rest_too, goes_on);
                         }

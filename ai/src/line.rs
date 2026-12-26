@@ -192,7 +192,7 @@ impl Line {
     fn unreachable(&self, error: &http::Error) -> Trouble {
         let nonsense = HRESULT::from_win32(ERROR_WINHTTP_INVALID_SERVER_RESPONSE);
         match error {
-            http::Error::Address | http::Error::TooLarge => Trouble::Answer,
+            http::Error::Address | http::Error::TooLarge | http::Error::Stopped => Trouble::Answer,
             http::Error::Windows(e) if e.code() == nonsense => Trouble::Answer,
             http::Error::Windows(_) if self.service == Service::Ollama => Trouble::NotRunning,
             http::Error::Windows(_) => Trouble::Offline,

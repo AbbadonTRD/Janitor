@@ -1,7 +1,8 @@
 //! Asks winget what it knows. Installs nothing.
 
-use crate::apps::built_in;
+use crate::apps::{built_in, App};
 use crate::bindings::Microsoft::Management::Deployment::*;
+use crate::index::{Index, Listed};
 use crate::version::{is_there, is_unknown};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -77,7 +78,8 @@ pub struct Entry {
     pub version: Option<String>,
     pub installed: Option<String>,
     /// For whom winget would install it. `Machine` only if that is what winget chooses by itself.
-    pub scope: Scope,
+    /// Nothing until winget has been asked, which needs the network once per app.
+    pub scope: Option<Scope>,
 }
 
 /// Many vendors also offer an installer for the whole PC, but then Windows would ask where it does not have to.
@@ -153,21 +155,28 @@ pub fn updates() -> Result<Vec<Update>, Error> {
         &connect(CompositeSearchBehavior::LocalCatalogs)?,
         &create(&FIND)?,
     )?;
+    let mut all = each(&packages, |package| if package.IsUpdateAvailable()? { update(package) } else { Ok(None) })?;
+    all.sort_by_key(|u| u.name.to_lowercase());
+    Ok(all)
+}
+
+/// Each question goes to another process, so several at once are faster.
+fn each<T: Send>(
+    packages: &[CatalogPackage],
+    ask: impl Fn(&CatalogPackage) -> Result<Option<T>, Error> + Sync,
+) -> Result<Vec<T>, Error> {
     let next = AtomicUsize::new(0);
-    // Each question goes to another process, so several at once are faster.
-    let parts: Vec<Result<Vec<Update>, Error>> = std::thread::scope(|scope| {
+    let parts: Vec<Result<Vec<T>, Error>> = std::thread::scope(|scope| {
         let work = || {
             // SAFETY: once per thread, before anything else.
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             let mut found = Vec::new();
             while let Some(package) = packages.get(next.fetch_add(1, Ordering::Relaxed)) {
-                if package.IsUpdateAvailable()? {
-                    found.extend(update(package)?);
-                }
+                found.extend(ask(package)?);
             }
             Ok(found)
         };
-        let threads: Vec<_> = (0..8).map(|_| scope.spawn(work)).collect();
+        let threads: Vec<_> = (0..packages.len().min(8)).map(|_| scope.spawn(work)).collect();
         threads
             .into_iter()
             .map(|t| t.join().expect("no panic while reading"))
@@ -177,8 +186,20 @@ pub fn updates() -> Result<Vec<Update>, Error> {
     for part in parts {
         all.extend(part?);
     }
-    all.sort_by_key(|u| u.name.to_lowercase());
     Ok(all)
+}
+
+/// What is installed and in the list of winget: id in small letters and version.
+pub fn installed() -> Result<HashMap<String, String>, Error> {
+    let packages = find(
+        &connect(CompositeSearchBehavior::LocalCatalogs)?,
+        &create(&FIND)?,
+    )?;
+    let found = each(&packages, |package| {
+        let version = package.InstalledVersion().and_then(|v| v.Version()).unwrap_or_default();
+        Ok(Some((package.Id()?.to_string().to_lowercase(), version.to_string())))
+    })?;
+    Ok(found.into_iter().collect())
 }
 
 /// `None` if the program does not name its version but is just as new.
@@ -224,7 +245,7 @@ fn update(package: &CatalogPackage) -> Result<Option<Update>, Error> {
     }))
 }
 
-/// Those of these ids that winget has, in any order.
+/// Those of these ids that winget has, in any order. Loads what the makers wrote about each.
 pub fn entries<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<Vec<Entry>, Error> {
     let options: FindPackagesOptions = create(&FIND)?;
     for id in ids {
@@ -238,38 +259,39 @@ pub fn entries<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<Vec<Entry>,
         &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
         &options,
     )?;
-    Ok(found.iter().filter_map(|p| entry(p).ok()).collect())
+    each(&found, |p| Ok(entry(p).ok()))
 }
 
-/// The hand-picked apps with their newest version, in their own order.
-pub fn picked() -> Result<Vec<Entry>, Error> {
-    let apps = built_in();
-    let mut known: HashMap<String, Entry> = entries(apps.iter().map(|a| a.id.as_str()))?
-        .into_iter()
-        .map(|e| (e.id.to_lowercase(), e))
-        .collect();
-    Ok(apps
-        .into_iter()
-        .map(|app| {
-            let found = known.remove(&app.id.to_lowercase());
-            let (publisher, version, installed, scope) = found
-                .map_or((None, None, None, Scope::Unknown), |e| {
-                    (e.publisher, e.version, e.installed, e.scope)
-                });
-            Entry {
-                id: app.id,
-                name: app.name,
-                group: Some(app.group),
-                publisher,
-                version,
-                installed,
-                scope,
-            }
-        })
-        .collect())
+/// The hand-picked apps in their own order, with what the list knows about them.
+pub fn picked(index: Option<&Index>) -> Vec<Entry> {
+    let known: HashMap<String, &Listed> =
+        index.map(|i| i.part(0, i.len()).iter().map(|a| (a.id.to_lowercase(), a)).collect()).unwrap_or_default();
+    let entry = |app: App| Entry {
+        group: Some(app.group),
+        publisher: None,
+        version: known.get(&app.id.to_lowercase()).map(|a| a.version.clone()),
+        installed: None,
+        scope: None,
+        id: app.id,
+        name: app.name,
+    };
+    built_in().into_iter().map(entry).collect()
 }
 
-/// The whole catalog, at most 20 hits.
+/// An app of the list. Whether it is installed has to be added.
+pub fn listed(app: &Listed) -> Entry {
+    Entry {
+        id: app.id.clone(),
+        name: app.name.clone(),
+        group: None,
+        publisher: app.id.split_once('.').map(|(maker, _)| maker.to_string()),
+        version: Some(app.version.clone()),
+        installed: None,
+        scope: None,
+    }
+}
+
+/// Asks winget itself, for when its list cannot be read. Slow, and at most 20 hits in no order.
 pub fn search(query: &str) -> Result<Vec<Entry>, Error> {
     let query = query.trim();
     if query.chars().count() < 2 {
@@ -286,7 +308,7 @@ pub fn search(query: &str) -> Result<Vec<Entry>, Error> {
         &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
         &options,
     )?;
-    Ok(found.iter().filter_map(|p| entry(p).ok()).collect())
+    each(&found, |p| Ok(entry(p).ok()))
 }
 
 /// Installed version and the newer one, if there is one.
@@ -366,7 +388,7 @@ fn entry(package: &CatalogPackage) -> Result<Entry, Error> {
         publisher: newest.as_ref().and_then(|v| text(v.Publisher())),
         version: newest.as_ref().and_then(|v| text(v.Version())),
         // An older winget does not know this question. Everything still works, Windows just asks more often.
-        scope: newest.as_ref().and_then(|v| scope(v).ok()).unwrap_or(Scope::Unknown),
+        scope: Some(newest.as_ref().and_then(|v| scope(v).ok()).unwrap_or(Scope::Unknown)),
         // Not installed is an empty pointer, which arrives as an error.
         installed: package
             .InstalledVersion()

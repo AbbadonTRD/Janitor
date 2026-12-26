@@ -9,6 +9,8 @@ pub enum Error {
     Address,
     #[error("the answer is too large")]
     TooLarge,
+    #[error("stopped")]
+    Stopped,
     #[error("{0}")]
     Windows(#[from] windows::core::Error),
 }
@@ -42,6 +44,27 @@ const MOST: usize = 8 * 1024 * 1024;
 /// `body` makes it a POST with JSON. Plain HTTP only goes to this PC itself.
 /// The headers may hold a key, so they never appear in an error.
 pub fn request(url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, seconds: i32) -> Result<Answer, Error> {
+    let mut all = Vec::new();
+    let status = go(url, headers, body, seconds, &mut |part, _| {
+        all.extend_from_slice(part);
+        if all.len() > MOST { Err(Error::TooLarge) } else { Ok(()) }
+    })?;
+    Ok(Answer { status, body: all })
+}
+
+/// Gets a file of any size. `part` receives each piece, how much there is by now and how much there will be, 0 if
+/// nobody says. It ends the download by returning `false`.
+pub fn download(url: &str, part: &mut dyn FnMut(&[u8], u64, u64) -> bool) -> Result<u32, Error> {
+    let mut done = 0;
+    go(url, &[], None, 30, &mut |piece, total| {
+        done += piece.len() as u64;
+        if part(piece, done, total) { Ok(()) } else { Err(Error::Stopped) }
+    })
+}
+
+type Take<'a> = &'a mut dyn FnMut(&[u8], u64) -> Result<(), Error>;
+
+fn go(url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, seconds: i32, take: Take) -> Result<u32, Error> {
     let (host, port, path, secure) = parts(url).ok_or(Error::Address)?;
     if headers.iter().any(|(k, v)| [k, v].iter().any(|t| t.contains(['\r', '\n']))) {
         return Err(Error::Address);
@@ -81,18 +104,24 @@ pub fn request(url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, seconds
             &mut size,
             std::ptr::null_mut(),
         )?;
-        let mut all = Vec::new();
+        let (mut total, mut size) = (0u64, 8u32);
+        // Many answers do not say how long they are.
+        let _ = WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER64,
+            PCWSTR::null(),
+            Some((&raw mut total).cast()),
+            &mut size,
+            std::ptr::null_mut(),
+        );
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             let mut read = 0;
             WinHttpReadData(request.0, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut read)?;
             if read == 0 {
-                return Ok(Answer { status, body: all });
+                return Ok(status);
             }
-            all.extend_from_slice(&buffer[..read as usize]);
-            if all.len() > MOST {
-                return Err(Error::TooLarge);
-            }
+            take(&buffer[..read as usize], total)?;
         }
     }
 }
@@ -124,7 +153,7 @@ fn parts(url: &str) -> Option<(String, u16, String, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parts, post};
+    use super::{download, parts, post, Error};
     use std::io::{ErrorKind, Read, Write};
     use std::net::TcpListener;
     use std::thread::JoinHandle;
@@ -174,6 +203,23 @@ mod tests {
         let (url, visit) = answers(moved);
         assert_eq!(post(&url, b"{}"), Some((307, Vec::new())));
         assert!(!visit.join().unwrap().1);
+    }
+
+    #[test]
+    fn a_download_comes_in_pieces_and_can_be_stopped() {
+        let file = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
+        let (url, visit) = answers(file);
+        let (mut all, mut last) = (Vec::new(), (0, 0));
+        let status = download(&url, &mut |part, done, total| {
+            all.extend_from_slice(part);
+            last = (done, total);
+            true
+        });
+        assert_eq!((status.unwrap(), all.as_slice(), last), (200, &b"hello"[..], (5, 5)));
+        assert!(visit.join().unwrap().0.starts_with("GET /send.php HTTP/1.1\r\n"));
+        let (url, visit) = answers(file);
+        assert!(matches!(download(&url, &mut |_, _, _| false), Err(Error::Stopped)));
+        visit.join().unwrap();
     }
 
     #[test]
