@@ -187,10 +187,10 @@ As of December 2026, everything planned for version 1 is built. Built does not m
 | Drivers | versions of AMD graphics and chipset match the AMD website | NVIDIA and Intel cards, and the buttons that open the program of a vendor |
 | Freeing up space | cleared a few files | many gigabytes |
 | Your own AI | a model on the same PC through Ollama | Claude and ChatGPT with a real key |
-| Reporting a problem | a whole report with a picture, sent from the finished app without an account, also after a try without a connection | sending one on GitHub |
+| Reporting a problem | a whole report with a picture, sent from the finished app without an account, also after a try without a connection | the bot writing an issue on the real GitHub, and sending a report with your own account |
 | Installer | installs, updates an older version while it is open, removes, keeps or deletes your data | |
 
-The fresh Windows 11 was tried in English and in German. It ran on an ARM processor, which runs Janitor through its built in translation. There winget may install the ARM version of an app next to the old one instead of replacing it, and the old one stays in the list of updates. On Intel and AMD, Janitor has run only on the PC of the developer so far. The French and Italian texts have not been read by a native speaker.
+The fresh Windows 11 was tried in English and in German. It ran on an ARM processor, which runs Janitor through its built in translation. There winget may install the ARM version of an app next to the old one instead of replacing it, and the old one stays in the list of updates. On Intel and AMD, Janitor has run on the PC of the developer and on a fresh Windows Server 2025, which is close to Windows 11 but not the same. The French and Italian texts have not been read by a native speaker.
 
 ## Something went wrong
 
