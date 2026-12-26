@@ -158,10 +158,23 @@ fn running_of<'a>(p: &Program, all: &[Program], windows: &Windows, shared: &Prot
         Ok(step) => own_folder(p, &step, all, windows),
         Err(_) => p.location.as_deref().and_then(clean),
     };
-    let Some(folder) = folder.filter(|f| is_program_folder(f, shared)) else { return Vec::new() };
+    let own: Vec<String> = folder.into_iter().flat_map(places).filter(|f| is_program_folder(f, shared)).collect();
+    if own.is_empty() {
+        return Vec::new();
+    }
     let others = all.iter().filter(|o| o.id != p.id).filter_map(|o| o.location.as_deref());
-    let deeper: Vec<&str> = others.filter(|o| is_inside(o, &folder) && !is_inside(&folder, o)).collect();
-    open.iter().filter(|(_, path)| is_inside(path, &folder) && !deeper.iter().any(|o| is_inside(path, o))).collect()
+    let deeper: Vec<&str> = others.filter(|o| own.iter().any(|f| is_inside(o, f) && !is_inside(f, o))).collect();
+    let mine = |path: &str| own.iter().any(|f| is_inside(path, f)) && !deeper.iter().any(|o| is_inside(path, o));
+    open.iter().filter(|(_, path)| mine(path)).collect()
+}
+
+/// The folder and, if a link leads elsewhere, the place behind it. Windows names a running program by that one, and
+/// some makers only link to the folder of their newest version.
+fn places(folder: String) -> Vec<String> {
+    let real = (!folder.starts_with(r"\\")).then(|| std::fs::canonicalize(&folder).ok()).flatten();
+    let real = real.and_then(|r| clean(r.to_str()?.strip_prefix(r"\\?\")?));
+    let other = real.filter(|r| !r.eq_ignore_ascii_case(&folder));
+    std::iter::once(folder).chain(other).collect()
 }
 
 fn names(running: &[&(u32, String)]) -> Vec<String> {

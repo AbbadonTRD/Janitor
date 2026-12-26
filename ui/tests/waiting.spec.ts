@@ -206,6 +206,17 @@ test('one that is still open is closed and tried again with one click', async ({
   for (const name of ['Try again', 'Open its installer']) await expect(right(page).getByRole('button', { name, exact: true })).toBeVisible();
 });
 
+test('one that did not close stays in view while the others are tried again', async ({ page }) => {
+  const items = [item('Alpha', { state: 'failed', note: 'open:0' }), item('Beta', { state: 'failed', note: 'open:0' })];
+  const beta = { ...programs[0]!, id: 'hkcu:beta', name: 'Beta' };
+  await open(page, { programs: [...programs, beta], closes: { 'hkcu:beta': false }, updates: alpha, run: { ...over('failed'), items }, settings: en });
+  await send(page, 'reading', { stage: 'done', done: 0, total: 0, milliseconds: 1 });
+  await right(page).getByRole('button', { name: 'Close and try again' }).click();
+  await expect.poll(() => given(page, 'startUpdate')).toEqual([['Sample.Alpha', 'Sample.Beta']]);
+  await send(page, 'run', { ...over('failed'), id: 9, items: [item('Alpha', { state: 'done' }), items[1]!] });
+  await expect(right(page)).toContainText('Beta could not be closed. Please close it yourself.');
+});
+
 test('beside others each open one has a button of its own', async ({ page }) => {
   const items = [item('Alpha', { state: 'failed', note: 'open:0' }), item('Beta', { state: 'failed', note: 'offline' })];
   await open(page, { programs, updates: alpha, run: { ...over('failed'), items }, settings: en });

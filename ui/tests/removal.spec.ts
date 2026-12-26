@@ -86,16 +86,54 @@ test('blocked programs stay and are not sent', async ({ page }) => {
   expect(await given(page, 'startRemove')).toEqual([['hkcu:notes']]);
 });
 
-test('open programs can be closed from here', async ({ page }) => {
-  await start(page, { closes: false, preview: { items: { 'hkcu:notes': { running: ['notes.exe'] } } } }, 'Notes');
-  await expect(right(page)).toContainText('Notes of the Whole Team ist gerade offen.');
-  await button(page, 'Notes of the Whole Team schliessen').click();
-  await expect(right(page)).toContainText('liess sich nicht schliessen');
-  await answerWith(page, { closes: true, preview: {} });
-  await button(page, 'Notes of the Whole Team schliessen').click();
-  await expect(right(page).locator('.heed')).toHaveCount(0);
-  expect(await given(page, 'closeProgram')).toEqual(['hkcu:notes', 'hkcu:notes']);
-  await expect(button(page, '1 Programm entfernen')).toBeFocused();
+const bothOpen = { items: { 'hkcu:alpha': { running: ['alpha.exe'] }, 'hkcu:notes': { running: ['notes.exe'] } } };
+
+test('the click that removes open programs closes them first', async ({ page }) => {
+  await start(page, { holdClose: true, preview: bothOpen }, 'Alpha', 'Notes', 'Runtime');
+  await expect(right(page).locator('.heed li').last()).toHaveText(/^Alpha und Notes of the Whole Team sind gerade offen\. Janitor schliesst sie zuerst/);
+  const main = button(page, '3 Programme entfernen');
+  const place = await main.boundingBox();
+  await main.click();
+  // It says so itself: a line that comes and goes would push another button under the mouse.
+  const busy = button(page, 'Wird geschlossen');
+  await expect(busy).toBeDisabled();
+  expect(await busy.boundingBox()).toEqual(place);
+  await busy.click({ force: true });
+  expect([await given(page, 'closeProgram'), await given(page, 'startRemove')]).toEqual([['hkcu:alpha', 'hkcu:notes'], []]);
+  for (const n of [0, 1]) await page.evaluate((i) => window.__ANSWER__(i), n);
+  await expect.poll(() => given(page, 'startRemove')).toEqual([['hkcu:alpha', 'hkcu:notes', 'hkcu:runtime']]);
+});
+
+test('one that does not close is named, and nothing starts before the person knows', async ({ page }) => {
+  await start(page, { closes: { 'hkcu:notes': false }, preview: bothOpen }, 'Alpha', 'Notes');
+  await button(page, '2 Programme entfernen').click();
+  await expect(right(page).locator('.heed li')).toHaveCount(2);
+  await expect(right(page)).toContainText('Notes of the Whole Team liess sich nicht schliessen. Bitte schliess es selbst.');
+  expect(await given(page, 'startRemove')).toEqual([]);
+  // Whether it is closed by now or not, the next click goes on.
+  await answerWith(page, { preview: { items: { 'hkcu:notes': { running: ['notes.exe'] } } } });
+  await button(page, '2 Programme entfernen').click();
+  await expect.poll(() => given(page, 'startRemove')).toEqual([['hkcu:alpha', 'hkcu:notes']]);
+  expect((await given(page, 'closeProgram')).filter((id) => id === 'hkcu:notes')).toHaveLength(1);
+});
+
+test('nothing is closed before the person has said yes', async ({ page }) => {
+  await start(page, { preview: { asksWindows: false, items: { 'hkcu:alpha': { running: ['alpha.exe'] } } } }, 'Alpha');
+  await button(page, '1 Programm entfernen').click();
+  await expect(right(page)).toContainText('1 Programm jetzt entfernen?');
+  expect(await given(page, 'closeProgram')).toEqual([]);
+  await button(page, 'Entfernen').click();
+  await expect.poll(() => given(page, 'startRemove')).toEqual([['hkcu:alpha']]);
+  expect(await given(page, 'closeProgram')).toEqual(['hkcu:alpha']);
+});
+
+test('whoever changes the selection while something closes starts nothing', async ({ page }) => {
+  await start(page, { holdClose: true, preview: bothOpen }, 'Alpha');
+  await button(page, '1 Programm entfernen').click();
+  await button(page, 'Auswahl leeren').click();
+  await page.evaluate(() => window.__ANSWER__(0));
+  await page.waitForTimeout(100);
+  expect(await given(page, 'startRemove')).toEqual([]);
 });
 
 test('the app asks itself when Windows does not', async ({ page }) => {

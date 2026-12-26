@@ -157,6 +157,29 @@ fn a_program_without_a_window_is_ended() {
     child.wait().unwrap();
 }
 
+/// The EA app links from the folder in its entry to the one of its newest version. Its uninstaller does nothing
+/// while it runs, and says that all went well.
+#[test]
+fn what_runs_behind_a_link_is_open_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(folder.path()).unwrap().display().to_string().trim_start_matches(r"\\?\").to_string();
+    std::fs::create_dir_all(format!(r"{base}\13.8\App")).unwrap();
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(format!(r"{base}\App")).arg(format!(r"{base}\13.8\App")).output();
+    assert!(made.unwrap().status.success());
+    std::fs::copy(env!("CARGO_BIN_EXE_fake-uninstaller"), format!(r"{base}\13.8\App\u.exe")).unwrap();
+    let linked = format!(r"{base}\App\u.exe");
+    let mut child = std::process::Command::new(&linked).args(["hangs", r"Software\JanitorTest\none"]).spawn().unwrap();
+    let (by_command, by_folder) = (at("hkcu:Own", "", &linked), at("hkcu:Own", &format!(r"{base}\App"), r"C:\Elsewhere\un.exe"));
+    let running = |p: &Program| preview(std::slice::from_ref(p), std::slice::from_ref(p), &Windows::built_in(), None, &|_| None, 0).items.remove(0).running;
+    let found = [running(&by_command), running(&by_folder)];
+    let closed = close(&by_command, std::slice::from_ref(&by_command));
+    let gone = child.try_wait().unwrap().is_some();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(found, [["u"], ["u"]]);
+    assert!(closed && gone);
+}
+
 #[test]
 fn finds_what_is_open() {
     let me = std::env::current_exe().unwrap();

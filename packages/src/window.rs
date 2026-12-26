@@ -3,7 +3,7 @@
 
 use janitor_core::run::{Live, Step as Doing};
 use janitor_removal::flow::Job;
-use janitor_removal::process::{Look, StartError, Tree};
+use janitor_removal::process::{windows_installs, Look, StartError, Tree};
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -185,9 +185,9 @@ pub fn shown(own: &str) -> Live {
     Live { step: if over { Doing::Installing } else { Doing::Downloading }, done_kb, total_kb }
 }
 
-/// Some installers begin without any numbers before them, from the cache for example.
+/// Some installers begin without any numbers before them, for example because the file is there already.
 pub fn begun(live: Live, works: impl FnOnce() -> bool) -> Live {
-    if live.total_kb == 0 && works() { Live { step: Doing::Installing, ..live } } else { live }
+    if live.total_kb == 0 && (works() || windows_installs()) { Live { step: Doing::Installing, ..live } } else { live }
 }
 
 impl Drop for Window {

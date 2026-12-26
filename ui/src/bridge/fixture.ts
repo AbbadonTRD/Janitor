@@ -83,8 +83,10 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'search' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete' | 'leftovers' | 'clear' | 'bringBack' | 'openReport' | 'reportInfo' | 'sendReport' | 'capture' | 'copyPicture' | 'aiModels' | 'aiSaveKey' | 'aiDeleteKey' | 'explain', string>>;
   /** These calls never return. */
   stuck?: string[];
-  /** What closing a program returns. */
-  closes?: boolean;
+  /** What closing a program returns, for all or by id. */
+  closes?: boolean | Record<string, boolean>;
+  /** Closing only ends with `__ANSWER__`. */
+  holdClose?: boolean;
 };
 
 declare global {
@@ -172,7 +174,7 @@ export function createFixture(): Bridge {
   return {
     start: async () => {
       call('start');
-      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
+      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, holdClose: _hc, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
       return checkStartData({
         programs: [],
         icons: [],
@@ -217,7 +219,9 @@ export function createFixture(): Bridge {
     },
     closeProgram: async (id) => {
       call('closeProgram', id);
-      return window.__FIXTURE__.closes ?? true;
+      const { closes = true, holdClose } = window.__FIXTURE__;
+      if (holdClose) await new Promise<void>((done) => waiting.push(done));
+      return typeof closes === 'boolean' ? closes : (closes[id] ?? true);
     },
     openFolder: async (id) => {
       call('openFolder', id);

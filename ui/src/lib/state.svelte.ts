@@ -355,7 +355,8 @@ class App {
     this.stubborn = ids.filter((_, i) => !closed[i]);
     const ready = ids.filter((_, i) => closed[i]);
     if (!ready.length) return;
-    this.#once('update', ready, false);
+    // With those that did not close, or they would be gone from the page without a word.
+    this.#once('update', ids, false);
     this.shut = ready;
   }
 

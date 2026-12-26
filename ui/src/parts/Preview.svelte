@@ -17,8 +17,8 @@
   let stage = $state<'loading' | 'ready' | 'failed'>('loading');
   /** Where Windows does not ask, the app does. */
   let asking = $state(false);
-  let closing = $state<string | null>(null);
-  /** Programs that did not close. */
+  let closing = $state(false);
+  /** Programs that did not close. They are not asked again, only the person can do it now. */
   let stubborn = $state.raw<string[]>([]);
   let main = $state<HTMLElement>();
   let no = $state<HTMLElement>();
@@ -67,19 +67,20 @@
   const go = $derived(preview ? going(preview) : []);
   const stay = $derived([...Map.groupBy(preview ? staying(preview) : [], (i) => i.blocked!)]);
   const list = $derived(preview ? steps(preview, name, join, app.yes, size) : []);
-  const open = $derived(go.filter((i) => i.running.length));
+  const open = $derived(go.filter((i) => i.running.length && !stubborn.includes(i.id)));
+  const refused = $derived(go.filter((i) => i.running.length && stubborn.includes(i.id)));
   /** Programs that others need. */
   const needed = $derived(go.filter((i) => i.others.length));
   const runtimes = $derived(picked.filter((p) => p.group === 'runtimes').map((p) => p.id));
   const tight = $derived(preview !== null && go.length > 0 && preview.neededKb > preview.freeKb);
   /** What to think about before anything else, all in one place. What is known already does not wait for the preview. */
-  const heed = $derived(stay.length + open.length + needed.length + runtimes.length > 0 || tight);
-  const ready = $derived(stage === 'ready' && go.length > 0 && !app.starting);
+  const heed = $derived(stay.length + open.length + refused.length + needed.length + runtimes.length > 0 || tight);
+  const ready = $derived(stage === 'ready' && go.length > 0 && !app.starting && !closing);
   const count = $derived(stage === 'ready' && go.length ? go.length : picked.length);
 
   async function remove() {
     if (!ready || !preview) return;
-    if (preview.asksWindows) return void app.remove(go.map((i) => i.id));
+    if (preview.asksWindows) return void begin();
     asking = true;
     await tick();
     no?.focus();
@@ -88,7 +89,7 @@
     // The second half of a double click is no answer to a question that just came up.
     if (e.detail > 1 || !ready) return;
     asking = false;
-    void app.remove(go.map((i) => i.id));
+    void begin();
     void toMain();
   }
   async function toMain() {
@@ -107,18 +108,24 @@
   /** A key that is held down must not answer the next question as well. */
   const once = (e: KeyboardEvent) => e.repeat && e.key === 'Enter' && e.preventDefault();
 
-  async function close(id: string) {
-    if (closing !== null) return;
-    closing = id;
-    const before = key;
-    const closed = await bridge.closeProgram(id).catch((e) => (console.error(e), false));
-    closing = null;
-    if (before !== key) return;
-    stubborn = closed ? stubborn.filter((x) => x !== id) : [...stubborn.filter((x) => x !== id), id];
-    if (!closed) return;
-    // Its button is about to go.
-    main?.focus();
+  /** What is open is closed first. Some lock their files completely, and nobody could save those. */
+  async function begin() {
+    const all = go.map((i) => i.id);
+    const before = newest;
+    const left = await close(open.map((i) => i.id));
+    // Another selection, or none any more.
+    if (before !== newest) return;
+    if (!left.length) return void app.remove(all);
+    stubborn = [...stubborn, ...left];
     ask(0);
+  }
+  /** Returns those that are still open. */
+  async function close(ids: string[]): Promise<string[]> {
+    if (!ids.length) return [];
+    closing = true;
+    const closed = await Promise.all(ids.map((id) => bridge.closeProgram(id).catch((e) => (console.error(e), false))));
+    closing = false;
+    return ids.filter((_, i) => !closed[i]);
   }
 
   $effect(() => {
@@ -156,11 +163,9 @@
         </li>
       {/each}
       {#if preview && tight}<li><p>{t('lowSpace', { g: size(preview.neededKb), f: size(preview.freeKb) })}</p></li>{/if}
-      {#each open as item (item.id)}
-        <li>
-          <p>{t(stubborn.includes(item.id) ? 'cannotClose' : 'isOpen', { x: name(item.id) })}{#if item.settingsKb !== null && !stubborn.includes(item.id)}{' '}{t('closeFirst')}{/if}</p>
-          <button class="button" aria-label={t('closeIt', { x: name(item.id) })} aria-disabled={closing !== null || undefined} onclick={() => close(item.id)}>{t('close')}</button>
-        </li>
+      {#if open.length}<li><p>{t('closesFirst', { n: open.length, L: join(open.map((i) => name(i.id))) })}</p></li>{/if}
+      {#each refused as item (item.id)}
+        <li><p>{t('cannotClose', { x: name(item.id) })}</p></li>
       {/each}
       {#each needed as item (item.id)}
         <li><p>{t('othersToo', { n: item.others.length, x: name(item.id), L: join(item.others) })}</p></li>
@@ -190,7 +195,7 @@
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="buttons" onkeydown={once}>
-      <button class="button main" bind:this={main} aria-disabled={!ready || undefined} onclick={remove}>{t('removeSome', { n: count })}</button>
+      <button class="button main" bind:this={main} aria-disabled={!ready || undefined} onclick={remove}>{closing ? t('shutting') : t('removeSome', { n: count })}</button>
       <button class="button" aria-disabled={app.starting || undefined} onclick={() => app.selection.clear()}>{t('clearSelection')}</button>
     </div>
   {/if}

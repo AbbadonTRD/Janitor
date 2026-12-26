@@ -3,10 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use windows::core::{Owned, BOOL, HSTRING, PCWSTR, PWSTR};
+use windows::core::{w, Owned, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_LENGTH, ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED, FILETIME, HANDLE, HWND, LPARAM,
-    WPARAM,
+    WAIT_TIMEOUT, WPARAM,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, Process32FirstW, Process32NextW, MODULEENTRY32W, PROCESSENTRY32W,
@@ -375,6 +375,26 @@ pub fn modules(id: u32) -> Vec<String> {
     list
 }
 
+/// Whether Windows itself is installing or removing something right now. It does that in a service, so what
+/// asked for it has no program of its own running.
+pub fn windows_installs() -> bool {
+    is_taken(w!(r"Global\_MSIExecute"))
+}
+
+/// Whether somebody has this mark at the moment. One that is free is given back at once.
+fn is_taken(name: PCWSTR) -> bool {
+    // SAFETY: the handle is closed once, and this thread gives back what it took.
+    unsafe {
+        let Ok(mark) = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, name) else { return false };
+        let mark = Owned::new(mark);
+        if WaitForSingleObject(*mark, 0) == WAIT_TIMEOUT {
+            return true;
+        }
+        let _ = ReleaseMutex(*mark);
+        false
+    }
+}
+
 fn open(id: u32, access: PROCESS_ACCESS_RIGHTS) -> Option<Owned<HANDLE>> {
     // SAFETY: a new handle that is closed once.
     unsafe { OpenProcess(access, false, id).ok().map(|h| Owned::new(h)) }
@@ -669,5 +689,41 @@ pub fn end(ids: &[u32]) {
             // SAFETY: plain call with a valid handle.
             let _ = unsafe { TerminateProcess(*process, 1) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    /// The same way Windows marks that it installs something. A thread has it, so another one has to look.
+    #[test]
+    fn a_mark_counts_only_while_somebody_has_it() {
+        let name = HSTRING::from(format!("JanitorTest-{}", std::process::id()));
+        assert!(!is_taken(PCWSTR(name.as_ptr())), "there is none yet");
+        let ((taken, is_there), (done, go_on), (free, is_free), (end, over)) = (channel(), channel::<()>(), channel(), channel::<()>());
+        let own = name.clone();
+        let other = std::thread::spawn(move || {
+            // SAFETY: closed once, and given back by the thread that has it.
+            unsafe {
+                let mark = Owned::new(CreateMutexW(None, true, &own).unwrap());
+                taken.send(()).unwrap();
+                go_on.recv().unwrap();
+                ReleaseMutex(*mark).unwrap();
+                free.send(()).unwrap();
+                over.recv().unwrap();
+            }
+        });
+        let look = || is_taken(PCWSTR(name.as_ptr()));
+        is_there.recv().unwrap();
+        let during = look();
+        done.send(()).unwrap();
+        is_free.recv().unwrap();
+        // Twice, because the first look must not keep it.
+        let after = [look(), std::thread::spawn({ let name = name.clone(); move || is_taken(PCWSTR(name.as_ptr())) }).join().unwrap()];
+        end.send(()).unwrap();
+        other.join().unwrap();
+        assert_eq!((during, after), (true, [false, false]));
     }
 }

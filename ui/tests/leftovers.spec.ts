@@ -40,7 +40,7 @@ test('clears exactly what is ticked and says what stayed', async ({ page }) => {
   await button(page, '2 Reste wegräumen').click();
   expect(await given(page, 'clear')).toEqual([[5, [finds[1]!.mark, finds[3]!.mark]]]);
   await expect(right(page)).toContainText('1 Rest ist weggeräumt');
-  await expect(right(page)).toContainText('Ein anderes Programm sperrt tool.exe.');
+  await expect(right(page)).toContainText('Ein Programm benutzt tool.exe noch.');
   // The rest is still there, and nothing of it is chosen by itself.
   await expect(right(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
   await expect(button(page, /wegräumen/)).toHaveCount(0);
