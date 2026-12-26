@@ -116,7 +116,7 @@
   {const line = $derived(a.group === 'skills' && shelf !== 'skills' ? t('skillLine', { x: about }) : about)}
   {#if a.installed !== null}
     <li class="tile there" data-id={a.id}>
-      <Mark id={a.id} name={a.name} />
+      <Mark id={a.id} name={a.name} program={a.program} />
       <span class="words"><b class="clip">{a.name}</b><span class="small clip">{t('isInstalled')}</span></span>
       <Glyph name="check" />
     </li>

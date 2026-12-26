@@ -142,10 +142,11 @@ button.tile.chosen > svg:last-child {
   outline-offset: -2px;
 }
 
-.mark-of {
+.logo {
   flex: none;
-  fill: currentColor;
-  stroke: none;
+}
+:root[data-theme='dark'] .logo.ink {
+  filter: invert(0.93);
 }
 
 .sets button {

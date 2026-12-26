@@ -29,6 +29,7 @@ export const fromGithub: CatalogApp[] = extras.extras.map((a) => ({
   scope: 'user',
   asksOnce: false,
   extra: { page: a.page, can: a.way !== 'page', window: a.way === 'setup', commands: a.way === 'page' ? [] : a.plugin ? [`claude plugin marketplace add ${a.market}`, `claude plugin install ${a.plugin}`] : [`# ${a.page}/releases/latest`] },
+  program: null,
 }));
 const fromWinget: CatalogApp[] = rules.apps.map((a) => ({
   id: a.id,
@@ -40,6 +41,7 @@ const fromWinget: CatalogApp[] = rules.apps.map((a) => ({
   scope: ['Mozilla.Firefox', 'VideoLAN.VLC'].includes(a.id) ? 'machine' : 'unknown',
   asksOnce: ['Mozilla.Firefox', 'VideoLAN.VLC'].includes(a.id),
   extra: null,
+  program: null,
 }));
 export const catalog: CatalogApp[] = [...fromWinget, ...fromGithub];
 
@@ -310,7 +312,7 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
     },
   },
   marketFound: {
-    fixture: { catalog, found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: '3', scope: 'unknown', asksOnce: false, extra: null }] },
+    fixture: { catalog, found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: '3', scope: 'unknown', asksOnce: false, extra: null, program: null }] },
     go: async (page) => {
       await section(page, INSTALL).click();
       await page.keyboard.type('fire');

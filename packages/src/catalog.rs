@@ -189,17 +189,34 @@ fn each<T: Send>(
     Ok(all)
 }
 
-/// What is installed and in the list of winget: id in small letters and version.
-pub fn installed() -> Result<HashMap<String, String>, Error> {
+pub struct There {
+    pub version: String,
+    /// As in [`Update`].
+    pub keys: Vec<String>,
+}
+
+/// What is installed and in the list of winget, by id in small letters.
+pub fn installed() -> Result<HashMap<String, There>, Error> {
     let packages = find(
         &connect(CompositeSearchBehavior::LocalCatalogs)?,
         &create(&FIND)?,
     )?;
     let found = each(&packages, |package| {
-        let version = package.InstalledVersion().and_then(|v| v.Version()).unwrap_or_default();
-        Ok(Some((package.Id()?.to_string().to_lowercase(), version.to_string())))
+        let there = package.InstalledVersion();
+        let version = there.as_ref().ok().and_then(|v| v.Version().ok()).unwrap_or_default().to_string();
+        let keys = there.and_then(|v| keys(&v)).unwrap_or_default();
+        Ok(Some((package.Id()?.to_string().to_lowercase(), There { version, keys })))
     })?;
     Ok(found.into_iter().collect())
+}
+
+/// How the program list names it: product codes and package family names.
+fn keys(installed: &PackageVersionInfo) -> windows::core::Result<Vec<String>> {
+    let mut keys = Vec::new();
+    for list in [installed.ProductCodes(), installed.PackageFamilyNames()].into_iter().flatten() {
+        keys.extend((0..list.Size()?).filter_map(|i| list.GetAt(i).ok()).map(|k| k.to_string()));
+    }
+    Ok(keys)
 }
 
 /// `None` if the program does not name its version but is just as new.
@@ -212,17 +229,7 @@ fn update(package: &CatalogPackage) -> Result<Option<Update>, Error> {
             .unwrap_or_default()
     };
     let from = installed.Version()?.to_string();
-    let mut keys = Vec::new();
-    for list in [installed.ProductCodes(), installed.PackageFamilyNames()]
-        .into_iter()
-        .flatten()
-    {
-        keys.extend(
-            (0..list.Size()?)
-                .filter_map(|i| list.GetAt(i).ok())
-                .map(|k| k.to_string()),
-        );
-    }
+    let keys = keys(&installed)?;
     let portable =
         detail(PackageVersionMetadataField::InstallerType).eq_ignore_ascii_case("portable");
     let location = detail(PackageVersionMetadataField::InstalledLocation);

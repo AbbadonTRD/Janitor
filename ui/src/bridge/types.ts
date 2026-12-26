@@ -282,6 +282,8 @@ export interface CatalogApp {
   asksOnce: boolean;
   /** What winget does not have. */
   extra: Extra | null;
+  /** Its id in the program list, for the picture of an app Janitor has no logo of. */
+  program: string | null;
 }
 
 /** Comes straight from GitHub. */
@@ -663,6 +665,7 @@ const catalog = list(
     scope: orNull(oneOf(SCOPES)),
     asksOnce: flag,
     extra: orNull(object({ page: text, can: flag, window: flag, commands: list(text) } satisfies Record<keyof Extra, Check>)),
+    program: orNull(text),
   } satisfies Record<keyof CatalogApp, Check>),
 );
 const junk = list(object({ id: oneOf(JUNK), kb: number, files: number, usual: flag, open: list(text) } satisfies Record<keyof Junk, Check>));

@@ -1,14 +1,13 @@
 import { expect, test } from 'vitest';
 import rules from '../../../rules/apps.json';
 import extras from '../../../rules/extras.json';
-import { MARKS } from './marks.ts';
 import { APP_GROUPS, CHOICE, command, free, matching, SETS } from './market.ts';
 
-const apps = rules.apps.map(({ id, name, group }) => ({ id, name, group: group as (typeof APP_GROUPS)[number], publisher: null, version: '1', installed: null, scope: 'unknown' as const, asksOnce: false, extra: null }));
+const apps = rules.apps.map(({ id, name, group }) => ({ id, name, group: group as (typeof APP_GROUPS)[number], publisher: null, version: '1', installed: null, scope: 'unknown' as const, asksOnce: false, extra: null, program: null }));
 
-test('sets and marks only name apps that exist', () => {
+test('sets only name apps that exist', () => {
   const ids = new Set(apps.map((a) => a.id));
-  for (const id of [...SETS.flatMap((s) => s.ids), ...Object.keys(MARKS)]) expect(ids.has(id), id).toBe(true);
+  for (const id of SETS.flatMap((s) => s.ids)) expect(ids.has(id), id).toBe(true);
   for (const app of apps) expect(APP_GROUPS).toContain(app.group);
 });
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { answerWith, calls, given, open, send } from './helpers';
-import { runItem, sampleRun } from './samples';
+import { runItem, sample, sampleRun } from './samples';
 import { catalog, fromGithub } from './states';
 
 const tile = (page: import('@playwright/test').Page, name: string | RegExp) => page.locator('.tiles').getByRole('checkbox', { name });
@@ -56,7 +56,7 @@ test('what is there cannot be chosen, and a collection skips it', async ({ page 
 });
 
 test('what a search found is no longer chosen once it is installed', async ({ page }) => {
-  await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null, scope: 'unknown', asksOnce: false, extra: null }] });
+  await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null, scope: 'unknown', asksOnce: false, extra: null, program: null }] });
   await page.keyboard.type('fire');
   await tile(page, 'Fire Tool').click();
   await expect(page.locator('#right h2')).toHaveText('Fire Tool');
@@ -102,7 +102,7 @@ test('an old answer never takes away what was just clicked', async ({ page }) =>
 });
 
 test('a search also looks through the whole catalog', async ({ page }) => {
-  await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null, scope: 'unknown', asksOnce: false, extra: null }] });
+  await shop(page, { found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: null, scope: 'unknown', asksOnce: false, extra: null, program: null }] });
   await page.keyboard.type('fire');
   await expect(tile(page, 'Firefox').first()).toBeVisible();
   await tile(page, 'Fire Tool').click();
@@ -110,12 +110,35 @@ test('a search also looks through the whole catalog', async ({ page }) => {
   expect(await given(page, 'search')).toEqual(['fire']);
 });
 
-const listed = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `Maker.App${i}`, name: `App ${i}`, group: null, publisher: 'Maker', version: '1', installed: null, scope: null, asksOnce: false, extra: null }));
+const listed = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `Maker.App${i}`, name: `App ${i}`, group: null, publisher: 'Maker', version: '1', installed: null, scope: null, asksOnce: false, extra: null, program: null }));
 
 test('says when there are more hits than it shows', async ({ page }) => {
   await shop(page, { found: listed(120), total: 1245 });
   await page.keyboard.type('app');
   await expect(page.locator('.market')).toContainText(/best 120 of 1.?245/);
+});
+
+test('every app and skill shows its own logo', async ({ page }) => {
+  await shop(page);
+  const broken = () => page.locator('.market .logo').evaluateAll((all) => all.filter((e) => !(e as HTMLImageElement).complete || !(e as HTMLImageElement).naturalWidth).length);
+  for (const group of ['Browsers', 'Communication', 'Media', 'Design', 'Games', 'Office and notes', 'AI', 'Programming', 'Network and IT', 'Tools', "Developer's Choice", 'All']) {
+    await page.locator('.filters').getByRole('button', { name: group, exact: true }).click();
+    await expect(page.locator('.market .letter')).toHaveCount(0);
+    await expect.poll(broken).toBe(0);
+    expect(await page.locator('.market .logo').count()).toBeGreaterThan(5);
+  }
+  await page.getByRole('checkbox', { name: /^Pictures and sound/ }).click();
+  await expect(page.locator('#right .picks .logo')).toHaveCount(5);
+});
+
+test('what is installed shows its picture from Windows if Janitor has no logo of it', async ({ page }) => {
+  const [first, second, third] = listed(3);
+  await shop(page, { programs: [sample('hkcu:a')], whole: [{ ...first!, installed: '1', program: 'hkcu:a' }, { ...second!, installed: '1' }, third!] });
+  await page.getByRole('button', { name: 'Whole catalog' }).click();
+  await expect(page.locator('.tiles .letter')).toHaveCount(3);
+  await send(page, 'icons', [{ id: 'hkcu:a', plate: 'none' }]);
+  await expect(page.locator('[data-id="Maker.App0"] img.icon')).toBeVisible();
+  await expect(page.locator('.tiles .letter')).toHaveCount(2);
 });
 
 test('the whole catalog comes part by part, and what winget is asked about is only what was chosen', async ({ page }) => {

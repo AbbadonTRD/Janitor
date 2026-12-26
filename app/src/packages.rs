@@ -9,7 +9,7 @@ use janitor_core::model::{Program, ProgramId};
 use janitor_core::refresh::lock;
 use janitor_core::run::{Run, RunKind};
 use janitor_packages::apps::built_in;
-use janitor_packages::catalog::{self, About, Entry, Scope, Update};
+use janitor_packages::catalog::{self, About, Entry, Scope, There, Update};
 use janitor_packages::extras::{self, Extra, Places};
 use janitor_packages::index::{self, Index};
 use janitor_helper::client::Helper;
@@ -39,8 +39,8 @@ pub struct Known {
     pages: Mutex<Vec<(String, String)>>,
     /// Everything winget has, and the file it came from.
     index: Mutex<Option<(PathBuf, Arc<Index>)>>,
-    /// Ids and versions of what is installed, as winget sees it.
-    installed: Mutex<HashMap<String, String>>,
+    /// What is installed, as winget sees it.
+    installed: Mutex<HashMap<String, There>>,
 }
 
 impl Known {
@@ -59,8 +59,14 @@ impl Known {
     fn mark_installed(&self, apps: &mut [Entry]) {
         let installed = self.installed.lock().unwrap_or_else(PoisonError::into_inner);
         for app in apps {
-            app.installed = installed.get(&app.id.to_lowercase()).cloned();
+            app.installed = installed.get(&app.id.to_lowercase()).map(|t| t.version.clone());
         }
+    }
+
+    /// The entry of an app in the program list.
+    fn entry_of(&self, id: &str, programs: &[Program]) -> Option<ProgramId> {
+        let installed = self.installed.lock().unwrap_or_else(PoisonError::into_inner);
+        entry_of(&installed.get(&id.to_lowercase())?.keys, programs).map(|p| p.id.clone())
     }
 }
 
@@ -97,13 +103,13 @@ fn package(u: &Update) -> Package {
     }
 }
 
-/// The entry of an update in the program list.
-fn entry_of<'a>(update: &Update, programs: &'a [Program]) -> Option<&'a Program> {
-    programs.iter().find(|p| update.keys.iter().any(|k| k.eq_ignore_ascii_case(&p.id.name)))
+/// The entry in the program list with one of these keys.
+fn entry_of<'a>(keys: &[String], programs: &'a [Program]) -> Option<&'a Program> {
+    programs.iter().find(|p| keys.iter().any(|k| k.eq_ignore_ascii_case(&p.id.name)))
 }
 
 fn show(update: &Update, programs: &[Program]) -> ShownUpdate {
-    let program = entry_of(update, programs);
+    let program = entry_of(&update.keys, programs);
     ShownUpdate {
         update: update.clone(),
         asks_once: false,
@@ -132,6 +138,8 @@ pub struct ShownEntry {
     asks_once: bool,
     /// What winget does not have.
     extra: Option<ShownExtra>,
+    /// Its entry in the program list, for the picture of an app Janitor has no logo of.
+    program: Option<ProgramId>,
 }
 
 #[derive(Serialize)]
@@ -160,6 +168,7 @@ fn with_extras(mut apps: Vec<ShownEntry>, programs: &[Program]) -> Vec<ShownEntr
         },
         asks_once: false,
         extra: Some(ShownExtra { page: e.page.clone(), can: places.as_ref().is_some_and(|p| e.can(p)), window: e.is_shown(), commands: e.commands() }),
+        program: None,
     }));
     apps
 }
@@ -184,7 +193,7 @@ fn is_there(e: &Extra) -> bool {
 
 fn offer(apps: Vec<Entry>, rights: &Rights) -> Vec<ShownEntry> {
     let usable = rights.usable();
-    apps.into_iter().map(|entry| ShownEntry { asks_once: usable && for_helper(&new(&entry)), entry, extra: None }).collect()
+    apps.into_iter().map(|entry| ShownEntry { asks_once: usable && for_helper(&new(&entry)), entry, extra: None, program: None }).collect()
 }
 
 /// To be installed for the first time.
@@ -237,19 +246,24 @@ pub struct Found {
 }
 
 impl Found {
-    fn new<'a>(apps: impl IntoIterator<Item = &'a index::Listed>, total: usize, known: &Known, rights: &Rights) -> Self {
+    fn new<'a>(apps: impl IntoIterator<Item = &'a index::Listed>, total: usize, app: &App, known: &Known, rights: &Rights) -> Self {
         let mut apps: Vec<_> = apps.into_iter().map(catalog::listed).collect();
         known.mark_installed(&mut apps);
         remember(known, &apps);
-        Self { apps: offer(apps, rights), total }
+        let programs = lock(&app.storage).programs();
+        let mut apps = offer(apps, rights);
+        for shown in &mut apps {
+            shown.program = known.entry_of(&shown.entry.id, &programs);
+        }
+        Self { apps, total }
     }
 }
 
 #[tauri::command(async)]
-pub fn search_catalog(known: State<Known>, rights: State<Rights>, query: String) -> Result<Found, String> {
+pub fn search_catalog(app: State<App>, known: State<Known>, rights: State<Rights>, query: String) -> Result<Found, String> {
     if let Ok(index) = known.index() {
         let (apps, total) = index.search(&query, PART);
-        return Ok(Found::new(apps, total, &known, &rights));
+        return Ok(Found::new(apps, total, &app, &known, &rights));
     }
     let apps = catalog::search(&query).map_err(|e| e.to_string())?;
     remember(&known, &apps);
@@ -258,9 +272,9 @@ pub fn search_catalog(known: State<Known>, rights: State<Rights>, query: String)
 
 /// A part of the whole list, by name.
 #[tauri::command(async)]
-pub fn browse_catalog(known: State<Known>, rights: State<Rights>, start: usize) -> Result<Found, String> {
+pub fn browse_catalog(app: State<App>, known: State<Known>, rights: State<Rights>, start: usize) -> Result<Found, String> {
     let index = known.index().map_err(|e| e.to_string())?;
-    Ok(Found::new(index.part(start, PART), index.len(), &known, &rights))
+    Ok(Found::new(index.part(start, PART), index.len(), &app, &known, &rights))
 }
 
 /// For whom winget would install these. That is what it needs the network for, so only for what was chosen.
@@ -373,7 +387,7 @@ impl Winget {
     fn program(&self, package: &Package) -> (Vec<Program>, Option<Program>) {
         let updates = self.handle.state::<Known>().updates.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let programs = lock(&self.handle.state::<App>().storage).programs();
-        let program = updates.iter().find(|u| u.id == package.id).and_then(|u| entry_of(u, &programs)).cloned();
+        let program = updates.iter().find(|u| u.id == package.id).and_then(|u| entry_of(&u.keys, &programs)).cloned();
         (programs, program)
     }
 }
