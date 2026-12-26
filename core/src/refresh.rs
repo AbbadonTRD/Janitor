@@ -1,6 +1,6 @@
 //! Brings the saved list up to date, step by step: registry and Steam, Store, icons, sizes.
 
-use crate::classify::{place, Place};
+use crate::classify::{look_inside, place, Place};
 use crate::merge::{merge, scan, Change, Context, Snapshot};
 use crate::model::{Program, ProgramId, Root};
 use crate::start_data::IconMessage;
@@ -45,6 +45,8 @@ pub trait Sources {
     fn list(&self) -> Snapshot;
     /// `existing` never contains Store apps.
     fn store(&self, existing: &[Program]) -> Result<Vec<Program>, Error>;
+    /// What only the file of its uninstaller tells.
+    fn look_inside(&self, _p: &mut Program) {}
     fn icon(&self, source: &str) -> Option<Icon>;
     fn size(&self, p: &Program) -> Option<u64>;
     /// Somebody wants the list again, so nobody waits for the rest of this one.
@@ -62,6 +64,10 @@ impl Sources for RealSources {
 
     fn store(&self, existing: &[Program]) -> Result<Vec<Program>, Error> {
         store::read(&self.0.rules, existing)
+    }
+
+    fn look_inside(&self, p: &mut Program) {
+        look_inside(p, &*self.0.files);
     }
 
     fn icon(&self, source: &str) -> Option<Icon> {
@@ -136,6 +142,22 @@ pub fn refresh(
     }
     if !unreadable.is_empty() {
         report(Message::Unreadable(unreadable));
+    }
+
+    let mut told = Change::default();
+    for program in &mut list {
+        if sources.outdated() {
+            break;
+        }
+        let before = (program.kind, program.removal);
+        sources.look_inside(program);
+        if before != (program.kind, program.removal) {
+            told.changed.push(program.clone());
+        }
+    }
+    if !told.is_empty() {
+        let _ = lock(storage).set_programs(&list);
+        report(Message::Change(told));
     }
 
     load_icons(&list, sources, storage, report);

@@ -9,6 +9,7 @@ use janitor_helper::serve::{serve, Life, Work};
 use janitor_helper::trust;
 use janitor_removal::flow::Job;
 use janitor_removal::process::{Look, LOST};
+use janitor_removal::system::Administrator;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -112,11 +113,17 @@ impl Work for Fake {
     fn remove(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal> {
         if id.name == "Mine" { Ok(Box::new(Running(true))) } else { Err(Refusal::NotMine(janitor_helper::order::Because::File)) }
     }
+    fn window(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal> {
+        self.remove(id)
+    }
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
         self.update(id)
     }
     fn update(&self, _: &str) -> Result<Box<dyn Job>, Refusal> {
         Err(Refusal::Windows(-2147024891))
+    }
+    fn free(&self, id: &ProgramId) -> bool {
+        id.name == "Mine"
     }
     fn keep(&self, backup: i64, _: &Keeping) -> Result<(), String> {
         if backup == 5 { Ok(()) } else { Err("locked:a.dll".into()) }
@@ -158,6 +165,9 @@ fn the_app_sees_a_job_as_if_it_were_its_own() {
     assert!(matches!(helper.remove(&id("Mine")), Err(Refusal::Late)));
     assert!(helper.begin());
     assert!(matches!(helper.remove(&id("Other")), Err(Refusal::NotMine(_))));
+    // The app hears that it has to do this one itself.
+    assert!(Administrator::window(&helper, &id("Other")).is_none());
+    assert!(Administrator::window(&helper, &id("Mine")).unwrap().unwrap().look().running);
     assert!(matches!(helper.update("A.A"), Err(Refusal::Windows(-2147024891))));
     assert!(matches!(helper.install("A.A"), Err(Refusal::Windows(-2147024891))));
     let mut job = helper.remove(&id("Mine")).unwrap();
@@ -171,6 +181,7 @@ fn the_app_sees_a_job_as_if_it_were_its_own() {
     // Dropped while it still runs, and the next one starts all the same.
     drop(helper.remove(&id("Mine")).unwrap());
     drop(helper.remove(&id("Mine")).unwrap());
+    assert!(helper.free(&id("Mine")) && !helper.free(&id("Other")));
     assert_eq!(helper.keep(5, Keeping::Forget), Ok(()));
     assert_eq!(helper.keep(6, Keeping::Forget), Err("locked:a.dll".into()));
     assert_eq!(helper.point(), RestorePoint::Made);

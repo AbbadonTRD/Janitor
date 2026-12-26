@@ -3,15 +3,16 @@
 
 use crate::{trust, KEPT};
 use janitor_safety::guard::Held;
-use std::ffi::c_void;
+use std::ffi::{c_void, OsString};
 use std::io;
+use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use windows::core::{Owned, GUID, HSTRING};
 use windows::Win32::Foundation::HLOCAL;
 use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-use windows::Win32::Storage::FileSystem::CreateDirectoryW;
+use windows::Win32::Storage::FileSystem::{CreateDirectoryW, GetShortPathNameW};
 use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows::Win32::UI::Shell::*;
 
@@ -140,8 +141,22 @@ pub fn clean_variables(temp: &Path) -> io::Result<()> {
     for (name, value) in fresh {
         std::env::set_var(name, value);
     }
+    let temp = without_spaces(temp);
     for name in ["TEMP", "TMP"] {
-        std::env::set_var(name, temp);
+        std::env::set_var(name, &temp);
     }
     Ok(())
+}
+
+/// The same path in the short form of Windows, as far as it has one. Some installers pass the path of their temp
+/// folder on without quotes, and in `Program Files` half of it gets lost then.
+pub fn without_spaces(path: &Path) -> PathBuf {
+    let long = HSTRING::from(path);
+    let mut buffer = [0u16; 1024];
+    // SAFETY: Windows writes at most the length of the buffer.
+    let length = unsafe { GetShortPathNameW(&long, Some(&mut buffer)) } as usize;
+    match buffer.get(..length).map(OsString::from_wide) {
+        Some(short) if length > 0 => short.into(),
+        _ => path.into(),
+    }
 }

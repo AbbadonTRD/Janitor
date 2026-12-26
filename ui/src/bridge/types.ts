@@ -4,9 +4,9 @@ export const LANGUAGES = ['de', 'en', 'fr', 'it'] as const;
 export const BRIGHTNESS = ['auto', 'light', 'dark'] as const;
 export const COLORS = ['night', 'green', 'indigo', 'blue', 'teal', 'amber', 'coral', 'magenta', 'graphite', 'custom'] as const;
 export const GROUPS = ['games', 'apps', 'drivers', 'runtimes'] as const;
-export const REMOVALS = ['entryOnly', 'steam', 'silent', 'ownWindow', 'driveMissing'] as const;
+export const REMOVALS = ['entryOnly', 'noUninstaller', 'steam', 'silent', 'ownWindow', 'driveMissing'] as const;
 export const SORT_FIELDS = ['name', 'version', 'size', 'installed', 'removal'] as const;
-const KINDS = ['msi', 'inno', 'steam', 'store', 'wingetPortable', 'other'] as const;
+const KINDS = ['msi', 'inno', 'nsis', 'steam', 'store', 'wingetPortable', 'other'] as const;
 const ORIGINS = ['new', 'existing', 'replaced', 'newerVersion', 'locked'] as const;
 const PLATES = ['none', 'white', 'black'] as const;
 const SCOPES = ['user', 'machine', 'unknown'] as const;
@@ -149,7 +149,7 @@ export interface PreviewItem {
   /** Windows asks for permission for this one. */
   asksAgain: boolean;
   /** Games that go together with this launcher. */
-  games: string[];
+  others: string[];
   /** Why it cannot be removed. needsSetup: only its entry is left, and that belongs to the whole PC. */
   blocked: (typeof BLOCKED)[number] | null;
 }
@@ -418,12 +418,13 @@ export interface Bridge {
   openFolder(id: string): Promise<void>;
   watchMemory(on: boolean): Promise<void>;
   updates(): Promise<Update[]>;
-  startUpdate(ids: string[]): Promise<void>;
+  /** `shown`: with the window of the installer itself. */
+  startUpdate(ids: string[], shown?: boolean): Promise<void>;
   /** The picked apps without asking winget, so without versions. */
   catalogAtOnce(): Promise<CatalogApp[]>;
   catalog(): Promise<CatalogApp[]>;
   searchCatalog(query: string): Promise<CatalogApp[]>;
-  startInstall(ids: string[]): Promise<void>;
+  startInstall(ids: string[], shown?: boolean): Promise<void>;
   /** Nothing if winget does not know it. */
   about(id: string): Promise<About | null>;
   /** The page `about` named. */
@@ -554,7 +555,7 @@ const removePreview = object({
       settingsKb: orNull(number),
       running: list(text),
       asksAgain: flag,
-      games: list(text),
+      others: list(text),
       blocked: orNull(oneOf(BLOCKED)),
     } satisfies Record<keyof PreviewItem, Check>),
   ),

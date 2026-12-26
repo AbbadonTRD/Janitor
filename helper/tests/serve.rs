@@ -33,6 +33,10 @@ impl Work for Seen {
         self.0.borrow_mut().push(id.to_string());
         Ok(Box::new(Busy))
     }
+    fn window(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal> {
+        self.0.borrow_mut().push(format!("window {id}"));
+        Ok(Box::new(Busy))
+    }
     fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
         self.0.borrow_mut().push(format!("update {id}"));
         Ok(Box::new(Busy))
@@ -40,6 +44,10 @@ impl Work for Seen {
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
         self.0.borrow_mut().push(format!("install {id}"));
         Ok(Box::new(Busy))
+    }
+    fn free(&self, id: &ProgramId) -> bool {
+        self.0.borrow_mut().push(format!("free {id}"));
+        true
     }
     fn keep(&self, backup: i64, what: &Keeping) -> Result<(), String> {
         self.0.borrow_mut().push(format!("{backup} {what:?}"));
@@ -93,6 +101,10 @@ fn update(id: &str) -> Order {
     Order::Update { id: id.into() }
 }
 
+fn window(id: &str) -> Order {
+    Order::Window { id: id.into() }
+}
+
 fn install(id: &str) -> Order {
     Order::Install { id: id.into() }
 }
@@ -105,6 +117,8 @@ fn does_what_it_knows() {
     assert_eq!(answers.len(), 6);
     assert!(!answers.iter().any(|a| matches!(a, Answer::Refused { .. })));
     assert_eq!(seen, ["hklm64:{A}"]);
+    let (_, seen) = talk(&long(), orders(&[Order::Begin, window("hklm64:{A}")]));
+    assert_eq!(seen, ["window hklm64:{A}"]);
     let (_, seen) = talk(&long(), orders(&[Order::Begin, update("Git.Git")]));
     assert_eq!(seen, ["update Git.Git"]);
     let (_, seen) = talk(&long(), orders(&[Order::Begin, install("Git.Git")]));
@@ -118,15 +132,29 @@ fn wrong_ids_never_reach_the_work() {
         r"C:\Windows\System32\cmd.exe",
     ];
     for id in bad {
-        let (answers, seen) = talk(&long(), orders(&[Order::Begin, remove(id)]));
-        assert!(matches!(answers[1], Answer::Refused { why: Refusal::Invalid }), "{id}");
-        assert!(seen.is_empty(), "{id}");
+        let (answers, seen) = talk(&long(), orders(&[Order::Begin, remove(id), window(id)]));
+        assert!(answers[1..].iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Invalid })), "{id}");
+        assert!(answers.len() == 3 && seen.is_empty(), "{id}");
     }
     for id in ["", "--all", "A B", "A\"B", "A&B", "A/B", r"C:\a.exe"] {
         let (answers, seen) = talk(&long(), orders(&[Order::Begin, update(id), install(id)]));
         assert!(answers[1..].iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Invalid })), "{id}");
         assert!(answers.len() == 3 && seen.is_empty(), "{id}");
     }
+}
+
+/// It only gets to know which program. Where that lies and what is loaded it finds out itself.
+#[test]
+fn making_room_takes_the_key_of_a_program_and_nothing_else() {
+    let free = |id: &str| Order::Free { id: id.into() };
+    let (answers, seen) = talk(&long(), orders(&[Order::Begin, free("hklm64:OBS Studio")]));
+    assert_eq!((answers.last(), seen.as_slice()), (Some(&Answer::Freed { yes: true }), &["free hklm64:OBS Studio".to_string()][..]));
+    for id in ["", "hkcu:Own", "OBSProject.OBSStudio", r"hklm64:A\B", r"C:\Windows"] {
+        let (answers, seen) = talk(&long(), orders(&[Order::Begin, free(id)]));
+        assert!(matches!(answers[1], Answer::Refused { why: Refusal::Invalid }) && seen.is_empty(), "{id}");
+    }
+    let (answers, _) = talk(&long(), orders(&[free("hklm64:A"), Order::Begin, remove("hklm64:B"), free("hklm64:A")]));
+    assert!(matches!(answers[0], Answer::Refused { why: Refusal::Late }) && matches!(answers[3], Answer::Refused { why: Refusal::Busy }));
 }
 
 fn keep(backup: i64, what: Keeping) -> Order {
@@ -245,6 +273,7 @@ fn anything_else_ends_the_connection() {
         framed(r#"{"order":"install","id":"Git.Git","source":"other"}"#),
         framed(r#"{"order":"install","id":"Git.Git","override":"/x"}"#),
         framed(r#"{"order":"keep","backup":5,"what":{"putAway":{"id":"hklm64:A","find":"0123456789abcdef","path":"C:\\x"}}}"#),
+        framed(r#"{"order":"free","id":"hklm64:A","path":"C:\\x"}"#),
         framed(r#"{"order":"keep","backup":5,"what":{"delete":{"path":"C:\\x"}}}"#),
         framed("nonsense"),
         u32::MAX.to_le_bytes().to_vec(),

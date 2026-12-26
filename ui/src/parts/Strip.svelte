@@ -17,7 +17,10 @@
 
 <!-- The run while the person does something else. -->
 <section id="strip" class={['bottom', { yours: now.yours }]} aria-label={title}>
-  {#if !over && !now.yours}<Track {run} label={title} />{/if}
+  {#if !over && !now.yours}
+    <Track {run} label={title} />
+    {#if run.items.length > 1 && run.current !== null}<span class="small num count">{t('partOf', { n: run.current + 1, m: run.items.length })}</span>{/if}
+  {/if}
   <b class="clip">{title}</b>
   {#if over}
     <p class="now"><span class="clip">{now.texts.map((text) => t(...text)).join(' ')}</span></p>

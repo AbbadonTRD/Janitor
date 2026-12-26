@@ -1,7 +1,7 @@
 //! One run from the backup to the last look. Knows nothing about windows of our own and nothing
 //! about administrator rights, both come from outside.
 
-use crate::plan::{groups, needs_helper, step, Group, Step, Windows};
+use crate::plan::{by_hand, groups, needs_helper, step, Group, Step, Windows};
 use crate::process::{start_note, Look, StartError, LOST};
 use janitor_core::model::{Program, ProgramId, Removal};
 use janitor_core::run::{Answer, Guide, ItemState, Live, RestorePoint, Run, RunItem, RunKind, RunPhase, Step as Doing};
@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 const RESTART: [u32; 2] = [3010, 1641];
 const INSTALLER_BUSY: u32 = 1618;
+/// Somebody said no, to Windows Installer or to Windows.
+const SAID_NO: [u32; 2] = [1602, 1223];
 
 /// A started uninstaller.
 pub trait Job {
@@ -39,6 +41,10 @@ pub enum State {
 pub trait World {
     /// Reads the program again, never from memory.
     fn state(&self, id: &ProgramId) -> State;
+    /// The same with a look into the uninstaller. Not while that works, it could keep it from deleting itself.
+    fn closely(&self, id: &ProgramId) -> State {
+        self.state(id)
+    }
     fn everything(&self) -> Vec<(ProgramId, String)>;
     /// Saves and verifies. Returns the ones that failed with a code. `step` gets the program and how many of
     /// its bytes are copied.
@@ -55,6 +61,14 @@ pub trait World {
     /// Removes a saved entry whose program is gone.
     fn clear_entry(&self, run: &Run, program: &Program) -> Result<(), String>;
     fn start(&self, program: &Program, step: &Step) -> Result<Box<dyn Job>, StartError>;
+    /// Whether Windows would ask the person before this starts.
+    fn asks(&self, _program: &Program, _step: &Step) -> bool {
+        true
+    }
+    /// Makes room where others hold files of this program. True if something was in the way and is not any more.
+    fn free(&self, _program: &Program) -> bool {
+        false
+    }
     /// Label of the button in Steam, if its language is known.
     fn steam_button(&self) -> Option<String>;
     fn may_use_helper(&self) -> bool;
@@ -139,7 +153,7 @@ impl Flow<'_> {
         // Everything may have changed since the list was read.
         let mut fresh: Vec<Program> = programs.to_vec();
         for (i, program) in fresh.iter_mut().enumerate() {
-            match self.world.state(&program.id) {
+            match self.world.closely(&program.id) {
                 State::Gone => set(&mut run, i, ItemState::Done, Some("alreadyGone")),
                 State::Unknown => set(&mut run, i, ItemState::Failed, Some("unreadable")),
                 State::There(now) if now.name != program.name => {
@@ -264,14 +278,17 @@ impl Flow<'_> {
     fn group(&mut self, run: &mut Run, programs: &[Program], group: Group) {
         let mut left = group.members;
         let mut busy = 0;
+        let mut freed = false;
+        // The window that comes after a silent way that failed.
+        let mut hand: Option<Step> = None;
         loop {
             for &i in &left {
-                set(run, i, ItemState::Running, None);
+                set(run, i, ItemState::Running, hand.as_ref().map(|_| "byHand"));
             }
             run.current = left.first().copied();
             // One that disappeared together with another keeps its own command, not a stale one.
             let program = &programs[left[0]];
-            let Ok(step) = step(program) else { return };
+            let Ok(step) = hand.clone().map_or_else(|| step(program), Ok) else { return };
             run.guide = self.guide(&step, &group.vendor, &left, programs);
             (self.report)(run);
 
@@ -290,8 +307,12 @@ impl Flow<'_> {
                     }
                     Err(StartError::Windows(e)) => {
                         let note = start_note(&e);
-                        left.iter().for_each(|&i| set(run, i, ItemState::Failed, Some(&note)));
-                        return self.done_with_group(run);
+                        let next = by_hand(program, &step).filter(|_| note != "helperLost");
+                        hand = self.open_by_hand(run, &left, program, next, &note);
+                        if hand.is_some() {
+                            continue;
+                        }
+                        return;
                     }
                 }
             };
@@ -315,7 +336,7 @@ impl Flow<'_> {
                 std::thread::sleep(self.timing.busy);
                 continue;
             }
-            self.settle(run, &mut left, programs, code);
+            self.settle(run, &mut left, programs, &step, code);
             if left.is_empty() {
                 return self.done_with_group(run);
             }
@@ -325,14 +346,36 @@ impl Flow<'_> {
                 Some(code) if code != 0 => format!("exit:{code}"),
                 _ => "noEffect".into(),
             };
-            if !step.has_window() {
-                left.iter().for_each(|&i| set(run, i, ItemState::Failed, Some(&note)));
-                return self.done_with_group(run);
+            if step.has_window() {
+                if !self.ask(run, &left, &note) {
+                    return;
+                }
+                continue;
             }
-            if !self.ask(run, &left, &note) {
+            let failed = !code.is_some_and(|c| SAID_NO.contains(&c) || [INSTALLER_BUSY, LOST].contains(&c));
+            if failed && !freed && step != Step::Entry {
+                freed = true;
+                if self.world.free(program) {
+                    continue;
+                }
+            }
+            hand = self.open_by_hand(run, &left, program, by_hand(program, &step).filter(|_| failed), &note);
+            if hand.is_none() {
                 return;
             }
         }
+    }
+
+    /// Gives `next` back if it may open. By itself only without another question of Windows, one per run is enough.
+    /// Otherwise the person decides. Without a next way this is the end of it.
+    fn open_by_hand(&mut self, run: &mut Run, left: &[usize], program: &Program, next: Option<Step>, note: &str) -> Option<Step> {
+        let Some(next) = next else {
+            left.iter().for_each(|&i| set(run, i, ItemState::Failed, Some(note)));
+            self.done_with_group(run);
+            return None;
+        };
+        let may = !self.world.asks(program, &next) || self.ask(run, left, &format!("byHand:{note}"));
+        may.then_some(next)
     }
 
     fn done_with_group(&mut self, run: &mut Run) {
@@ -363,7 +406,6 @@ impl Flow<'_> {
         vendor: &str,
         shrinks: &Shrinks,
     ) -> End {
-        let patience = self.timing.patience.unwrap_or(step.patience());
         let guide = run.guide.clone();
         let mut waiting_since = Instant::now();
         let mut looked = Instant::now();
@@ -387,6 +429,7 @@ impl Flow<'_> {
             if gone && (asleep || matches!(step, Step::Steam { .. })) {
                 return End::Ended(job.exit_code());
             }
+            let patience = self.timing.patience.unwrap_or(step.patience(look.window));
             let quiet = look.idle.min(waiting_since.elapsed()) >= patience;
             if quiet != run.guide.as_ref().is_some_and(|g| g.quiet) {
                 run.guide = if quiet {
@@ -428,19 +471,26 @@ impl Flow<'_> {
     }
 
     /// The exit code never decides alone. What is gone leaves `left`.
-    fn settle(&mut self, run: &mut Run, left: &mut Vec<usize>, programs: &[Program], code: Option<u32>) {
+    fn settle(&mut self, run: &mut Run, left: &mut Vec<usize>, programs: &[Program], step: &Step, code: Option<u32>) {
         let restart = code.is_some_and(|c| RESTART.contains(&c));
         let start = Instant::now();
+        let bare = *step == Step::Entry;
+        let look = |id: &ProgramId| if bare { self.world.closely(id) } else { self.world.state(id) };
         loop {
-            left.retain(|&i| match self.world.state(&programs[i].id) {
+            let over = start.elapsed() >= self.timing.settle;
+            left.retain(|&i| match look(&programs[i].id) {
                 State::Gone => {
                     set(run, i, if restart { ItemState::Restart } else { ItemState::Done }, None);
                     false
                 }
-                State::There(now) if now.removal == Removal::EntryOnly => {
-                    let cleared = self.world.clear_entry(run, &now);
-                    match cleared {
-                        Ok(()) => set(run, i, ItemState::Done, Some("entry")),
+                // Some take their own file first and their entry last, so that has time until the end.
+                State::There(now)
+                    if now.removal == Removal::EntryOnly
+                        || now.removal == Removal::NoUninstaller && !restart && (bare || over) =>
+                {
+                    let note = if bare && now.removal == Removal::NoUninstaller { "noUninstaller" } else { "entry" };
+                    match self.world.clear_entry(run, &now) {
+                        Ok(()) => set(run, i, ItemState::Done, Some(note)),
                         Err(note) => set(run, i, ItemState::Failed, Some(&note)),
                     }
                     false
@@ -451,7 +501,7 @@ impl Flow<'_> {
                 }
                 _ => true,
             });
-            if left.is_empty() || start.elapsed() >= self.timing.settle {
+            if left.is_empty() || over {
                 return;
             }
             std::thread::sleep(self.timing.poll);
@@ -477,6 +527,7 @@ impl Flow<'_> {
                 _ => {}
             }
         }
+        let note = note.strip_prefix("byHand:").unwrap_or(note);
         left.iter().for_each(|&i| set(run, i, ItemState::Skipped, Some(note)));
         self.done_with_group(run);
         false

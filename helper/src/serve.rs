@@ -12,8 +12,11 @@ use std::time::{Duration, Instant};
 /// What really happens, replaceable in tests. Ids are checked before they get here.
 pub trait Work {
     fn remove(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal>;
+    fn window(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal>;
     fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal>;
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal>;
+    /// Whether something was in the way of its installer and is not any more.
+    fn free(&self, id: &ProgramId) -> bool;
     /// Says with a code why something stays where it is.
     fn keep(&self, backup: i64, what: &Keeping) -> Result<(), String>;
     fn point(&self) -> RestorePoint;
@@ -138,6 +141,13 @@ fn obey(order: Order, jobs: &mut Jobs, work: &dyn Work, life: &Life) -> Result<A
             life.set_leaves(true);
             Ok(Answer::Done)
         }
+        Order::Window { id } => {
+            free()?;
+            let id = program_id(&id).ok_or(Refusal::Invalid)?;
+            *job = Some(work.window(&id)?);
+            life.set_leaves(true);
+            Ok(Answer::Done)
+        }
         Order::Update { id } => {
             free()?;
             if !is_id(&id) {
@@ -155,6 +165,11 @@ fn obey(order: Order, jobs: &mut Jobs, work: &dyn Work, life: &Life) -> Result<A
             *job = Some(work.install(&id)?);
             life.set_leaves(true);
             Ok(Answer::Done)
+        }
+        Order::Free { id } => {
+            free()?;
+            let id = program_id(&id).ok_or(Refusal::Invalid)?;
+            Ok(Answer::Freed { yes: work.free(&id) })
         }
         Order::Keep { backup, what } => {
             free()?;

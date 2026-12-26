@@ -82,10 +82,11 @@ Regular programs, Steam games and Store apps sit in one list. The column "On rem
 - **The settings are saved first.** If the settings of a program cannot be saved, that program stays and you are told why.
 - **Windows makes a restore point,** if system protection is on. It is a second way back, next to the backup of Janitor.
 - **One program goes after the other.** You can stop after the current one at any time.
-- **Nothing extra goes along unnoticed.** If another program disappears together with the one you picked, the result says so.
-- **Dead entries go too.** Some programs are long gone and only their entry in the list is left. Janitor saves that entry and removes it.
+- **One failed try is not the end.** Janitor first lets a program go quietly. If that fails, it makes room where others hold its files and tries again, and then opens the window of the maker.
+- **Nothing extra goes along unnoticed.** Before you click, Janitor names the programs that need the one you picked. If another one disappears with it, the result says so.
+- **Dead entries go too.** Some programs are long gone and only their entry in the list is left. Janitor saves that entry and removes it. If only the uninstaller is missing, it does the same and then shows you the folder.
 
-Everything is written down under "History". Once a program is installed again, its saved settings can be put back from there. Programs under Program Files are not saved themselves, they would be too large. A few apps live in the same folder as their settings, Telegram for example. Those are saved whole.
+Everything is written down under "History". Once a program is installed again, its saved settings can be put back from there. Programs under Program Files are not saved themselves, they would be too large. A few apps live in the same folder as their settings, Telegram for example. Those are saved whole. If a program is open, Janitor offers to close it first. If you leave it open, its settings are saved as they are at that moment.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.webp">
@@ -120,6 +121,8 @@ If you cannot tell what an unclear find is, Janitor can ask your own AI: [Ollama
 </picture>
 
 All winget updates are in one list, and one click installs them together. What you untick stays unticked next time. The bar at the bottom shows what is happening right now, also while you do something else in Janitor.
+
+An update can fail for reasons that have nothing to do with you, so Janitor does not give up at the first one. It loads a download that broke off again, gets a fresh list when the maker has just swapped the file, and makes room when another program has files of the app loaded. If the app itself is still open, one click closes it and tries again. And if an installer takes the old version away and then fails, Janitor installs the new one. A file that is not the one winget promised is never installed. If none of that helps, you read why, and can open the installer itself or let Janitor remove the old version and install the new one.
 
 When something goes wrong, you read the reason in plain words and get a button that helps.
 
@@ -164,7 +167,7 @@ Janitor itself runs without admin rights. When a removal, an update or a new app
 
 The helper is kept narrow on purpose:
 
-- It removes, updates and installs programs, puts leftovers into the backup and back, and asks Windows for a restore point. That is all. For a new app it takes only the name of a package in the official winget catalog. It never takes a command, a path or an argument from the app, it looks those up itself.
+- It removes, updates and installs programs, puts leftovers into the backup and back, moves a file of a program aside when another one has it loaded and an update or a removal needs its place, and asks Windows for a restore point. That is all. For a new app it takes only the name of a package in the official winget catalog. It never takes a command, a path or an argument from the app, it looks those up itself.
 - It only starts uninstallers that no ordinary program on your PC could have replaced. For all others, Windows asks as usual.
 - It clears away leftovers of the whole PC only if it noted before the removal that they belong to the program. Their backup lies in a folder that ordinary programs cannot change.
 - It talks only to the Janitor it was installed with, opens no network port and ends by itself.
@@ -206,7 +209,7 @@ Please say so, this is what the test version is for. Click "Report a problem" at
 3. Read the technical details that go along, word for word, or leave them out. They hold the versions of Janitor, Windows and winget, how the window looks, how the last run went, and recent errors. The names of programs and folders are left out.
 4. Click "Send", and you get a number for the report. Until then nothing has left your PC.
 
-The Janitor Issue Bot then puts your words and the technical details into the [issues](https://github.com/AbbadonTRD/Janitor/issues), without your name. Anyone can read them there. The picture and how to reach you go only to the maker of Janitor.
+A bot then puts your words and the technical details into the [issues](https://github.com/AbbadonTRD/Janitor/issues), without your name. Anyone can read them there. The picture and how to reach you go only to the maker of Janitor.
 
 After a removal, an update or an installation that failed, "Report this" stands right beside the result. If you would like an answer, write down how you can be reached. That is up to you.
 
@@ -239,7 +242,7 @@ Scheduled updates, package managers other than winget and installing drivers are
 - Janitor needs no account and sends nothing by itself, neither statistics nor crash reports. A report about a problem goes out only when you send it yourself.
 - It connects to winget and its sources, to Windows Update and to the driver pages of the vendors.
 - An AI joins only if you set one up, and is asked only when you click. Claude and ChatGPT then get the name of the program and, for each unclear find, its kind, place, size and at most 50 file names. What is in your files is never sent, and your user name is replaced first. With Ollama all of it stays on your PC.
-- A report you send without an account goes to `janitor.duneify.com`, a web space of the maker of Janitor. It holds what you see on the page before: your words, the picture, the technical details, and how to reach you if you wrote it down. It lies behind a password, and after 180 days it is deleted. A bot copies your words and the technical details, but never the picture or how to reach you, into the public issues on GitHub, without your name. An issue stays until it is deleted there. Your address on the internet is not kept with it, though the hosting company writes its usual logs. The code that takes the reports is in [`reports`](reports).
+- A report you send without an account goes to `issues.duneify.com`, a web space of the maker of Janitor. It holds what you see on the page before: your words, the picture, the technical details, and how to reach you if you wrote it down. It lies behind a password, and after 180 days it is deleted. A bot copies your words and the technical details, but never the picture or how to reach you, into the public issues on GitHub, without your name. An issue stays until it is deleted there. Your address on the internet is not kept with it, though the hosting company writes its usual logs. The code that takes the reports is in [`reports`](reports).
 - A Janitor you build yourself knows no such address and offers GitHub instead.
 - Backups stay on your PC.
 

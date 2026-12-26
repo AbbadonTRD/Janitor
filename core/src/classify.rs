@@ -1,16 +1,26 @@
 //! Sorts programs into groups and predicts what happens when one is removed.
 
 use crate::command::{has_known_extension, split};
-use crate::location::{clean, drive_letter, is_program_folder, Protected};
+use crate::location::{clean, drive_letter, folder_of, is_program_folder, Protected};
 use crate::model::{Group, Kind, Program, RawEntry, Removal};
 use crate::Error;
-use regex::{Regex, RegexBuilder};
+use regex::{bytes, Regex, RegexBuilder};
 use serde::Deserialize;
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
+use std::sync::LazyLock;
 use windows::core::HSTRING;
-use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows::Win32::Foundation::ERROR_BAD_EXE_FORMAT;
+use windows::Win32::Storage::FileSystem::{GetBinaryTypeW, GetDriveTypeW};
 
 const DRIVE_REMOTE: u32 = 4;
+const SCS_32BIT_BINARY: u32 = 0;
+const SCS_64BIT_BINARY: u32 = 6;
+/// An uninstaller made with NSIS says so in its manifest and before its data. In real ones at 50 to 160 kB.
+static NSIS: LazyLock<bytes::Regex> =
+    LazyLock::new(|| bytes::Regex::new(r"Nullsoft\.NSIS\.exehead|NullsoftInst").expect("a fixed pattern"));
+const LONGEST_MARK: usize = 21;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Drive {
@@ -24,6 +34,14 @@ pub trait Files {
     fn drive(&self, letter: char) -> Drive;
     /// Only for local paths. A network path can block for a long time.
     fn exists(&self, path: &str) -> bool;
+    /// Whether this program was made with NSIS.
+    fn is_nsis(&self, _path: &str) -> bool {
+        false
+    }
+    /// False for a file that only calls itself a program.
+    fn runs(&self, _path: &str) -> bool {
+        true
+    }
 }
 
 pub struct RealFiles;
@@ -43,6 +61,33 @@ impl Files for RealFiles {
 
     fn exists(&self, path: &str) -> bool {
         Path::new(path).exists()
+    }
+
+    fn is_nsis(&self, path: &str) -> bool {
+        const PIECE: u64 = 128 << 10;
+        const MOST: usize = 2 << 20;
+        let Ok(mut file) = File::open(path) else { return false };
+        let mut seen = Vec::new();
+        while seen.len() < MOST {
+            let from = seen.len().saturating_sub(LONGEST_MARK);
+            match file.by_ref().take(PIECE).read_to_end(&mut seen) {
+                Ok(0) | Err(_) => return false,
+                Ok(_) if NSIS.is_match(&seen[from..]) => return true,
+                Ok(_) => {}
+            }
+        }
+        false
+    }
+
+    fn runs(&self, path: &str) -> bool {
+        let mut kind = 0;
+        // SAFETY: plain call with a valid, terminated text. Only looks at the file.
+        match unsafe { GetBinaryTypeW(&HSTRING::from(path), &mut kind) } {
+            // Without a head of its own it counts as one for DOS.
+            Ok(()) => [SCS_32BIT_BINARY, SCS_64BIT_BINARY].contains(&kind),
+            // Anything else, a missing right for example, says nothing about the file.
+            Err(e) => e.code() != ERROR_BAD_EXE_FORMAT.to_hresult(),
+        }
     }
 }
 
@@ -131,7 +176,7 @@ impl Rules {
 pub fn classify(entry: RawEntry, rules: &Rules, protected: &Protected, files: &dyn Files) -> Program {
     let kind = kind(&entry);
     let location = entry.location.as_deref().filter(|l| is_program_folder(l, protected)).and_then(clean);
-    let removal = removal(&entry, kind, location.as_deref(), files);
+    let removal = removal(&entry, kind, location.as_deref(), protected, files);
     let group = rules.group(&entry.name, entry.publisher.as_deref().unwrap_or(""), &entry.id.name);
     Program {
         id: entry.id,
@@ -149,6 +194,39 @@ pub fn classify(entry: RawEntry, rules: &Rules, protected: &Protected, files: &d
         group,
         removal,
     }
+}
+
+/// What only the file of the uninstaller tells: whether it is a program at all, and whether NSIS made it.
+/// Opening every one of them takes seconds after a start of Windows, so a list comes without it first.
+pub fn look_inside(p: &mut Program, files: &dyn Files) {
+    if !matches!(p.kind, Kind::Inno | Kind::Other) || !matches!(p.removal, Removal::Silent | Removal::OwnWindow) {
+        return;
+    }
+    let commands = || [&p.quiet_command, &p.command].into_iter().flatten();
+    if commands().next().is_some() && commands().all(|c| uninstaller(c, files).is_some_and(|(file, place)| is_broken(&file, place, files))) {
+        p.removal = Removal::NoUninstaller;
+    } else if p.kind == Kind::Other && p.quiet_command.is_none() {
+        let own = p.command.as_deref().and_then(|c| uninstaller(c, files));
+        if own.is_some_and(|(file, place)| place == Place::Here && is_exe(&file) && files.is_nsis(&file)) {
+            (p.kind, p.removal) = (Kind::Nsis, Removal::Silent);
+        }
+    }
+}
+
+/// Only for local programs. Windows opens a script or a package with something else.
+fn is_broken(file: &str, place: Place, files: &dyn Files) -> bool {
+    place == Place::Gone || place == Place::Here && is_exe(file) && !files.runs(file)
+}
+
+fn is_exe(file: &str) -> bool {
+    Path::new(file).extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+}
+
+/// The file a command starts and where that is. `None` if the command does not say it for sure.
+fn uninstaller(command: &str, files: &dyn Files) -> Option<(String, Place)> {
+    let file = clean(&split(command)?.file).filter(|file| has_known_extension(file))?;
+    let place = place(&file, files);
+    Some((file, place))
 }
 
 fn kind(entry: &RawEntry) -> Kind {
@@ -171,29 +249,30 @@ pub(crate) fn steam_number(key: &str) -> Option<&str> {
     key.strip_prefix("Steam App ").filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn removal(entry: &RawEntry, kind: Kind, location: Option<&str>, files: &dyn Files) -> Removal {
+fn removal(entry: &RawEntry, kind: Kind, location: Option<&str>, protected: &Protected, files: &dyn Files) -> Removal {
     // MSI, portable packages and commands without a full path have no file that could be missing.
-    let uninstaller = entry
-        .command
-        .as_deref()
-        .filter(|_| !matches!(kind, Kind::Msi | Kind::WingetPortable | Kind::Store))
-        .and_then(split)
-        .and_then(|command| clean(&command.file))
-        .filter(|file| has_known_extension(file))
-        .map_or(Place::Network, |file| place(&file, files));
-    let folder = || location.map(|l| place(l, files));
-    match uninstaller {
+    let has_file = !matches!(kind, Kind::Msi | Kind::WingetPortable | Kind::Store);
+    let place_of = |command: &Option<String>| {
+        command.as_deref().filter(|_| has_file).and_then(|c| uninstaller(c, files)).map_or(Place::Network, |(_, place)| place)
+    };
+    // Where the entry names no folder, the uninstaller would have been in it.
+    let own = || folder_of(location, entry.command.as_deref()).filter(|f| is_program_folder(f, protected));
+    match place_of(&entry.command) {
         Place::DriveMissing => return Removal::DriveMissing,
-        Place::Gone => match folder() {
+        Place::Gone => match own().map(|f| place(&f, files)) {
             Some(Place::DriveMissing) => return Removal::DriveMissing,
             Some(Place::Gone) | None => return Removal::EntryOnly,
+            // Steam does it without that file, and another command may still be there.
+            Some(Place::Here) if kind != Kind::Steam && (entry.quiet_command.is_none() || place_of(&entry.quiet_command) == Place::Gone) => {
+                return Removal::NoUninstaller;
+            }
             Some(Place::Here | Place::Network) => {}
         },
         Place::Here | Place::Network => {}
     }
     match kind {
         Kind::Steam => Removal::Steam,
-        Kind::Msi | Kind::Inno | Kind::Store | Kind::WingetPortable => Removal::Silent,
+        Kind::Msi | Kind::Inno | Kind::Nsis | Kind::Store | Kind::WingetPortable => Removal::Silent,
         Kind::Other if entry.quiet_command.is_some() => Removal::Silent,
         Kind::Other => Removal::OwnWindow,
     }

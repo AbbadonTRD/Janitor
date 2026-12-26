@@ -1,5 +1,5 @@
 <?php
-// Takes one report from Janitor and puts it where only inbox.php can show it.
+// Takes one report from an app and puts it where only inbox.php can show it.
 declare(strict_types=1);
 require __DIR__ . '/shared.php';
 require __DIR__ . '/github.php';
@@ -51,13 +51,18 @@ function is_png(string $file): bool
 }
 
 /** The words and the picture of a report. Anything unexpected ends here. */
-function read_report(string $body): array
+function read_report(string $body, array $apps): array
 {
     $sent = json_decode($body, true, 2);
-    if (!is_array($sent) || array_diff_key($sent, MOST + ['picture' => 0, 'public' => 0]) || !is_bool($sent['public'] ?? false)) {
+    if (!is_array($sent) || array_diff_key($sent, MOST + ['picture' => 0, 'public' => 0, 'app' => 0]) || !is_bool($sent['public'] ?? false)) {
         refuse(400, 'form');
     }
-    $words = [];
+    // Only what is in the list. Otherwise anybody could choose where the bot writes.
+    $app = $sent['app'] ?? array_key_first($apps);
+    if (!is_string($app) || !isset($apps[$app])) {
+        refuse(400, 'form');
+    }
+    $words = ['app' => $app];
     foreach (MOST as $name => $most) {
         $words[$name] = $sent[$name] ?? '';
         if (!is_string($words[$name])) {
@@ -76,7 +81,7 @@ function read_report(string $body): array
     foreach (['title', 'contact'] as $line) {
         $words[$line] = trim(preg_replace('/[\x00-\x1f\x7f]+/', ' ', $words[$line]));
     }
-    // Only a Janitor that says so to the person sends this. Everything else stays in the inbox.
+    // Only an app that says so to the person sends this. Everything else stays in the inbox.
     $words['public'] = $sent['public'] ?? false;
     $picture = $sent['picture'] ?? null;
     if ($picture !== null) {
@@ -94,7 +99,7 @@ function take(array $settings, string $body, array $words, ?string $picture): ar
     $data = $settings['data'];
     sweep($data);
     $counts = counts($data);
-    // The answer got lost on its way, so Janitor sends the same once more: it stays one report with one number.
+    // The answer got lost on its way, so the app sends the same once more: it stays one report with one number.
     $same = hash_hmac('sha256', $body, $counts['salt']);
     if (isset($counts['reports'][$same])) {
         return [200, ['number' => $counts['reports'][$same]]];
@@ -104,8 +109,20 @@ function take(array $settings, string $body, array $words, ?string $picture): ar
     if (count($hour) >= $settings['per_hour'] || count($counts['reports']) >= $settings['per_day']) {
         return [429, ['error' => 'busy']];
     }
-    if (size($data) + strlen($body) > $settings['megabytes'] * 1024 * 1024) {
+    $most = $settings['megabytes'] * 1024 * 1024;
+    $size = size($data) + strlen($body);
+    // Pictures need the most room by far. From the middle on it is kept for words, so that nobody can fill it up in an hour.
+    if ($picture !== null && $size > $most / 2) {
+        [$size, $picture] = [$size - strlen($body) + strlen(json_encode($words)), null];
+        $words['noRoom'] = true;
+    }
+    if ($size > $most) {
         return [507, ['error' => 'full']];
+    }
+    // The bot only writes so many issues in a day. One sender alone must not use them all up.
+    if ($words['public']) {
+        $public = $counts['public'][$sender] = ($counts['public'][$sender] ?? 0) + 1;
+        $words += $public > $settings['public_per_sender'] ? ['held' => true] : [];
     }
     $number = (string) ++$counts['number'];
     $id = time() . '-' . bin2hex(random_bytes(16));
@@ -146,7 +163,7 @@ try {
     if (strlen($body) > LARGEST) {
         refuse(413, 'tooLarge');
     }
-    [$words, $picture] = read_report($body);
+    [$words, $picture] = read_report($body, $settings['apps']);
     [$status, $what] = locked($settings['data'], fn () => take($settings, $body, $words, $picture));
 } catch (Throwable) {
     refuse(500, 'server');

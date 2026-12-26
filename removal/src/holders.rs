@@ -29,8 +29,7 @@ pub fn folders(location: Option<&str>, command: Option<&str>, shared: &str) -> V
 /// account may look. What lies in the folder of `others` is theirs, like a game in the folder of its launcher.
 /// Janitor and the parts of Windows are left out, nobody can close those.
 pub fn holders(folders: &[String], others: &[String]) -> Vec<String> {
-    let deeper: Vec<&String> = others.iter().filter(|o| folders.iter().any(|f| is_inside(o, f) && !is_inside(f, o))).collect();
-    let inside = |path: &String| folders.iter().any(|f| is_inside(path, f)) && !deeper.iter().any(|o| is_inside(path, o));
+    let inside = belongs(folders, others);
     let windows = Protected::system().trees;
     let mut names = Vec::new();
     if folders.is_empty() {
@@ -39,10 +38,22 @@ pub fn holders(folders: &[String], others: &[String]) -> Vec<String> {
     for process in processes().iter().filter(|p| p.id != std::process::id()) {
         let Some(own) = image(process.id).filter(|i| !windows.iter().any(|w| is_inside(i, w))) else { continue };
         let name = file_name(&own);
-        if !names.contains(&name) && (inside(&own) || modules(process.id).iter().any(inside)) {
+        if !names.contains(&name) && (inside(&own) || modules(process.id).iter().any(&inside)) {
             names.push(name);
         }
     }
     names.sort_by_key(|n| n.to_lowercase());
     names
+}
+
+/// Whether something runs out of these folders right now.
+pub fn runs(folders: &[String], others: &[String]) -> bool {
+    let inside = belongs(folders, others);
+    processes().iter().filter_map(|p| image(p.id)).any(|own| inside(&own))
+}
+
+/// Whether a path lies in one of the folders and not in the one of another program further inside.
+fn belongs<'a>(folders: &'a [String], others: &'a [String]) -> impl Fn(&String) -> bool + 'a {
+    let deeper: Vec<&String> = others.iter().filter(|o| folders.iter().any(|f| is_inside(o, f) && !is_inside(f, o))).collect();
+    move |path| folders.iter().any(|f| is_inside(path, f)) && !deeper.iter().any(|o| is_inside(path, o))
 }

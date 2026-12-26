@@ -75,3 +75,27 @@ test('which program has its turn stands beside the number, above the bar', async
   expect(count.y).toBeGreaterThanOrEqual(share.y);
   expect(Math.round(count.x + count.width)).toBe(Math.round(bar.x + bar.width));
 });
+
+const four = ['Alpha', 'Beta', 'Gamma', 'Delta'].map((name, i) => runItem(name, { state: i === 0 ? 'done' : i === 1 ? 'running' : 'waiting' }));
+const second = sampleRun({ kind: 'update', current: 1, items: four, live: { step: 'downloading', doneKb: 159_744, totalKb: 424_960 } });
+
+for (const place of ['#right', '#strip'])
+  test(`the part of the app that has its turn stands out, without a stroke: ${place}`, async ({ page }) => {
+    await open(page, { programs, run: second, settings: { language: 'en' } });
+    if (place === '#strip') await page.getByRole('navigation').getByRole('button', { name: /History/ }).click();
+    const track = page.locator(`${place} .track`);
+    const seen = await track.evaluate((bar) => {
+      const [box, turn] = [bar.getBoundingClientRect(), bar.querySelector('.turn')!.getBoundingClientRect()];
+      return { turn: [(turn.x - box.x) / box.width, (turn.right - box.x) / box.width], strokes: bar.querySelectorAll('i').length };
+    });
+    expect(seen.strokes).toBe(0);
+    expect(seen.turn[0]).toBeCloseTo(0.25, 2);
+    expect(seen.turn[1]).toBeCloseTo(0.5, 2);
+    await expect(page.locator(place)).toContainText('2 of 4');
+  });
+
+test('a download without numbers yet is called one, and the time shows that it goes on', async ({ page }) => {
+  await open(page, { programs, run: { ...second, live: { step: 'downloading', doneKb: 0, totalKb: 0 } }, settings: { language: 'en' } });
+  await expect(right(page).locator('.now')).toContainText('Downloading');
+  await expect(right(page).locator('.now')).toContainText(/0:0\d/, { timeout: 9000 });
+});

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { runItem, sampleRun } from '../../tests/samples.ts';
-import { Pace } from './pace.ts';
+import { Pace, turn } from './pace.ts';
 
 const MB = 1024;
 const two = (first: 'running' | 'done' = 'running') => [runItem('A', { state: first }), runItem('B', { state: first === 'done' ? 'running' : 'waiting' })];
@@ -69,4 +69,15 @@ test('the helper only knows what has arrived, so a large app is expected to inst
     return pace.look(run, 10_000).share;
   };
   expect(after(900 * MB)).toBeLessThan(after(5 * MB));
+});
+
+test('the bar knows which part of it belongs to the app that has its turn', () => {
+  const four = ['A', 'B', 'C', 'D'].map((name, i) => runItem(name, { state: i === 0 ? 'done' : i === 1 ? 'running' : 'waiting' }));
+  expect(turn(sampleRun({ kind: 'update', items: four, current: 1 }))).toEqual({ from: 0.25, to: 0.5 });
+  // The backup has a part of its own, before the first program.
+  expect(turn(sampleRun({ kind: 'remove', phase: 'backup', items: four, current: 1 }))).toEqual({ from: 0, to: 0.25 });
+  expect(turn(sampleRun({ kind: 'remove', items: four.slice(0, 3), current: 1 }))).toEqual({ from: 0.5, to: 0.75 });
+  // One app alone has the whole bar, there is nothing to tell apart.
+  expect(turn(sampleRun({ kind: 'install', items: four.slice(0, 1), current: 0 }))).toBeNull();
+  expect(turn(sampleRun({ kind: 'update', items: four, current: null }))).toBeNull();
 });

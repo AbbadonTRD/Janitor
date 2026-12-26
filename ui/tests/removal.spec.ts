@@ -214,6 +214,15 @@ test('one runtime alone is named, and nothing offers to keep it', async ({ page 
   await expect(button(page, 'Laufzeiten behalten')).toBeVisible();
 });
 
+test('what hangs on a program is named before it goes, and is no button', async ({ page }) => {
+  await start(page, { preview: { items: { 'hkcu:alpha': { others: ['Beta Tools'] } } } }, 'Alpha');
+  const line = right(page).locator('.heed li');
+  await expect(line).toHaveText('Beta Tools braucht Alpha. Es verschwindet vielleicht auch oder lässt sich danach nicht mehr entfernen.');
+  await expect(line.getByRole('button')).toHaveCount(0);
+  await start(page, { preview: { items: { 'hkcu:alpha': { others: ['Beta Tools', 'Moon Race'] } } } }, 'Alpha');
+  await expect(line).toHaveText('Beta Tools und Moon Race brauchen Alpha. Sie verschwinden vielleicht auch oder lassen sich danach nicht mehr entfernen.');
+});
+
 test('what is in the way stands above everything else', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 600 });
   await start(page, { preview: { neededKb: 9_000_000, freeKb: 10_000, items: { 'hkcu:alpha': { running: ['alpha.exe'] } } } }, 'Alpha', 'Notes', 'Runtime');

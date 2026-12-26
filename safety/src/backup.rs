@@ -299,10 +299,14 @@ impl Backups {
             }
             step(&program.id, 0, 0);
             let data = partial.join(DATA).join(manifest.programs.len().to_string());
-            let mut saved = self.save(program, &data, step);
-            if matches!(saved, Err(Fault::Changed(_))) {
+            let mut saved = self.save(program, &data, false, step);
+            // A program that runs keeps its files open and changes them. A service or one in the tray always does.
+            for _ in 0..2 {
+                if !matches!(saved, Err(Fault::Changed(_) | Fault::Locked(_))) {
+                    break;
+                }
                 discard(&data)?;
-                saved = self.save(program, &data, step);
+                saved = self.save(program, &data, true, step);
             }
             match saved {
                 Ok(entry) => {
@@ -328,6 +332,7 @@ impl Backups {
         &self,
         program: &Program,
         data: &Path,
+        live: bool,
         step: &mut dyn FnMut(&ProgramId, u64, u64),
     ) -> Result<Entry, Fault> {
         let unreadable = |e: tree::Error| match e {
@@ -371,7 +376,7 @@ impl Backups {
         }
         std::fs::create_dir(long(data)).map_err(|e| Fault::writing(data, e))?;
         for (n, (place, path, full, listing)) in folders.iter().enumerate() {
-            let items = copy::save(full, listing, &data.join(n.to_string()), &mut |more| {
+            let items = copy::save(full, listing, &data.join(n.to_string()), live, &mut |more| {
                 copied += more;
                 step(&program.id, copied, bytes);
             })?;
@@ -380,13 +385,13 @@ impl Backups {
             entry.caches.extend(listing.caches.iter().map(inside));
             entry.folders.push(Folder { place: *place, path: path.clone(), items });
         }
-        // Everything once more, so that all parts belong to the same moment.
-        for (_, _, full, listing) in &folders {
+        // Everything once more, so that all parts belong to the same moment. While it runs there is no such moment.
+        for (_, _, full, listing) in folders.iter().filter(|_| !live) {
             if let Some(changed) = listing.difference(&copy::list(full)?) {
                 return Err(Fault::Changed(changed));
             }
         }
-        for key in &entry.keys {
+        for key in entry.keys.iter().filter(|_| !live) {
             if tree::read(&self.key(&key.path)).map_err(unreadable)? != key.tree {
                 return Err(Fault::Changed(program.name.clone()));
             }

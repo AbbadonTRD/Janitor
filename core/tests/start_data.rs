@@ -32,6 +32,7 @@ fn sample() -> StartData {
             },
             sample("hklm32:Driver", "Sample Driver", Group::Drivers, Removal::OwnWindow, Kind::Other),
             sample("hkcu:Tool_is1", "Sample Tool", Group::Apps, Removal::DriveMissing, Kind::Inno),
+            sample("hkcu:Reader", "Sample Reader", Group::Apps, Removal::NoUninstaller, Kind::Nsis),
             Program {
                 name: "Sample Leftover".into(),
                 removal: Removal::EntryOnly,

@@ -1,7 +1,7 @@
 mod common;
 use common::program;
 use janitor_core::merge::{Context, Snapshot};
-use janitor_core::model::{Program, ProgramId, Root};
+use janitor_core::model::{Kind, Program, ProgramId, Removal, Root};
 use janitor_core::refresh::{refresh, Message, RealSources, Sources, Stage};
 use janitor_core::storage::{Icon, Plate, Storage};
 use janitor_core::{store::Package, Error};
@@ -34,6 +34,11 @@ impl Sources for Fake {
         // Otherwise a Store app would count as already known because of itself.
         assert!(existing.iter().all(|p| p.id.root != Root::Store));
         self.store.clone().ok_or_else(|| Error::Setting(format!("{:?}", Package::default().family)))
+    }
+    fn look_inside(&self, p: &mut Program) {
+        if p.command.as_deref() == Some("nsis") {
+            (p.kind, p.removal) = (Kind::Nsis, Removal::Silent);
+        }
     }
     fn icon(&self, source: &str) -> Option<Icon> {
         self.icon_loads.lock().unwrap().push(source.into());
@@ -131,6 +136,20 @@ fn order_and_saving() {
     let a = saved.iter().find(|p| p.id.root == Root::Hklm64).unwrap();
     assert_eq!((a.size_kb, a.size_measured, saved.len()), (Some(500), true, 2));
     assert_eq!(storage.icon_state().len(), 2);
+}
+
+/// Looking into every uninstaller can take seconds, so the list is there first.
+#[test]
+fn what_only_a_file_tells_comes_after_the_list() {
+    let app = Program { size_kb: Some(1), command: Some("nsis".into()), ..program("hkcu:a") };
+    let fake = Fake { list: vec![app.clone()], store: Some(vec![]), ..Fake::default() };
+    let (_dir, storage) = storage(&[]);
+    let messages = run(vec![], &fake, &storage);
+    assert_eq!(kinds(&messages), ["change", "fresh", "change", "done"]);
+    let saved = storage.lock().unwrap().programs();
+    assert_eq!((saved[0].kind, saved[0].removal), (Kind::Nsis, Removal::Silent));
+    // Known from now on.
+    assert_eq!(kinds(&run(saved, &fake, &storage)), ["fresh", "done"]);
 }
 
 #[test]

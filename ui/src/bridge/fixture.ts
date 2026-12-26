@@ -155,7 +155,7 @@ export function createFixture(): Bridge {
     const { programs = [], preview: { items: own = {}, ...rest } = {} } = window.__FIXTURE__;
     const items = programs
       .filter((p) => ids.includes(p.id))
-      .map((p): PreviewItem => ({ id: p.id, removal: p.removal, settingsKb: 2048, running: [], asksAgain: false, games: [], blocked: null, ...own[p.id] }));
+      .map((p): PreviewItem => ({ id: p.id, removal: p.removal, settingsKb: 2048, running: [], asksAgain: false, others: [], blocked: null, ...own[p.id] }));
     const going = items.filter((i) => !i.blocked);
     return {
       items,
@@ -228,8 +228,9 @@ export function createFixture(): Bridge {
       await asked('updates');
       return checkUpdates(window.__FIXTURE__.updates ?? []);
     },
-    startUpdate: async (ids) => {
+    startUpdate: async (ids, shown) => {
       call('startUpdate', ids);
+      if (shown) call('shown', ids);
       if (window.__FIXTURE__.stuck?.includes('start')) await new Promise(() => {});
       failing('start');
     },
@@ -251,8 +252,9 @@ export function createFixture(): Bridge {
       return checkAbout(window.__FIXTURE__.about ?? null);
     },
     openHomepage: async (id) => call('openHomepage', id),
-    startInstall: async (ids) => {
+    startInstall: async (ids, shown) => {
       call('startInstall', ids);
+      if (shown) call('shown', ids);
       failing('start');
     },
     devices: async () => {

@@ -2,7 +2,7 @@
 
 use crate::classify::{classify, Files, RealFiles, Rules};
 use crate::location::Protected;
-use crate::model::{Program, ProgramId, Root};
+use crate::model::{Kind, Program, ProgramId, Removal, Root};
 use crate::registry::{self, Roots};
 use crate::steam;
 use serde::Serialize;
@@ -78,6 +78,11 @@ pub fn merge(
         if program.size_kb.is_none() && before.size_measured && before.version == program.version {
             program.size_kb = before.size_kb;
             program.size_measured = true;
+        }
+        // Only a look into its file tells this, and that comes later.
+        let same = (&before.version, &before.command) == (&program.version, &program.command);
+        if same && before.kind == Kind::Nsis && program.kind == Kind::Other && program.removal == Removal::OwnWindow {
+            (program.kind, program.removal) = (Kind::Nsis, Removal::Silent);
         }
         if **before != *program {
             change.changed.push(program.clone());

@@ -12,7 +12,9 @@ return [
     'per_day' => 200,
     'megabytes' => 300,
 
-    // Where the bot writes issues, once you have made one on the page “GitHub” of the inbox, and how many in a day at most.
-    'repo' => 'AbbadonTRD/Janitor',
+    // How many issues the bot writes in a day at most, for all apps together. apps.php says in which repositories.
     'issues_per_day' => 30,
+
+    // How many reports of one sender become issues in a day by themselves. More of them wait for a click in the inbox.
+    'public_per_sender' => 3,
 ];

@@ -68,11 +68,12 @@
   const stay = $derived([...Map.groupBy(preview ? staying(preview) : [], (i) => i.blocked!)]);
   const list = $derived(preview ? steps(preview, name, join, app.yes, size) : []);
   const open = $derived(go.filter((i) => i.running.length));
-  const games = $derived(go.filter((i) => i.games.length));
+  /** Programs that others need. */
+  const needed = $derived(go.filter((i) => i.others.length));
   const runtimes = $derived(picked.filter((p) => p.group === 'runtimes').map((p) => p.id));
   const tight = $derived(preview !== null && go.length > 0 && preview.neededKb > preview.freeKb);
   /** What to think about before anything else, all in one place. What is known already does not wait for the preview. */
-  const heed = $derived(stay.length + open.length + games.length + runtimes.length > 0 || tight);
+  const heed = $derived(stay.length + open.length + needed.length + runtimes.length > 0 || tight);
   const ready = $derived(stage === 'ready' && go.length > 0 && !app.starting);
   const count = $derived(stage === 'ready' && go.length ? go.length : picked.length);
 
@@ -157,12 +158,12 @@
       {#if preview && tight}<li><p>{t('lowSpace', { g: size(preview.neededKb), f: size(preview.freeKb) })}</p></li>{/if}
       {#each open as item (item.id)}
         <li>
-          <p>{t(stubborn.includes(item.id) ? 'cannotClose' : 'isOpen', { x: name(item.id) })}</p>
+          <p>{t(stubborn.includes(item.id) ? 'cannotClose' : 'isOpen', { x: name(item.id) })}{#if item.settingsKb !== null && !stubborn.includes(item.id)}{' '}{t('closeFirst')}{/if}</p>
           <button class="button" aria-label={t('closeIt', { x: name(item.id) })} aria-disabled={closing !== null || undefined} onclick={() => close(item.id)}>{t('close')}</button>
         </li>
       {/each}
-      {#each games as item (item.id)}
-        <li><p>{t('gamesToo', { x: name(item.id), L: join(item.games) })}</p></li>
+      {#each needed as item (item.id)}
+        <li><p>{t('othersToo', { n: item.others.length, x: name(item.id), L: join(item.others) })}</p></li>
       {/each}
     </ul>
   {/if}

@@ -29,8 +29,9 @@ test('a run and a preview are checked as well', () => {
   expect(() => checkRun(sampleRun({ guide: { vendor: 'Steam', button: null, quiet: false, window: true, covers: [] } }))).not.toThrow();
   expect(() => checkRun({ ...sampleRun(), phase: 'later' })).toThrow('run.phase');
   expect(() => checkRun({ ...sampleRun(), alsoGone: undefined })).toThrow('run.alsoGone');
-  const item = { id: 'a', removal: 'silent', settingsKb: null, running: [], asksAgain: false, games: [], blocked: null };
+  const item = { id: 'a', removal: 'silent', settingsKb: null, running: [], asksAgain: false, others: ['Moon Race'], blocked: null };
   const preview = { items: [item], windows: 0, neededKb: 0, freeKb: 0, asksWindows: false, restorePoint: false };
   for (const blocked of [null, 'needsSetup', 'driveMissing', 'noCommand', 'itself']) expect(() => checkRemovePreview({ ...preview, items: [{ ...item, blocked }] })).not.toThrow();
   expect(() => checkRemovePreview({ ...preview, items: [{ ...item, blocked: 'moon' }] })).toThrow('preview.items[0].blocked');
+  expect(() => checkRemovePreview({ ...preview, items: [{ ...item, others: undefined }] })).toThrow('preview.items[0].others');
 });

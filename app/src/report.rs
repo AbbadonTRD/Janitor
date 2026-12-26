@@ -3,7 +3,7 @@
 //! leaves this PC before a click.
 
 use janitor_core::environment::{data_dir, winget};
-use janitor_core::receiver::{address, Letter};
+use janitor_core::receiver::{address, Letter, APP};
 use janitor_core::report::{issue_url, log_lines, windows, without_names};
 use janitor_core::http::post;
 use serde::Serialize;
@@ -133,7 +133,7 @@ pub fn send_report(
 
 fn letter(texts: [String; 4], picture: Option<String>) -> Letter {
     let [title, text, rest, contact] = texts.map(|t| hide(&t));
-    Letter { title, text, rest, contact, public: true, picture }
+    Letter { app: APP, title, text, rest, contact, public: true, picture }
 }
 
 /// The page as it is drawn right now, as a PNG. Nothing else on the screen is in it.

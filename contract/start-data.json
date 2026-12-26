@@ -73,6 +73,22 @@
       "version": "1.2.3"
     },
     {
+      "command": "\"C:\\Program Files\\Sample\\uninstall.exe\"",
+      "group": "apps",
+      "iconSource": "C:\\Program Files\\Sample\\sample.exe,0",
+      "id": "hkcu:Reader",
+      "installed": "2026-08-13",
+      "kind": "nsis",
+      "location": "C:\\Program Files\\Sample",
+      "name": "Sample Reader",
+      "publisher": "Sample Ltd",
+      "quietCommand": null,
+      "removal": "noUninstaller",
+      "sizeKb": 204800,
+      "sizeMeasured": false,
+      "version": "1.2.3"
+    },
+    {
       "command": null,
       "group": "apps",
       "iconSource": null,

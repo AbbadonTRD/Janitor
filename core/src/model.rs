@@ -95,10 +95,19 @@ pub enum Group {
 pub enum Removal {
     /// The program is gone, only its entry is left.
     EntryOnly,
+    /// The program is still there, but the file that would remove it is gone.
+    NoUninstaller,
     Steam,
     Silent,
     OwnWindow,
     DriveMissing,
+}
+
+impl Removal {
+    /// There is nothing that could be started, so all that can go is the entry.
+    pub fn is_bare(self) -> bool {
+        matches!(self, Self::EntryOnly | Self::NoUninstaller)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +115,8 @@ pub enum Removal {
 pub enum Kind {
     Msi,
     Inno,
+    /// Made with Nullsoft's installer. Only a look into the uninstaller tells.
+    Nsis,
     Steam,
     Store,
     WingetPortable,

@@ -11,8 +11,10 @@ use janitor_core::run::{Run, RunKind};
 use janitor_packages::apps::built_in;
 use janitor_packages::catalog::{self, About, Entry, Scope, Update};
 use janitor_helper::client::Helper;
+use janitor_helper::free::{free, shared_folder};
 use janitor_helper::order::Refusal;
-use janitor_packages::run::{for_helper, new_run, Attempt, Flow, Package, World};
+use janitor_helper::place::sweep;
+use janitor_packages::run::{for_helper, new_run, Attempt, Flow, Package, World, REFRESH};
 use janitor_removal::flow::{Job, Timing};
 use janitor_removal::holders::{folders, holders};
 use janitor_removal::preview::open_programs;
@@ -22,6 +24,7 @@ use serde::Serialize;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 /// What winget said last. Starting only accepts ids from here.
@@ -62,6 +65,7 @@ fn package(u: &Update) -> Package {
         to: Some(u.to.clone()),
         scope: u.scope,
         location: u.location.clone(),
+        shown: false,
     }
 }
 
@@ -75,7 +79,7 @@ fn show(update: &Update, programs: &[Program]) -> ShownUpdate {
     ShownUpdate {
         update: update.clone(),
         asks_once: false,
-        running: program.map(open_programs).unwrap_or_default(),
+        running: program.map(|p| open_programs(p, programs)).unwrap_or_default(),
         program: program.map(|p| p.id.clone()),
     }
 }
@@ -121,6 +125,7 @@ fn new(e: &Entry) -> Package {
         to: e.version.clone(),
         scope: e.scope,
         location: None,
+        shown: false,
     }
 }
 
@@ -176,19 +181,19 @@ fn remember(known: &Known, apps: &[Entry]) {
 }
 
 #[tauri::command(async)]
-pub fn start_update(handle: AppHandle, known: State<Known>, ids: Vec<String>) -> Result<(), String> {
+pub fn start_update(handle: AppHandle, known: State<Known>, ids: Vec<String>, shown: bool) -> Result<(), String> {
     let mut all = known.updates.lock().unwrap_or_else(PoisonError::into_inner);
     // Tried again right after Janitor was opened: the updates have not been read yet.
     if ids.iter().any(|id| !all.iter().any(|u| u.id == *id)) {
         *all = catalog::updates().map_err(|e| e.to_string())?;
     }
-    let chosen = ids.iter().filter_map(|id| all.iter().find(|u| u.id == *id)).map(package).collect();
+    let chosen = ids.iter().filter_map(|id| all.iter().find(|u| u.id == *id)).map(|u| Package { shown, ..package(u) }).collect();
     drop(all);
     start(handle, RunKind::Update, chosen)
 }
 
 #[tauri::command(async)]
-pub fn start_install(handle: AppHandle, known: State<Known>, ids: Vec<String>) -> Result<(), String> {
+pub fn start_install(handle: AppHandle, known: State<Known>, ids: Vec<String>, shown: bool) -> Result<(), String> {
     // Clicked before winget had answered, or tried again after Janitor was opened. Without the version it is
     // not known either whether the helper can do it.
     let is_known = |id: &&str| known.apps.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|e| e.id == **id && e.version.is_some());
@@ -198,7 +203,7 @@ pub fn start_install(handle: AppHandle, known: State<Known>, ids: Vec<String>) -
         remember(&known, &catalog::entries(missing).unwrap_or_default());
     }
     let all = known.apps.lock().unwrap_or_else(PoisonError::into_inner);
-    let chosen = ids.iter().filter_map(|id| all.iter().find(|e| e.id == *id)).map(new).collect();
+    let chosen = ids.iter().filter_map(|id| all.iter().find(|e| e.id == *id)).map(|e| Package { shown, ..new(e) }).collect();
     drop(all);
     start(handle, RunKind::Install, chosen)
 }
@@ -238,6 +243,24 @@ fn open_window(id: i64) -> Result<Window, String> {
     Window::new(winget().ok_or("noWinget")?, folder).map_err(|e| e.to_string())
 }
 
+impl Winget {
+    /// Everything on this PC, and the one that belongs to a package if it is there already.
+    fn program(&self, package: &Package) -> (Vec<Program>, Option<Program>) {
+        let updates = self.handle.state::<Known>().updates.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let programs = lock(&self.handle.state::<App>().storage).programs();
+        let program = updates.iter().find(|u| u.id == package.id).and_then(|u| entry_of(u, &programs)).cloned();
+        (programs, program)
+    }
+}
+
+/// Where others hold files of this program. Without the helper only what this account may change anyway.
+pub fn make_room(program: &Program, all: &[Program]) -> bool {
+    let away = std::env::temp_dir().join("janitor-aside");
+    sweep(&away, Duration::ZERO);
+    let own = away.join(std::process::id().to_string());
+    std::fs::create_dir_all(&own).is_ok() && free(program, all, &shared_folder(), &own)
+}
+
 struct Winget {
     window: Window,
     handle: AppHandle,
@@ -268,14 +291,32 @@ impl World for Winget {
     }
 
     fn holders(&self, package: &Package) -> Vec<String> {
-        let updates = self.handle.state::<Known>().updates.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let programs = lock(&self.handle.state::<App>().storage).programs();
-        let Some(program) = updates.iter().find(|u| u.id == package.id).and_then(|u| entry_of(u, &programs)) else {
-            return Vec::new();
-        };
-        let shared = std::env::var("ProgramData").unwrap_or_default();
+        let (programs, Some(program)) = self.program(package) else { return Vec::new() };
         let others: Vec<String> = programs.iter().filter(|p| p.id != program.id).filter_map(|p| p.location.clone()).collect();
-        holders(&folders(program.location.as_deref(), program.command.as_deref(), &shared), &others)
+        holders(&folders(program.location.as_deref(), program.command.as_deref(), &shared_folder()), &others)
+    }
+
+    fn free(&self, package: &Package, administrator: bool) -> bool {
+        let (programs, Some(program)) = self.program(package) else { return false };
+        match &*self.helper.borrow() {
+            Some(helper) if administrator => helper.free(&program.id),
+            _ => make_room(&program, &programs),
+        }
+    }
+
+    fn runs(&self, package: &Package) -> bool {
+        let (programs, program) = self.program(package);
+        program.is_some_and(|p| !open_programs(&p, &programs).is_empty())
+    }
+
+    fn gone(&self, package: &Package) -> bool {
+        let (_, Some(program)) = self.program(package) else { return false };
+        let same = |p: &Program| p.id == program.id || p.name == program.name;
+        !scan(&Context::system()).programs.iter().any(same) && matches!(self.look(&package.id), Ok((None, _)))
+    }
+
+    fn refresh(&self) -> Option<Box<dyn Job>> {
+        self.window.start(REFRESH).ok()
     }
 
     fn look(&self, id: &str) -> Result<(Option<String>, Option<String>), String> {

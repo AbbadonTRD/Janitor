@@ -47,7 +47,7 @@ export const watched = <T extends object>(bridge: T): T =>
   ) as T;
 
 /** Only these carry a number. The value of any other code can be a name. */
-const NUMBERED = new Set(['exit', 'winget', 'start']);
+const NUMBERED = new Set(['exit', 'winget', 'start', 'open']);
 function code(note: string): string {
   const [word = '', value = ''] = note.split(/:(.*)/s);
   if (!/^[a-z][a-z]*$/i.test(word)) return 'other';

@@ -17,10 +17,14 @@ pub enum Order {
     End,
     /// Removes the program behind this key of the uninstall list.
     Remove { id: String },
+    /// The same with the window of its maker, after it did not go without one.
+    Window { id: String },
     /// Updates a package of winget that is there for the whole PC. It never installs anything new.
     Update { id: String },
     /// Installs a package of winget for the whole PC, only from its own source.
     Install { id: String },
+    /// Makes room for the installer of a program of the whole PC where others have its files loaded.
+    Free { id: String },
     /// Something with the leftovers of the whole PC. They belong to one backup of the app.
     Keep { backup: i64, what: Keeping },
     /// A restore point of Windows.
@@ -76,6 +80,8 @@ pub enum Answer {
     Shown { yes: bool },
     #[serde(rename_all = "camelCase")]
     Look { running: bool, idle_ms: u64, window: bool, code: Option<u32>, live: Option<Live> },
+    /// Whether something was in the way and is not any more.
+    Freed { yes: bool },
     /// Everything lies where it was, with a code that says why.
     Stays { why: String },
     Point { point: RestorePoint },

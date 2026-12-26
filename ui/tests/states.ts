@@ -34,7 +34,7 @@ const items = [
   runItem('Space Farm', { removal: 'steam' }),
 ];
 const steam = { vendor: 'Steam', button: 'Uninstall', quiet: false, window: true, covers: [] };
-const everyNote = ['running:Notes', 'exit:1603', 'hash', 'busy', 'space', 'noEffect', 'reinstall', 'stopped', 'locked', 'needsOther', 'installer', 'installer:Riot Client, North Wind Audio Studio, ollama', 'inUse', 'inUse:Riot Client, North Wind Audio Studio, ollama', 'memory', 'forbidden', 'notForThisPc', 'goesOn', 'winget:8A150011', 'locked:C:\\Program Files\\North Wind Audio\\SoundPanelServiceHost.dll', 'interrupted', 'driveMissing', 'needsSetup', 'installerBusy', 'unreadable', 'changed', 'noCommand', 'denied', 'ended', 'start:80070005', 'moon:7'];
+const everyNote = ['running:Notes', 'exit:1603', 'hash', 'busy', 'space', 'noEffect', 'reinstall', 'stopped', 'locked', 'needsOther', 'installer', 'installer:Riot Client, North Wind Audio Studio, ollama', 'inUse', 'inUse:Riot Client, North Wind Audio Studio, ollama', 'memory', 'forbidden', 'notForThisPc', 'goesOn', 'winget:8A150011', 'locked:C:\\Program Files\\North Wind Audio\\SoundPanelServiceHost.dll', 'interrupted', 'driveMissing', 'needsSetup', 'installerBusy', 'unreadable', 'changed', 'noCommand', 'denied', 'ended', 'start:80070005', 'noUninstaller', 'source', 'moon:7'];
 
 export const pick = async (page: Page, ...names: string[]) => {
   for (const name of names) await page.locator('.rows .line', { hasText: name }).first().click();
@@ -157,7 +157,7 @@ const cropped = async (page: Page) => {
   await page.locator('.report img').waitFor();
 };
 const packages = [runItem('Alpha', { state: 'done' }), runItem('Notes', { state: 'running' }), runItem('Tool 5')];
-const packageNotes = ['inUse', 'installerBusy', 'refusesAdministrator', 'cancelled', 'offline', 'noEffect', 'restartFirst', 'notChecked', 'winget:8a150011'];
+const packageNotes = ['inUse', 'installerBusy', 'refusesAdministrator', 'cancelled', 'noEffect', 'restartFirst', 'notChecked', 'winget:8a150011'];
 
 const MAIN = '#right .button.main';
 const ready = (page: Page) => page.locator(`${MAIN}:not([aria-disabled])`).waitFor();
@@ -186,12 +186,22 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
     },
   },
   blocked: {
-    fixture: { preview: { items: { 'hkcu:alpha': { blocked: 'needsSetup' }, 'hkcu:game': { games: ['Moon Race', 'Tiny Town'] } }, neededKb: 9000 * kb, freeKb: 10 * kb } },
+    fixture: { preview: { items: { 'hkcu:alpha': { blocked: 'needsSetup' }, 'hkcu:game': { others: ['Moon Race', 'Tiny Town'] } }, neededKb: 9000 * kb, freeKb: 10 * kb } },
     go: async (page) => {
       await pick(page, 'Alpha', 'Space Farm');
       await ready(page);
     },
   },
+  // Its uninstaller is missing, and another program needs the one below.
+  hangs: {
+    fixture: { programs: [sample('hkcu:setup', { name: 'Harbour Studio Installer' }), sample('hkcu:bare', { name: 'Old Reader', removal: 'noUninstaller' }), ...programs], preview: { items: { 'hkcu:setup': { others: ['Harbour Studio Build Tools'] } } } },
+    go: async (page) => {
+      await pick(page, 'Harbour Studio Installer', 'Old Reader');
+      await ready(page);
+    },
+  },
+  byHand: { fixture: { run: sampleRun({ items: [runItem('Alpha', { state: 'stillThere', note: 'byHand:exit:1603' })], current: 0 }) } },
+  followByHand: { fixture: { run: sampleRun({ items: [runItem('Alpha', { state: 'running', note: 'byHand' })], current: 0, guide: { ...steam, vendor: 'Alpha', button: null, covers: ['Alpha'] } }) } },
   allBlocked: {
     fixture: { preview: { items: { 'hkcu:alpha': { blocked: 'needsSetup' } } } },
     go: async (page) => {
@@ -323,6 +333,30 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
     },
   },
   needsOther: { fixture: { run: sampleRun({ kind: 'update', phase: 'done', current: null, items: [runItem('Alpha', { state: 'failed', note: 'needsOther' })] }), updates } },
+  // One of them did not want to close, so its reason is another one by now.
+  stillOpen: {
+    fixture: {
+      closes: false,
+      run: sampleRun({ kind: 'update', phase: 'done', current: null, items: [runItem('Alpha', { state: 'failed', note: 'open:8A150006' }), runItem('Beta', { state: 'failed', note: 'oldGone' })] }),
+      updates: [sampleUpdate('Alpha', { id: 'hkcu:alpha', program: 'hkcu:alpha' }), sampleUpdate('Beta', { id: 'hkcu:beta', program: 'hkcu:beta' })],
+    },
+    go: async (page) => {
+      await send(page, 'reading', DONE);
+      await page.locator('#right .run .link').first().waitFor();
+    },
+  },
+  // Every way out at once, with the longest reason.
+  waysOut: {
+    fixture: {
+      run: sampleRun({ kind: 'update', phase: 'done', current: null, items: [runItem('Alpha', { state: 'failed', note: 'installer:Riot Client, North Wind Audio Studio, ollama' }), runItem('Beta', { state: 'failed', note: 'reinstall' })] }),
+      updates: [sampleUpdate('Alpha', { id: 'hkcu:alpha', program: 'hkcu:alpha' }), sampleUpdate('Beta', { id: 'hkcu:beta', program: 'hkcu:beta' })],
+    },
+    go: async (page) => {
+      await send(page, 'reading', DONE);
+      await page.locator('#right .run .link').nth(1).waitFor();
+    },
+  },
+  makingRoom: { fixture: { run: sampleRun({ kind: 'update', items: [runItem('Alpha', { state: 'running', note: 'freeing' }), runItem('Beta', { state: 'waiting' })], current: 0 }) } },
   downloading: { fixture: { run: sampleRun({ kind: 'install', items: [runItem('Alpha', { state: 'running' })], live: { step: 'downloading', doneKb: 5325, totalKb: 9523 } }) } },
   installing: { fixture: { run: sampleRun({ kind: 'install', items: packages, current: 1 }) } },
   installQuiet: { fixture: { run: sampleRun({ kind: 'install', items: packages, current: 1, guide: { ...steam, vendor: 'Notes', button: null, quiet: true } }) } },

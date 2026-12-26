@@ -149,18 +149,29 @@ const WATCH: &str = "$now = [hashtable]::Synchronized(@{ file = '' }); \
     $null = $text.Append('#'); [IO.File]::WriteAllText($file + '.screen', $text.ToString()) } catch { } } }).\
     AddArgument($Host.UI.RawUI).AddArgument($now); $null = $eye.BeginInvoke()";
 
-/// How far the last command on the screen is. Sizes look the same in every language, so only they count.
+pub const NOTHING_YET: Live = Live { step: Doing::Preparing, done_kb: 0, total_kb: 0 };
+
+/// How far the last command on the screen is.
 pub fn read_screen(text: &str) -> Option<Live> {
     let text = text.strip_suffix('#')?;
-    let own = text.rfind("> winget ").map_or(text, |at| &text[at..]);
+    Some(shown(text.rfind("> winget ").map_or(text, |at| &text[at..])))
+}
+
+/// How far winget is, by what it shows. Sizes and addresses look the same in every language, so only they count.
+pub fn shown(own: &str) -> Live {
+    // From 100 to 999 there is another space in front, so that every number is equally wide.
     static SIZES: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(\d+(?:[.,]\d+)?) ?([KMG]?B) / (\d+(?:[.,]\d+)?) ?([KMG]?B)").expect("a constant")
+        Regex::new(r"(\d+(?:[.,]\d+)?) *([KMGT]?B) / +(\d+(?:[.,]\d+)?) *([KMGT]?B)").expect("a constant")
     });
+    // It names the address first. Until the first number stands there, minutes can pass.
+    let address = own.rfind("https://").max(own.rfind("http://"));
+    let own = &own[address.unwrap_or(0)..];
     let Some(found) = SIZES.captures_iter(own).last() else {
-        return Some(Live { step: Doing::Preparing, done_kb: 0, total_kb: 0 });
+        return Live { step: if address.is_some() { Doing::Downloading } else { Doing::Preparing }, ..NOTHING_YET };
     };
     let kb = |number: usize, unit: usize| {
         let factor = match &found[unit] {
+            "TB" => 1024.0 * 1024.0 * 1024.0,
             "GB" => 1024.0 * 1024.0,
             "MB" => 1024.0,
             "KB" => 1.0,
@@ -171,7 +182,12 @@ pub fn read_screen(text: &str) -> Option<Live> {
     let (done_kb, total_kb) = (kb(1, 2), kb(3, 4));
     let below = &own[found.get(0).expect("the whole").end()..];
     let over = done_kb >= total_kb || !below.trim().is_empty();
-    Some(Live { step: if over { Doing::Installing } else { Doing::Downloading }, done_kb, total_kb })
+    Live { step: if over { Doing::Installing } else { Doing::Downloading }, done_kb, total_kb }
+}
+
+/// Some installers begin without any numbers before them, from the cache for example.
+pub fn begun(live: Live, works: impl FnOnce() -> bool) -> Live {
+    if live.total_kb == 0 && works() { Live { step: Doing::Installing, ..live } } else { live }
 }
 
 impl Drop for Window {
@@ -240,8 +256,6 @@ impl Job for Step {
 
     fn live(&self) -> Option<Live> {
         let live = read_screen(&std::fs::read_to_string(&self.screen).ok()?)?;
-        // Some installers begin without any numbers before them, from the cache for example.
-        let begun = live.step == Doing::Preparing && lock(&self.tree).tree.works_for(&self.winget);
-        Some(if begun { Live { step: Doing::Installing, ..live } } else { live })
+        Some(begun(live, || lock(&self.tree).tree.works_for(&self.winget)))
     }
 }

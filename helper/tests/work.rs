@@ -3,7 +3,7 @@
 use janitor_core::model::{Group, Kind, Program, Removal};
 use janitor_helper::order::Refusal;
 use janitor_helper::trust;
-use janitor_helper::work::{command, winget_file};
+use janitor_helper::work::{command, window, winget_file};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -48,6 +48,33 @@ fn packages_of_windows_installer_only_if_they_belong_to_the_whole_pc() {
     let c = command(&p).unwrap();
     assert!(c.file.to_lowercase().ends_with(r"\system32\msiexec.exe"));
     assert!(c.arguments.starts_with("/x {") && c.arguments.ends_with("} /qn /norestart"), "{}", c.arguments);
+    let w = window(&p).unwrap();
+    assert!(c.hidden && !w.hidden && w.file == c.file);
+    assert!(w.arguments.starts_with("/x {") && w.arguments.ends_with('}'), "{}", w.arguments);
+}
+
+/// The window comes from another command, and that one is looked at just the same.
+#[test]
+fn a_window_is_opened_only_if_nobody_else_can_change_it() {
+    let line = |file: &Path, rest: &str| format!("\"{}\" {rest}", file.display());
+    let exe = find(Path::new(&std::env::var("ProgramFiles").unwrap()), "exe", 3).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let own = folder.path().join("un.exe");
+    std::fs::write(&own, "x").unwrap();
+    let with = |id: &str, command: String| Program { quiet_command: Some(line(&exe, "/quiet")), ..program(id, &command) };
+    let opened = window(&with("hklm64:P", line(&exe, "/x"))).unwrap();
+    assert!(!opened.hidden && opened.arguments == "/x");
+    for no in [
+        with("hkcu:P", line(&exe, "/x")),
+        with("hklm64:P", line(&own, "/x")),
+        with("hklm64:P", line(&exe, &format!("/x \"{}\"", own.display()))),
+        with("hklm64:P", r"C:\Windows\System32\cmd.exe /c x".into()),
+        // It has a window anyway, or there is only the silent one.
+        program("hklm64:P", &line(&exe, "/x")),
+        with("hklm64:P", line(&exe, "/quiet")),
+    ] {
+        assert!(matches!(window(&no), Err(Refusal::NotMine(_))), "{:?}", no.command);
+    }
 }
 
 /// Windows opens them with cmd.exe, and that runs what the account has set for it.
@@ -168,6 +195,20 @@ fn old_folders_are_swept_up() {
     assert!(old.exists());
     sweep(folder.path(), Duration::ZERO);
     assert!(!old.exists() && folder.path().exists());
+}
+
+/// Some installers pass the path of their temp folder on without quotes. That of Java removed the old version and
+/// then found nothing to install.
+#[test]
+fn the_temp_folder_has_no_space_in_its_path() {
+    use janitor_helper::place::without_spaces;
+    let folder = tempfile::tempdir().unwrap();
+    let (real, plain) = (folder.path().join("Program Files").join("Temp"), folder.path().join("none here"));
+    std::fs::create_dir_all(&real).unwrap();
+    let short = without_spaces(&real);
+    std::fs::write(short.join("a.txt"), "x").unwrap();
+    assert!(!short.display().to_string().contains(' ') && real.join("a.txt").exists(), "{short:?}");
+    assert_eq!(without_spaces(&plain), plain);
 }
 
 /// What the account has set for itself does not reach a program with administrator rights.

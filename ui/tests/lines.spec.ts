@@ -98,7 +98,7 @@ for (const [kind, title] of [['install', 'Alpha is installed'], ['update', 'Alph
 test('a single app that failed still says why', async ({ page }) => {
   await open(page, { programs, settings: { language: 'en' }, run: sampleRun({ kind: 'install', phase: 'done', current: null, items: [runItem('Alpha', { state: 'failed', note: 'offline' })] }) });
   await expect(page.locator('#right h2')).toHaveText('Nothing installed');
-  await expect(page.locator('#right .run')).toContainText('There was no internet connection.');
+  await expect(page.locator('#right .run')).toContainText('The download did not get through.');
 });
 
 test('the panel is as high as what it says', async ({ page }) => {

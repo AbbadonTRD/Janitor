@@ -9,10 +9,12 @@ const TROUBLE = [
     'install' => 'The bot may not write in the repository yet.',
     'rights' => 'The bot may not write issues there. It needs the permission “Issues: Read and write”.',
     'issues' => 'Issues are switched off in the settings of the repository.',
-    'name' => 'The repository has another name now. Write it into config.php.',
+    'name' => 'The repository has another name now. Write it into apps.php.',
     'many' => 'So many reports came in today that the others wait until tomorrow.',
     'away' => 'GitHub cannot be reached right now. The reports stay here and are tried again.',
 ];
+/** These are the same for every app. The others only stop the reports of one. */
+const WHOLE = ['bot', 'many', 'away'];
 /** So long nobody is asked again after GitHub could not be reached. The owner can still do it by opening the inbox. */
 const PAUSE = 300;
 /** That many letters of the words and of the details. GitHub takes 65536 in all. */
@@ -56,17 +58,17 @@ function signed(array $bot): ?string
 }
 
 /** A key for one hour that can do nothing but issues in this one repository, or else what is in the way. */
-function hour_key(array $settings, array $bot): array
+function hour_key(array $settings, array $bot, string $repo): array
 {
     $signed = signed($bot);
     if ($signed === null) {
         return [null, 'bot'];
     }
-    [$status, $found] = ask_github($settings, $signed, "/repos/{$settings['repo']}/installation");
+    [$status, $found] = ask_github($settings, $signed, "/repos/$repo/installation");
     if ($status !== 200) {
         return [null, trouble($status, $found)];
     }
-    $only = ['repositories' => [basename($settings['repo'])], 'permissions' => ['issues' => 'write']];
+    $only = ['repositories' => [basename($repo)], 'permissions' => ['issues' => 'write']];
     [$status, $made] = ask_github($settings, $signed, '/app/installations/' . (int) ($found['id'] ?? 0) . '/access_tokens', $only);
     return match (true) {
         $status === 201 && is_string($made['token'] ?? null) => [$made['token'], null],
@@ -105,31 +107,39 @@ function framed(string $text): string
 }
 
 /** Everybody can read it. So neither the contact nor the picture go along, and nothing says where the inbox is. */
-function issue(array $report): array
+function issue(array $report, string $app): array
 {
     preg_match('/^.{0,200}/us', $report['title'], $title);
     $details = plain($report['rest'], "\n\n### Technical details\n```\n", "\n```\n");
-    $also = $report['picture'] ? ' It came with a picture that only the maker of Janitor sees.' : '';
+    $also = $report['picture'] ? ' It came with a picture that only the maker of ' . $app . ' sees.' : '';
     return [
         'title' => $title[0] === '' ? "Report {$report['number']}" : $title[0],
         'body' => implode("\n\n", [
             framed(folded(plain($report['text'], "### What happened\n", ''))),
             ...($details === '' ? [] : ["**Technical details**\n\n" . framed($details)]),
-            "Report {$report['number']}, sent from Janitor by somebody without a GitHub account.$also",
+            "Report {$report['number']}, sent from $app by somebody without a GitHub account.$also",
         ]),
     ];
 }
 
-/** Whoever sent it was told that it becomes public. Everything else stays in the inbox, and so does what the owner put away. */
+/** Whoever sent it was told that it becomes public. Everything else stays in the inbox, and so does what the owner put away or has not let through yet. */
 function is_waiting(?array $report): bool
 {
-    return $report && $report['box'] === 'inbox' && ($report['public'] ?? false) === true && !isset($report['issue']);
+    return $report && $report['box'] === 'inbox' && ($report['public'] ?? false) === true && !isset($report['held']) && !isset($report['issue']);
 }
 
-/** The oldest first. */
-function waiting(string $data): array
+/** The oldest first, with the app each one is from. */
+function waiting(array $settings): array
 {
-    return array_values(array_filter(array_reverse(ids("$data/inbox")), fn (string $id) => is_waiting(report($data, $id))));
+    $waiting = [];
+    foreach (array_reverse(ids("{$settings['data']}/inbox")) as $id) {
+        $report = report($settings['data'], $id);
+        $app = is_waiting($report) ? app($settings, $report) : null;
+        if ($app && $app['repo'] !== null) {
+            $waiting[$id] = $app;
+        }
+    }
+    return $waiting;
 }
 
 /**
@@ -139,52 +149,73 @@ function waiting(string $data): array
 function file_issues(array $settings, bool $owner): void
 {
     $data = $settings['data'];
+    $seen = [];
     do {
         $bot = bot($data);
-        if (!$bot || !$owner && ($bot['trouble'] ?? '') === 'away' && ($bot['since'] ?? 0) > time() - PAUSE) {
+        if (!$bot || !$owner && ($bot['troubles'][''] ?? '') === 'away' && ($bot['since'] ?? 0) > time() - PAUSE) {
             return;
         }
         $lock = fopen("$data/github.lock", 'c');
         if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
             return;
         }
-        $waiting = waiting($data);
-        $trouble = $waiting ? file_these($settings, $bot, $waiting) : null;
+        $waiting = array_diff_key(waiting($settings), $seen);
+        $stop = $waiting && !file_these($settings, $bot, $waiting);
+        $seen += $waiting;
         flock($lock, LOCK_UN);
         fclose($lock);
         // Whoever came in the meantime found the lock taken and left it to this one.
-    } while (!$trouble && waiting($data));
+    } while (!$stop && array_diff_key(waiting($settings), $seen));
+}
+
+/** One app after the other, so that a repository that is closed to the bot only stops its own reports. False: nothing works. */
+function file_these(array $settings, array $bot, array $waiting): bool
+{
+    $apps = $troubles = [];
+    foreach ($waiting as $id => $app) {
+        $apps[$app['key']][] = $id;
+    }
+    foreach ($apps as $key => $ids) {
+        $trouble = file_app($settings, $bot, $settings['apps'][$key], $ids);
+        if (in_array($trouble, WHOLE, true)) {
+            note_troubles($settings['data'], $bot, ['' => $trouble] + $troubles);
+            return false;
+        }
+        $troubles[$key] = $trouble;
+    }
+    note_troubles($settings['data'], $bot, $troubles);
+    return true;
 }
 
 /** What is in the way, if something is. */
-function file_these(array $settings, array $bot, array $waiting): ?string
+function file_app(array $settings, array $bot, array $app, array $ids): ?string
 {
     $data = $settings['data'];
-    [$key, $trouble] = hour_key($settings, $bot);
-    foreach ($trouble ? [] : $waiting as $id) {
+    [$key, $trouble] = hour_key($settings, $bot, $app['repo']);
+    if ($trouble) {
+        return $trouble;
+    }
+    foreach ($ids as $id) {
         $report = claim($settings, $bot, $id);
         if ($report === 'many') {
-            $trouble = 'many';
-            break;
+            return 'many';
         }
         if (!$report) {
             continue;
         }
-        [$status, $made] = ask_github($settings, $key, "/repos/{$settings['repo']}/issues", issue($report));
+        [$status, $made] = ask_github($settings, $key, "/repos/{$app['repo']}/issues", issue($report, $app['name']));
         if ($status === 201) {
             settle($data, $id, (string) ($made['html_url'] ?? ''));
         } elseif ($status === 400 || $status === 422) {
             // One that GitHub does not like must not hold up all the others.
             settle($data, $id, 'refused');
         } else {
-            $trouble = trouble($status, $made);
             // After an answer like that nobody knows if there is an issue now. Better none than two.
             settle($data, $id, $status >= 500 ? 'unclear' : null);
-            break;
+            return trouble($status, $made);
         }
     }
-    note_trouble($data, $bot, $trouble);
-    return $trouble;
+    return null;
 }
 
 /** Notes that this one is on its way before GitHub hears of it. Nothing if the owner has deleted it by now or stopped the bot. */
@@ -232,15 +263,47 @@ function note_issue(string $folder, ?string $issue): void
     save("$folder/report.json", json_encode(($issue === null ? [] : ['issue' => $issue]) + $kept, JSON_THROW_ON_ERROR));
 }
 
-function note_trouble(string $data, array $bot, ?string $trouble): void
+/** `$found` has the short name of every app that was looked at, with its trouble or null. Trouble of the whole bot has no name. */
+function note_troubles(string $data, array $bot, array $found): void
 {
     // The key lies in the same file, so two at once must not get in each other's way.
-    locked($data, function () use ($data, $bot, $trouble) {
+    locked($data, function () use ($data, $bot, $found) {
         $kept = bot($data);
-        if ($kept && $kept['id'] === $bot['id'] && ($trouble === 'away' || $trouble !== ($kept['trouble'] ?? null))) {
-            save("$data/github.json", json_encode(['trouble' => $trouble, 'since' => time()] + $kept, JSON_THROW_ON_ERROR));
+        if (!$kept || $kept['id'] !== $bot['id']) {
+            return;
+        }
+        $before = $kept['troubles'] ?? [];
+        $now = array_filter($found + array_diff_key($before, ['' => 0]));
+        if (isset($now['']) || $now != $before) {
+            save("$data/github.json", json_encode(['troubles' => $now, 'since' => time()] + $kept, JSON_THROW_ON_ERROR));
         }
     });
+}
+
+/** Its owner can give it another name on GitHub at any time. The bot as it is now, or else what is in the way. */
+function look_at(array $settings, array $bot): array
+{
+    $signed = signed($bot);
+    [$status, $now] = $signed === null ? [401, []] : ask_github($settings, $signed, '/app');
+    if ($status !== 200) {
+        return [$bot, trouble($status, $now)];
+    }
+    if (is_string($now['name'] ?? null) && is_address($now['html_url'] ?? null) && [$now['name'], $now['html_url']] !== [$bot['name'], $bot['address']]) {
+        $bot = ['name' => $now['name'], 'address' => $now['html_url']] + $bot;
+        locked($settings['data'], function () use ($settings, $bot) {
+            $kept = bot($settings['data']);
+            if ($kept && $kept['id'] === $bot['id']) {
+                save("{$settings['data']}/github.json", json_encode(['name' => $bot['name'], 'address' => $bot['address']] + $kept, JSON_THROW_ON_ERROR));
+            }
+        });
+    }
+    return [$bot, null];
+}
+
+/** Where a bot lives on GitHub. */
+function is_address(mixed $address): bool
+{
+    return is_string($address) && preg_match('~^https://github\.com/apps/[\w-]+$~D', $address) === 1;
 }
 
 /** Sends the page off, so that nobody has to wait for GitHub. Then the issues. */

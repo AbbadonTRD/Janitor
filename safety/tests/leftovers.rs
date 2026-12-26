@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use janitor_core::model::Program;
+use janitor_core::model::{Program, Removal};
 use janitor_safety::guard::Protected;
 use janitor_safety::leftovers::{find, Find, Group, Kind, Traces};
 
@@ -368,6 +368,38 @@ fn the_folder_windows_installer_filled_is_a_hint() {
     pc.world.write(r"Programs\Vendor\Probe\service.log", "x");
     assert_eq!(pc.short(), one(Kind::Folder, Group::Unclear, r"Programs\Vendor\Probe", None));
     assert_eq!(pc.look()[0].why, "installerFolder");
+}
+
+/// Its uninstaller is missing and its entry named no folder. The uninstaller would have been in it.
+#[test]
+fn the_folder_of_a_missing_uninstaller_is_a_hint() {
+    let mut pc = Pc::new("Probe");
+    pc.world.write(r"Programs\Probe\probe.exe", "x");
+    pc.world.write(r"private\probe.exe", "x");
+    let gone = |pc: &Pc, folder: &str, removal| {
+        let command = Some(format!("\"{}\" /x", pc.at(&format!(r"{folder}\un.exe"))));
+        Program { command, removal, ..pc.gone.clone() }
+    };
+    let traces = |pc: &Pc| Traces::of(&pc.gone, &pc.world.places());
+    pc.gone = gone(&pc, r"Programs\Probe", Removal::NoUninstaller);
+    pc.traces = traces(&pc);
+    assert_eq!(pc.short(), one(Kind::Folder, Group::Unclear, r"Programs\Probe", None));
+    assert_eq!(pc.look()[0].why, "installerFolder");
+    pc = pc.other("Other", r"Programs\Probe");
+    assert_eq!(pc.short(), one(Kind::Folder, Group::Untouched, r"Programs\Probe", Some("shared:Other")));
+    // Nobody keeps programs there, or it is the place for all of them, or it was not missing.
+    for (folder, removal) in [("private", Removal::NoUninstaller), ("Programs", Removal::NoUninstaller), (r"Programs\Probe", Removal::OwnWindow)] {
+        pc.gone = gone(&pc, folder, removal);
+        pc.traces = traces(&pc);
+        assert_eq!(pc.short(), [], "{folder}");
+    }
+    // What lies there is mostly used by others too, and nobody named this folder.
+    for folder in [r"Programs\Common Files\Probe", r"Machine\Package Cache\Probe", r"Local\Package Cache\Probe"] {
+        pc.world.write(&format!(r"{folder}\probe.exe"), "x");
+        pc.gone = gone(&pc, folder, Removal::NoUninstaller);
+        pc.traces = traces(&pc);
+        assert_eq!(pc.short(), [], "{folder}");
+    }
 }
 
 #[test]

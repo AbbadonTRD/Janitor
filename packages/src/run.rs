@@ -4,6 +4,7 @@ use crate::catalog::Scope;
 use crate::codes::{may_be_held, note, outcome, Outcome};
 use janitor_core::run::{Answer, Guide, ItemState, Live, Run, RunItem, RunKind, RunPhase, Step};
 use janitor_removal::flow::{Job, Timing};
+use janitor_removal::plan::ASKS;
 use janitor_removal::process::{start_note, StartError};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -16,6 +17,8 @@ pub struct Package {
     pub to: Option<String>,
     pub scope: Scope,
     pub location: Option<String>,
+    /// The installer shows its own window, and the person answers it.
+    pub shown: bool,
 }
 
 /// Only what winget itself uses in ids. Everything else could become a switch.
@@ -34,9 +37,9 @@ pub fn arguments(kind: RunKind, p: &Package, exact: bool) -> Option<String> {
         return None;
     }
     let verb = if kind == RunKind::Update { "upgrade" } else { "install" };
+    let how = if p.shown { "--interactive" } else { "--silent --disable-interactivity" };
     let mut line = format!(
-        "{verb} --id {} --exact --source winget --silent --disable-interactivity \
-         --accept-source-agreements --accept-package-agreements",
+        "{verb} --id {} --exact --source winget {how} --accept-source-agreements --accept-package-agreements",
         p.id
     );
     if exact {
@@ -75,6 +78,22 @@ pub trait World {
     fn holders(&self, _: &Package) -> Vec<String> {
         Vec::new()
     }
+    /// Moves files that other programs have open out of the way. True if there were any.
+    fn free(&self, _: &Package, _administrator: bool) -> bool {
+        false
+    }
+    /// Whether it is open itself.
+    fn runs(&self, _: &Package) -> bool {
+        false
+    }
+    /// Whether nothing of it is installed any more.
+    fn gone(&self, _: &Package) -> bool {
+        false
+    }
+    /// Loads the list of winget again.
+    fn refresh(&self) -> Option<Box<dyn Job>> {
+        None
+    }
     /// Installed version and the newer one that is still offered.
     fn look(&self, id: &str) -> Result<(Option<String>, Option<String>), String>;
     fn everything(&self) -> Vec<(String, String)>;
@@ -105,10 +124,15 @@ pub fn new_run(id: i64, at: String, kind: RunKind, packages: &[Package]) -> Run 
 }
 
 /// What is or will be there for the whole PC goes through the helper. A folder of its own is a path, and those
-/// never travel there.
+/// never travel there. An installer that is shown asks Windows itself, and one question is enough.
 pub fn for_helper(p: &Package) -> bool {
-    p.scope == Scope::Machine && p.location.is_none()
+    p.scope == Scope::Machine && p.location.is_none() && !p.shown
 }
+
+/// Loads the list of winget again.
+pub const REFRESH: &str = "source update --name winget --disable-interactivity";
+/// So many times a download that broke off is tried again.
+const AGAIN: u32 = 3;
 
 /// Names of what is missing afterwards and has no successor.
 pub fn also_gone(before: Vec<(String, String)>, after: &[(String, String)], packages: &[Package]) -> Vec<String> {
@@ -146,7 +170,7 @@ impl Flow<'_> {
             run.current = Some(i);
             set(&mut run, i, ItemState::Running, None);
             (self.report)(&run);
-            let (state, note) = self.one(&mut run, i, package);
+            let (state, note) = self.whole(&mut run, i, package);
             set(&mut run, i, state, note);
             run.guide = None;
             run.live = None;
@@ -161,17 +185,35 @@ impl Flow<'_> {
         run
     }
 
-    fn one(&mut self, run: &mut Run, i: usize, package: &Package) -> (ItemState, Option<String>) {
+    /// Some installers take the old version away before they fail. Nothing is left to update then, but the new
+    /// version can still be installed.
+    fn whole(&mut self, run: &mut Run, i: usize, package: &Package) -> (ItemState, Option<String>) {
+        let first = self.one(run, i, package, run.kind);
+        let ended = matches!(first.1.as_deref(), Some("ended" | "goesOn"));
+        if run.kind != RunKind::Update || first.0 != ItemState::Failed || ended || !self.world.gone(package) {
+            return first;
+        }
+        self.tell(run, i, Some("instead"));
+        match self.one(run, i, package, RunKind::Install) {
+            done @ (ItemState::Done | ItemState::Restart, _) => done,
+            (state, _) => (state, Some("oldGone".into())),
+        }
+    }
+
+    fn one(&mut self, run: &mut Run, i: usize, package: &Package, kind: RunKind) -> (ItemState, Option<String>) {
         let failed = |note: String| (ItemState::Failed, Some(note));
-        let (mut busy, mut exact) = (0, true);
-        let helper = self.world.has_helper();
+        // Every way out has an end, so all of them together have one too.
+        let (mut busy, mut again, mut fresh, mut freed, mut exact) = (0, 0, false, false, true);
+        let helper = self.world.has_helper() && !package.shown;
         let mut administrator = helper && for_helper(package);
         let mut swapped = false;
+        // Before the installer begins, some start it again at the end.
+        let open = kind == RunKind::Update && self.world.runs(package);
         loop {
-            let Some(line) = arguments(run.kind, package, exact) else {
+            let Some(line) = arguments(kind, package, exact) else {
                 return failed("noCommand".into());
             };
-            let job = match self.world.start(&Attempt { kind: run.kind, package, exact, administrator, arguments: &line }) {
+            let job = match self.world.start(&Attempt { kind, package, exact, administrator, arguments: &line }) {
                 Ok(job) => job,
                 Err(StartError::Denied) => return failed("denied".into()),
                 Err(StartError::Windows(e)) => return failed(start_note(&e)),
@@ -180,19 +222,42 @@ impl Flow<'_> {
             run.live = None;
             let code = match end {
                 End::Code(code) => code,
-                End::Stopped { rest_too, goes_on } => {
-                    let state = if rest_too { ItemState::Skipped } else { ItemState::Failed };
-                    let note = if goes_on { "goesOn" } else if rest_too { "cancelled" } else { "ended" };
-                    return (state, Some(note.into()));
-                }
+                End::Stopped { rest_too, goes_on } => return ended(rest_too, goes_on),
             };
             match outcome(code) {
                 Outcome::Busy if busy < 3 => {
                     busy += 1;
-                    set(run, i, ItemState::Running, Some("busy".into()));
-                    (self.report)(run);
-                    if self.cancelled_while_waiting(run) {
+                    if self.cancelled_while_waiting(run, i, "busy", self.timing.busy) {
                         return (ItemState::Skipped, Some("cancelled".into()));
+                    }
+                }
+                Outcome::Offline if again < AGAIN => {
+                    again += 1;
+                    // Five seconds, ten, fifteen: a router that starts anew needs a moment.
+                    if self.cancelled_while_waiting(run, i, "again", self.timing.busy / 3 * again) {
+                        return (ItemState::Skipped, Some("cancelled".into()));
+                    }
+                }
+                // The maker has put another file there, and the list may already know about it.
+                Outcome::Source | Outcome::WrongHash if !fresh => {
+                    fresh = true;
+                    self.tell(run, i, Some("refresh"));
+                    if let Some(job) = self.world.refresh() {
+                        if let End::Stopped { rest_too, goes_on } = self.follow(run, job, package) {
+                            return ended(rest_too, goes_on);
+                        }
+                    }
+                    self.tell(run, i, None);
+                }
+                // Half of its files would stay the old ones.
+                _ if may_be_held(code) && !freed && open && self.world.runs(package) => return failed(format!("open:{code:08X}")),
+                Outcome::Installer | Outcome::InUse if may_be_held(code) && !freed => {
+                    freed = true;
+                    self.tell(run, i, Some("freeing"));
+                    let could = self.world.free(package, administrator);
+                    self.tell(run, i, None);
+                    if !could {
+                        return failed(self.held(code, package));
                     }
                 }
                 // What an app needs often exists only for all accounts.
@@ -207,24 +272,37 @@ impl Flow<'_> {
                 Outcome::RefusesAdministrator if administrator && !swapped => {
                     (administrator, swapped) = (false, true);
                 }
+                // For what is not there yet the old version cannot be the reason.
+                Outcome::DoesNotFit if kind == RunKind::Install => return failed("notForThisPc".into()),
                 Outcome::Restart => return (ItemState::Restart, None),
                 Outcome::Done => {
                     run.live = Some(Live { step: Step::Checking, done_kb: 0, total_kb: 0 });
                     (self.report)(run);
-                    return self.check(run.kind, package);
+                    return self.check(kind, package, open);
                 }
-                _ => {
-                    let holders = if may_be_held(code) { self.world.holders(package) } else { Vec::new() };
-                    return failed(if holders.is_empty() { note(code) } else { format!("{}:{}", note(code), holders.join(", ")) });
-                }
+                _ => return failed(self.held(code, package)),
             }
         }
     }
 
-    /// Another installation has to end first. True if the person did not want to wait for it.
-    fn cancelled_while_waiting(&mut self, run: &mut Run) -> bool {
+    /// Why it failed, with the programs that may be the reason.
+    fn held(&self, code: u32, package: &Package) -> String {
+        let holders = if may_be_held(code) { self.world.holders(package) } else { Vec::new() };
+        if holders.is_empty() { note(code) } else { format!("{}:{}", note(code), holders.join(", ")) }
+    }
+
+    /// What Janitor does between two tries. Nothing, once the next one begins.
+    fn tell(&mut self, run: &mut Run, i: usize, way: Option<&str>) {
+        run.live = None;
+        set(run, i, ItemState::Running, way.map(str::to_string));
+        (self.report)(run);
+    }
+
+    /// Something else has to end or come back first. True if the person did not want to wait for it.
+    fn cancelled_while_waiting(&mut self, run: &mut Run, i: usize, why: &str, how_long: Duration) -> bool {
+        self.tell(run, i, Some(why));
         let start = Instant::now();
-        while let Some(left) = self.timing.busy.checked_sub(start.elapsed()) {
+        while let Some(left) = how_long.checked_sub(start.elapsed()) {
             match self.answers.recv_timeout(left) {
                 Ok(Answer::Cancel | Answer::EndAndGoOn) => {
                     run.pausing = true;
@@ -238,6 +316,7 @@ impl Flow<'_> {
                 Err(RecvTimeoutError::Disconnected) => std::thread::sleep(left),
             }
         }
+        self.tell(run, i, None);
         false
     }
 
@@ -255,7 +334,7 @@ impl Flow<'_> {
     }
 
     /// winget reporting success is not enough.
-    fn check(&self, kind: RunKind, package: &Package) -> (ItemState, Option<String>) {
+    fn check(&self, kind: RunKind, package: &Package, open: bool) -> (ItemState, Option<String>) {
         let start = Instant::now();
         loop {
             let there = match self.world.look(&package.id) {
@@ -269,7 +348,9 @@ impl Flow<'_> {
                 return (ItemState::Done, None);
             }
             if start.elapsed() >= self.timing.settle {
-                return (ItemState::Failed, Some("noEffect".into()));
+                // A packaged app only changes once nobody uses it, and winget does not say so.
+                let open = open && self.world.runs(package);
+                return (ItemState::Failed, Some(if open { "open:0" } else { "noEffect" }.into()));
             }
             std::thread::sleep(self.timing.poll.max(Duration::from_millis(20)));
         }
@@ -292,15 +373,18 @@ impl Flow<'_> {
                 run.live = live;
                 (self.report)(run);
             }
-            let quiet = look.idle.min(since.elapsed()) >= patience;
-            if quiet != run.guide.is_some() {
-                run.guide = quiet.then(|| Guide {
-                    vendor: package.name.clone(),
-                    button: None,
-                    quiet: true,
-                    window: look.window,
-                    covers: vec![package.name.clone()],
-                });
+            // An installer that is shown waits for the person from the beginning on, and nobody hurries them.
+            let patience = if look.window { patience.min(ASKS) } else { patience };
+            let quiet = !package.shown && look.idle.min(since.elapsed()) >= patience;
+            let guide = (quiet || package.shown && installs(run, look.window)).then(|| Guide {
+                vendor: package.name.clone(),
+                button: None,
+                quiet,
+                window: look.window,
+                covers: vec![package.name.clone()],
+            });
+            if guide.is_some() != run.guide.is_some() || package.shown && guide != run.guide {
+                run.guide = guide;
                 (self.report)(run);
             }
             match self.answers.recv_timeout(self.timing.poll) {
@@ -324,6 +408,18 @@ impl Flow<'_> {
             }
         }
     }
+}
+
+/// Whether the installer itself is at work. Before that there is nothing to answer.
+fn installs(run: &Run, window: bool) -> bool {
+    window || run.live.is_some_and(|live| live.step == Step::Installing)
+}
+
+/// How it stands after the person did not want it any more.
+fn ended(rest_too: bool, goes_on: bool) -> (ItemState, Option<String>) {
+    let state = if rest_too { ItemState::Skipped } else { ItemState::Failed };
+    let note = if goes_on { "goesOn" } else if rest_too { "cancelled" } else { "ended" };
+    (state, Some(note.into()))
 }
 
 fn stops(answer: Answer) -> bool {

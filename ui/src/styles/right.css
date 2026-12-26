@@ -82,7 +82,9 @@
   height: 100%;
   border-radius: inherit;
   background: var(--bar);
-  transition: width 0.45s cubic-bezier(0.2, 0.7, 0.3, 1);
+  transition:
+    width 0.45s cubic-bezier(0.2, 0.7, 0.3, 1),
+    left 0.45s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 /* How far a run is: the number, the bar, and what happens now */
 .progress {
@@ -112,15 +114,13 @@
   position: absolute;
   inset: 0 auto 0 0;
 }
+/* The app that has its turn */
+.track .turn {
+  border-radius: 0;
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
 .track .guess {
   opacity: 0.45;
-}
-.track i {
-  position: absolute;
-  inset-block: 0;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--surface);
 }
 @media (prefers-reduced-motion: reduce) {
   .track div {
@@ -185,10 +185,10 @@
   border-radius: 0;
 }
 /* So thin, a light accent would hardly be seen on light metal. */
-#strip > .track div {
+#strip > .track :is(.guess, .known) {
   background: var(--accent-text);
 }
-#strip > .share {
+#strip > :is(.share, .count) {
   order: 1;
   flex: none;
   font-weight: 600;

@@ -39,7 +39,15 @@ if (ctype_digit($mode)) {
 if ($path === '/app-manifests/good-code/conversions' && $request['method'] === 'POST') {
     reply(201, ['id' => 7, 'client_id' => 'Iv23test', 'slug' => 'janitor-issue-bot', 'name' => 'Janitor Issue Bot', 'html_url' => 'https://github.com/apps/janitor-issue-bot', 'pem' => file_get_contents("$folder/key.pem")]);
 }
-if ($path === '/repos/me/app/installation') {
+if ($path === '/app') {
+    is_bot($request['key'], $folder) && $mode !== 'bot gone' ? null : reply(401, ['message' => 'Integration not found']);
+    reply(200, ['name' => $mode === 'renamed' ? 'My Issue Bot' : 'Janitor Issue Bot', 'html_url' => 'https://github.com/apps/' . ($mode === 'renamed' ? 'my-issue-bot' : 'janitor-issue-bot')]);
+}
+// The bot was only let into the first one.
+if ($path === '/repos/me/second/installation' && is_file("$folder/not-in-second")) {
+    reply(404, ['message' => 'Not Found']);
+}
+if (in_array($path, ['/repos/me/app/installation', '/repos/me/second/installation'], true)) {
     if (!is_bot($request['key'], $folder)) {
         reply(401, ['message' => 'A JSON web token could not be decoded']);
     }
@@ -48,13 +56,13 @@ if ($path === '/repos/me/app/installation') {
 }
 if ($path === '/app/installations/99/access_tokens' && $request['method'] === 'POST') {
     $asked = json_decode($request['body'], true);
-    if (!is_bot($request['key'], $folder) || $asked !== ['repositories' => ['app'], 'permissions' => ['issues' => 'write']]) {
+    if (!is_bot($request['key'], $folder) || !in_array($asked, [['repositories' => ['app'], 'permissions' => ['issues' => 'write']], ['repositories' => ['second'], 'permissions' => ['issues' => 'write']]], true)) {
         reply(401, ['message' => 'No']);
     }
-    $mode === 'read only' ? reply(422, ['message' => 'The permissions requested are not granted to this installation.']) : reply(201, ['token' => 'ghs_for_one_hour']);
+    $mode === 'read only' ? reply(422, ['message' => 'The permissions requested are not granted to this installation.']) : reply(201, ['token' => "ghs_for_{$asked['repositories'][0]}"]);
 }
-if ($path === '/repos/me/app/issues' && $request['method'] === 'POST') {
-    if ($request['key'] !== 'Bearer ghs_for_one_hour') {
+if (preg_match('~^/repos/me/(app|second)/issues$~D', $path, $to) && $request['method'] === 'POST') {
+    if ($request['key'] !== "Bearer ghs_for_$to[1]") {
         reply(401, ['message' => 'Bad credentials']);
     }
     $title = json_decode($request['body'], true)['title'];
@@ -70,6 +78,6 @@ if ($path === '/repos/me/app/issues' && $request['method'] === 'POST') {
     $mode === 'bad gateway' ? reply(502, []) : null;
     // Nobody will ever know that this one was made.
     $mode === 'hangs up' ? posix_kill(getmypid(), SIGKILL) : null;
-    reply(201, ['number' => $number, 'html_url' => "https://github.com/me/app/issues/$number"]);
+    reply(201, ['number' => $number, 'html_url' => "https://github.com/me/$to[1]/issues/$number"]);
 }
 reply(404, ['message' => 'Not Found']);

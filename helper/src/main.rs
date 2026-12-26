@@ -75,7 +75,7 @@ fn run() -> Result<(), i32> {
             }
         });
         // It ends when the app lets go of the line, whether on purpose or not.
-        let _ = serve(&mut line, &Machine { temp: path.clone(), home }, &life);
+        let _ = serve(&mut line, &Machine { home, temp: path }, &life);
         Ok(())
     });
     clear();

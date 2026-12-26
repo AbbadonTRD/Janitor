@@ -157,6 +157,82 @@ test('an installation that failed is tried again', async ({ page }) => {
   expect(await given(page, 'startInstall')).toEqual([['Sample.Alpha']]);
 });
 
+test('the installer itself can be shown if it fails', async ({ page }) => {
+  await open(page, { programs, updates, run: over('failed', 'installer'), settings: en });
+  await right(page).getByRole('button', { name: 'Open its installer' }).click();
+  expect([await given(page, 'startUpdate'), await given(page, 'shown')]).toEqual([[['Sample.Alpha']], [['Sample.Alpha']]]);
+  expect(await given(page, 'shown')).toHaveLength(1);
+  await send(page, 'run', { ...over('failed', 'offline'), kind: 'install' });
+  await expect(right(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(right(page).getByRole('button', { name: 'Open its installer' })).toHaveCount(0);
+});
+
+test('one that only works without the old version is removed and installed again with one click', async ({ page }) => {
+  await open(page, { programs, updates: [sampleUpdate('Alpha', { program: 'hkcu:alpha' })], run: over('failed', 'reinstall'), settings: en });
+  await send(page, 'reading', { stage: 'done', done: 0, total: 0, milliseconds: 1 });
+  await expect(right(page).getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expect(right(page)).toContainText('Janitor saves its settings');
+  await right(page).getByRole('button', { name: 'Remove and install again' }).click();
+  expect([await given(page, 'startRemove'), await given(page, 'startInstall')]).toEqual([[['hkcu:alpha']], []]);
+  // Whatever goes wrong with the old version, the new one waits until the person says so.
+  const removal = (state: 'done' | 'failed') => sampleRun({ id: 9, phase: 'done', current: null, items: [runItem('Alpha', { state })] });
+  await send(page, 'run', removal('failed'));
+  expect(await given(page, 'startInstall')).toEqual([]);
+  await expect(right(page).getByRole('button', { name: 'Go on with the next' })).toBeVisible();
+  await send(page, 'run', removal('done'));
+  await expect.poll(() => given(page, 'startInstall')).toEqual([['Sample.Alpha']]);
+});
+
+const alpha = [sampleUpdate('Alpha', { program: 'hkcu:alpha' }), sampleUpdate('Beta', { program: 'hkcu:beta' })];
+
+test('one that is still open is closed and tried again with one click', async ({ page }) => {
+  await open(page, { programs, closes: false, updates: alpha, run: over('failed', 'open:8A150006'), settings: en });
+  await send(page, 'reading', { stage: 'done', done: 0, total: 0, milliseconds: 1 });
+  const go = right(page).getByRole('button', { name: 'Close and try again' });
+  // Once more the same way would end the same way.
+  for (const name of ['Try again', 'Open its installer']) await expect(right(page).getByRole('button', { name, exact: true })).toHaveCount(0);
+  await go.click();
+  await expect(right(page)).toContainText('Alpha could not be closed');
+  // Its own installer may be able to.
+  await expect(right(page).getByRole('button', { name: 'Open its installer' })).toBeVisible();
+  expect([await given(page, 'closeProgram'), await given(page, 'startUpdate')]).toEqual([['hkcu:alpha'], []]);
+  await answerWith(page, { closes: true });
+  await go.click();
+  await expect.poll(() => given(page, 'startUpdate')).toEqual([['Sample.Alpha']]);
+  // It came back by itself, so closing it once more would only go round in circles.
+  await send(page, 'run', { ...over('failed', 'open:8A150006'), id: 9 });
+  await expect(right(page)).toContainText('Janitor closed it, but it is running again');
+  await expect(go).toHaveCount(0);
+  for (const name of ['Try again', 'Open its installer']) await expect(right(page).getByRole('button', { name, exact: true })).toBeVisible();
+});
+
+test('beside others each open one has a button of its own', async ({ page }) => {
+  const items = [item('Alpha', { state: 'failed', note: 'open:0' }), item('Beta', { state: 'failed', note: 'offline' })];
+  await open(page, { programs, updates: alpha, run: { ...over('failed'), items }, settings: en });
+  await send(page, 'reading', { stage: 'done', done: 0, total: 0, milliseconds: 1 });
+  await expect(right(page).getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+  await right(page).getByRole('button', { name: 'Close and try again' }).click();
+  await expect.poll(() => given(page, 'startUpdate')).toEqual([['Sample.Alpha']]);
+});
+
+test('one that lost its old version is installed by the next try, after the updates', async ({ page }) => {
+  const items = [item('Alpha', { state: 'failed', note: 'oldGone' }), item('Beta', { state: 'failed', note: 'offline' })];
+  await open(page, { programs, updates: alpha, catalog, run: { ...over('failed'), items }, settings: en });
+  await right(page).getByRole('button', { name: 'Try again' }).click();
+  expect([await given(page, 'startUpdate'), await given(page, 'startInstall')]).toEqual([[['Sample.Beta']], []]);
+  await send(page, 'run', sampleRun({ id: 9, kind: 'update', phase: 'done', current: null, items: [item('Beta', { state: 'done' })] }));
+  await expect.poll(() => given(page, 'startInstall')).toEqual([['Sample.Alpha']]);
+});
+
+test('without its entry in the program list nobody offers to remove it', async ({ page }) => {
+  await open(page, { programs, updates, run: over('failed', 'reinstall'), settings: en });
+  await send(page, 'reading', { stage: 'done', done: 0, total: 0, milliseconds: 1 });
+  await expect.poll(() => given(page, 'updates')).toHaveLength(1);
+  await expect(right(page)).toContainText('only works without the old version');
+  await expect(right(page).getByRole('button', { name: 'Remove and install again' })).toHaveCount(0);
+  await expect(right(page).getByRole('button', { name: 'Back' })).toBeVisible();
+});
+
 test('a result the person did not watch stays until it was seen', async ({ page }) => {
   await open(page, { programs, run, settings: en });
   await row(page, 'Notes').click();

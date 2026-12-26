@@ -31,6 +31,11 @@ fn main() {
         }
         "lies" => {}
         "fails" => exit(1603),
+        // Something keeps its files open, until the test takes this away.
+        "held" => match CURRENT_USER.open(key).unwrap().get_string("Held") {
+            Ok(_) => exit(1603),
+            Err(_) => entry(),
+        },
         "works-but-complains" => {
             entry();
             exit(7);
@@ -45,20 +50,31 @@ fn main() {
             std::process::abort()
         }
         // Like NSIS: a copy in the temp folder does the work, the first process ends at once.
-        "copies-itself" => {
-            let copy = std::env::temp_dir().join("janitor-fake");
-            std::fs::create_dir_all(&copy).unwrap();
-            let copy = copy.join(format!("{}.exe", std::process::id()));
-            std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
-            #[expect(clippy::zombie_processes, reason = "ending first is the point")]
-            let _child = Command::new(copy).args(["late", key]).creation_flags(0x0800_0000).spawn().unwrap();
-        }
+        "copies-itself" => copy(&["late", key]),
         "late" => {
             sleep(Duration::from_millis(900));
             entry();
         }
-        other => panic!("unknown way {other}"),
+        // Takes only its own file, not the rest of the folder and not the entry.
+        "leaves" => copy(&["late-file", key, folder.unwrap()]),
+        "late-file" => {
+            sleep(Duration::from_millis(900));
+            std::fs::remove_file(format!(r"{}\u.exe", folder.unwrap())).unwrap();
+        }
+        other => match other.strip_prefix("exit-") {
+            Some(code) => exit(code.parse().unwrap()),
+            None => panic!("unknown way {other}"),
+        },
     }
+}
+
+fn copy(arguments: &[&str]) {
+    let copy = std::env::temp_dir().join("janitor-fake");
+    std::fs::create_dir_all(&copy).unwrap();
+    let copy = copy.join(format!("{}.exe", std::process::id()));
+    std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+    #[expect(clippy::zombie_processes, reason = "ending first is the point")]
+    let _child = Command::new(copy).args(arguments).creation_flags(0x0800_0000).spawn().unwrap();
 }
 
 /// A real window, far outside every screen, that never takes the focus.

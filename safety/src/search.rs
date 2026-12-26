@@ -73,6 +73,12 @@ impl Places {
         own.chain(&self.programs).any(|p| is_inside(path, &p.to_string_lossy()))
     }
 
+    /// What one program puts there is mostly for others too.
+    pub(crate) fn is_shared(&self, path: &str) -> bool {
+        let caches = self.machine.iter().chain([&self.local]).map(|p| p.join("Package Cache"));
+        caches.chain(self.common.iter().cloned()).any(|p| is_inside(path, &p.to_string_lossy()))
+    }
+
     pub(crate) fn root(&self, place: Place) -> &Path {
         match place {
             Place::Local => &self.local,

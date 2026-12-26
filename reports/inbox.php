@@ -1,15 +1,17 @@
 <?php
-// The private inbox: what Janitor sent, for the one person who knows the password.
+// The private inbox: what the apps sent, for the one person who knows the password.
 declare(strict_types=1);
 require __DIR__ . '/shared.php';
 require __DIR__ . '/github.php';
 
-const ISSUES = 'https://github.com/AbbadonTRD/Janitor/issues/new';
 /** Takes a description of a bot, so that its owner only has to agree. */
 const NEW_BOT = 'https://github.com/settings/apps/new';
-const COOKIE = 'janitor_inbox';
+/** Browsers only take a name like this from the address itself, so nothing on a neighbouring one can plant a cookie here. */
+const COOKIE = '__Host-inbox';
 /** After that the password is asked again. */
 const HOURS = 12;
+/** So many senders at the door are remembered at once. */
+const MOST_TRIES = 9000;
 
 define('NONCE', base64_encode(random_bytes(16)));
 define('POLICY', "Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'nonce-" . NONCE . "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
@@ -36,6 +38,9 @@ ul li { border-bottom: 1px solid var(--line); }
 ul li a { display: block; padding: 12px 0; color: inherit; text-decoration: none; }
 ul li a:hover b { text-decoration: underline; }
 ul li b, ul li span { display: block; }
+ul.apps { margin: 0 0 20px; }
+ul.apps li { padding: 12px 0; }
+ul.apps li a { display: inline; padding: 0; color: var(--link); text-decoration: underline; }
 pre { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); font: inherit; white-space: pre-wrap; }
 pre.code { font: 13px/1.6 ui-monospace, Consolas, monospace; }
 img { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
@@ -77,12 +82,6 @@ function go(string $where = ''): never
     exit;
 }
 
-/** A field of a form or an address. A list instead of a text counts as nothing. */
-function given(array $from, string $name): string
-{
-    return is_string($from[$name] ?? null) ? $from[$name] : '';
-}
-
 /** A password never travels in the open. Only on the machine itself, for the tests, there is no line to listen to. */
 function is_encrypted(): bool
 {
@@ -116,62 +115,91 @@ function choose_password(bool $post): never
         . '<button class="main">Make the line</button></form>');
 }
 
+/** Whoever tried within the last hour, with a salt of its own. In a file of its own, so that strangers at the door hold up no report. */
+function tries(string $data): array
+{
+    $kept = json_decode((string) @file_get_contents("$data/tries.json"), true);
+    if (($kept['day'] ?? '') !== gmdate('Y-m-d')) {
+        return ['day' => gmdate('Y-m-d'), 'salt' => bin2hex(random_bytes(32)), 'tries' => []];
+    }
+    $kept['tries'] = array_slice(array_filter($kept['tries'], fn (array $t) => $t['until'] > time() - 3600), -MOST_TRIES, null, true);
+    return $kept;
+}
+
 /** Counts a try before anybody looks at the password, so many at once gain nothing. */
 function may_try(string $data): bool
 {
     return locked($data, function () use ($data) {
-        $counts = counts($data);
-        $who = sender($counts['salt']);
-        ['tries' => $tries, 'until' => $until] = $counts['tries'][$who] ?? ['tries' => 0, 'until' => 0];
+        $kept = tries($data);
+        $who = sender($kept['salt']);
+        ['tries' => $tries, 'until' => $until] = $kept['tries'][$who] ?? ['tries' => 0, 'until' => 0];
         if ($until > time()) {
             return false;
         }
+        // The one that tried last goes last if there are too many.
+        unset($kept['tries'][$who]);
         $tries++;
         // Three are free. Then it takes half a minute, and every wrong one doubles that, up to an hour.
         $wait = $tries < 3 ? 0 : min(3600, 30 * 2 ** min(10, $tries - 3));
-        $counts['tries'][$who] = ['tries' => $tries, 'until' => time() + $wait];
-        save("$data/counts.json", json_encode($counts, JSON_THROW_ON_ERROR));
+        $kept['tries'][$who] = ['tries' => $tries, 'until' => time() + $wait];
+        save("$data/tries.json", json_encode($kept, JSON_THROW_ON_ERROR));
         return true;
-    });
+    }, 'tries.lock');
 }
 
 function forget_tries(string $data): void
 {
     locked($data, function () use ($data) {
-        $counts = counts($data);
-        unset($counts['tries'][sender($counts['salt'])]);
-        save("$data/counts.json", json_encode($counts, JSON_THROW_ON_ERROR));
-    });
+        $kept = tries($data);
+        unset($kept['tries'][sender($kept['salt'])]);
+        save("$data/tries.json", json_encode($kept, JSON_THROW_ON_ERROR));
+    }, 'tries.lock');
 }
 
-function prepare_session(string $data): void
+/*
+ * Not the sessions of PHP. Those make objects out of what lies in a file, and more than once that let strangers run
+ * code of their own on a server. Here it is a line of JSON, and only signing in with the right password writes one.
+ */
+
+/** Its name is a hash, so what lies in the folder is no use to anybody for signing in. */
+function session_file(string $data, string $id): string
 {
-    session_name(COOKIE);
-    // Not in the folder that everybody on a shared server uses.
-    session_save_path("$data/sessions");
-    ini_set('session.use_strict_mode', '1');
-    ini_set('session.use_only_cookies', '1');
-    ini_set('session.gc_maxlifetime', (string) (HOURS * 3600));
-    ini_set('session.gc_probability', '1');
-    ini_set('session.gc_divisor', '10');
+    return "$data/sessions/" . hash('sha256', $id);
+}
+
+function set_session_cookie(string $id): void
+{
     // Lax and not Strict, so that a link from GitHub finds its owner signed in. Whatever changes something needs a form with a token.
-    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax']);
+    setcookie(COOKIE, $id, ['expires' => $id === '' ? 1 : 0, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax']);
 }
 
-/** A stranger gets no session, so nobody can fill the folder with them. */
-function signed_in(array $settings): bool
+function begin_session(array $settings): void
 {
-    $id = given($_COOKIE, COOKIE);
-    if (!preg_match('/^[A-Za-z0-9,-]{20,256}$/D', $id) || !is_file("{$settings['data']}/sessions/sess_$id")) {
-        return false;
+    foreach (glob("{$settings['data']}/sessions/*") ?: [] as $old) {
+        if (filemtime($old) < time() - HOURS * 3600) {
+            @unlink($old);
+        }
     }
-    session_start();
+    $id = bin2hex(random_bytes(32));
+    $session = ['until' => time() + HOURS * 3600, 'for' => hash('sha256', $settings['password']), 'token' => bin2hex(random_bytes(32))];
+    save(session_file($settings['data'], $id), json_encode($session, JSON_THROW_ON_ERROR));
+    set_session_cookie($id);
+}
+
+/** The secret of the forms, which only the owner gets. Null for a stranger. */
+function signed_in(array $settings): ?string
+{
+    $file = session_file($settings['data'], given($_COOKIE, COOKIE));
+    $session = json_decode((string) @file_get_contents($file), true);
+    if (!is_array($session)) {
+        return null;
+    }
     // A new password ends what began with the old one.
-    if (($_SESSION['until'] ?? 0) > time() && ($_SESSION['for'] ?? '') === hash('sha256', $settings['password'])) {
-        return true;
+    if (($session['until'] ?? 0) > time() && ($session['for'] ?? '') === hash('sha256', $settings['password'])) {
+        return $session['token'];
     }
-    session_destroy();
-    return false;
+    @unlink($file);
+    return null;
 }
 
 function sign_in(array $settings, bool $post): never
@@ -186,15 +214,13 @@ function sign_in(array $settings, bool $post): never
             [$note, $status] = ['Too many wrong passwords. Wait a while, then try again.', 429];
         } elseif (password_verify(given($_POST, 'password'), $settings['password'])) {
             forget_tries($settings['data']);
-            session_start();
-            session_regenerate_id(true);
-            $_SESSION = ['until' => time() + HOURS * 3600, 'for' => hash('sha256', $settings['password']), 'token' => bin2hex(random_bytes(32))];
+            begin_session($settings);
             go($id ? "?id=$id" : '');
         } else {
             [$note, $status] = ['That is not the password.', 403];
         }
     }
-    show('Janitor inbox', '<h1>Janitor inbox</h1>' . ($note ? '<p role="alert">' . e($note) . '</p>' : '')
+    show('Inbox', '<h1>Inbox</h1>' . ($note ? '<p role="alert">' . e($note) . '</p>' : '')
         . '<form method="post" action="inbox.php"><input type="hidden" name="do" value="signin">'
         . ($id ? '<input type="hidden" name="id" value="' . e($id) . '">' : '')
         . '<label>Password<input type="password" name="password" autocomplete="current-password" autofocus required></label>'
@@ -219,8 +245,8 @@ function change(string $data): never
 {
     $do = given($_POST, 'do');
     if ($do === 'signout') {
-        session_destroy();
-        setcookie(COOKIE, '', ['expires' => 1, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax']);
+        @unlink(session_file($data, given($_COOKIE, COOKIE)));
+        set_session_cookie('');
         go();
     }
     $box = locked($data, function () use ($data, $do) {
@@ -229,7 +255,11 @@ function change(string $data): never
             return null;
         }
         $to = ['done' => 'archive', 'back' => 'inbox'][$do] ?? null;
-        if ($do === 'delete') {
+        if ($do === 'let') {
+            $kept = json_decode((string) file_get_contents("{$report['folder']}/report.json"), true, 512, JSON_THROW_ON_ERROR);
+            unset($kept['held']);
+            save("{$report['folder']}/report.json", json_encode($kept, JSON_THROW_ON_ERROR));
+        } elseif ($do === 'delete') {
             drop($report['folder']);
         } elseif ($to && $to !== $report['box'] && !rename($report['folder'], "$data/$to/{$report['id']}")) {
             throw new RuntimeException('not moved');
@@ -239,7 +269,11 @@ function change(string $data): never
     if (!$box) {
         message('Not there any more', 'This report was deleted, or it was too old.', 404);
     }
-    go($box === 'archive' ? '?box=archive' : '');
+    go(match (true) {
+        given($_POST, 'do') === 'let' => '?id=' . given($_POST, 'id'),
+        $box === 'archive' => '?box=archive',
+        default => '',
+    });
 }
 
 function send_picture(string $data, string $id): never
@@ -248,9 +282,10 @@ function send_picture(string $data, string $id): never
     if (!$report || !$report['picture']) {
         message('No picture', 'There is no such picture.', 404);
     }
-    header("Content-Security-Policy: default-src 'none'; sandbox");
+    // The strict one of shared.php, without what the pages may do.
+    header(SAFE[1]);
     header('Content-Type: image/png');
-    header('Content-Disposition: inline; filename="janitor-report-' . (int) $report['number'] . '.png"');
+    header('Content-Disposition: inline; filename="report-' . (int) $report['number'] . '.png"');
     readfile("{$report['folder']}/picture.png");
     exit;
 }
@@ -290,10 +325,10 @@ function fit(string $text, int $room): string
  * A new issue with everything filled in, which still has to be sent on GitHub. The same as issue_url in
  * core/src/report.rs, where the numbers are explained. It does not get to know the contact.
  */
-function issue_url(string $title, string $text, string $rest): string
+function issue_url(array $app, string $title, string $text, string $rest): string
 {
     preg_match('/^.{0,120}/us', trim($title), $short);
-    $head = ISSUES . '?title=' . encode(($short[0] ?? '') ?: 'Problem in Janitor') . '&body=';
+    $head = "https://github.com/{$app['repo']}/issues/new?title=" . encode(($short[0] ?? '') ?: "Problem in {$app['name']}") . '&body=';
     $rest = fit($rest, 3800);
     return $head . fit($text, max(0, 6700 - length($head) - length($rest))) . $rest;
 }
@@ -317,35 +352,42 @@ function show_report(array $settings, string $id, string $token): never
         message('Not there any more', 'This report was deleted, or it was too old.', 404);
     }
     ['id' => $id, 'title' => $title, 'text' => $text, 'rest' => $rest, 'contact' => $contact, 'box' => $box] = $report;
+    $app = app($settings, $report);
     $name = $title === '' ? 'No title' : $title;
     $number = (int) $report['number'];
     $details = plain($rest, "\n\n### Technical details\n```\n", "\n```\n");
     show("$number: $name", top($data, $box, $token)
-        . '<h1>' . e($name) . "</h1><p class=\"small\">Report $number, " . gmdate('Y-m-d H:i', (int) $id) . ' UTC. ' . on_github($settings, $report) . '</p>'
+        . '<h1>' . e($name) . "</h1><p class=\"small\">Report $number from " . e($app['name']) . ', ' . gmdate('Y-m-d H:i', (int) $id) . ' UTC. ' . on_github($settings, $report, $app) . '</p>'
         . '<h2>What happened</h2><pre>' . e(plain($text, "### What happened\n", '')) . '</pre>'
         . ($contact === '' ? '' : '<h2>Contact</h2><pre>' . e($contact) . '</pre><p class="small">Only you see this. It does not go to GitHub.</p>')
         . ($report['picture'] ? '<h2>Picture</h2><a href="inbox.php?picture=' . e($id) . '"><img src="inbox.php?picture=' . e($id) . '" alt="Picture of the window"></a>'
             . '<p class="small">It does not go to GitHub by itself. Drag it into the issue there if it may be public.</p>' : '')
+        . (isset($report['noRoom']) ? '<p class="small">There was no room for its picture. Delete old reports, and pictures are kept again.</p>' : '')
         . ($details === '' ? '' : '<h2>Technical details</h2><pre class="code">' . e($details) . '</pre>')
-        . '<div class="do">' . (in_array($report['issue'] ?? '', ['refused', 'unclear'], true) ? '<a class="button main" target="_blank" rel="noopener noreferrer" href="' . e(issue_url($title, $text, $rest)) . '">Write the issue yourself</a>' : '')
+        . '<div class="do">' . ($app['repo'] !== null && in_array($report['issue'] ?? '', ['refused', 'unclear'], true) ? '<a class="button main" target="_blank" rel="noopener noreferrer" href="' . e(issue_url($app, $title, $text, $rest)) . '">Write the issue yourself</a>' : '')
+        . (isset($report['held']) && $app['repo'] !== null && $box === 'inbox' ? button('let', 'Let it become an issue', $token, $id, 'main') : '')
         . ($box === 'inbox' ? button('done', 'Done', $token, $id) : button('back', 'Back to the inbox', $token, $id))
         . '<details><summary>Delete</summary>' . button('delete', 'Yes, delete it for good', $token, $id) . '</details></div>');
 }
 
 /** Where a report stands on its way to GitHub. */
-function on_github(array $settings, array $report): string
+function on_github(array $settings, array $report, array $app): string
 {
     $issue = $report['issue'] ?? '';
     // Only what looks like GitHub becomes a link.
     if (preg_match('~^https://github\.com/[\w./-]+$~D', $issue)) {
         return 'It is <a href="' . e($issue) . '" target="_blank" rel="noopener noreferrer">an issue on GitHub</a>.';
     }
-    $list = '<a href="https://github.com/' . e($settings['repo']) . '/issues" target="_blank" rel="noopener noreferrer">Look there</a>';
+    if ($app['repo'] === null) {
+        return 'Its app is not in apps.php any more, so it does not go to GitHub.';
+    }
+    $list = '<a href="https://github.com/' . e($app['repo']) . '/issues" target="_blank" rel="noopener noreferrer">Look there</a>';
     return match (true) {
         $issue === 'refused' => 'GitHub did not take it from the bot.',
         $issue === 'unclear' => "GitHub did not answer when the bot sent it, so it may be an issue or not. $list before you write one yourself.",
         ($report['public'] ?? false) !== true => 'It was promised to stay private, so it does not go to GitHub.',
         $report['box'] === 'archive' => 'It did not go to GitHub before you put it here.',
+        isset($report['held']) => "Its sender has sent more than {$settings['public_per_sender']} today, so it waits for you before it becomes public.",
         (bool) bot($settings['data']) => 'The bot makes an issue out of it by itself.',
         default => 'It becomes an issue as soon as there is <a href="inbox.php?github">a bot</a>.',
     };
@@ -360,16 +402,24 @@ function state(string $token): string
 function show_github(array $settings, string $token): never
 {
     $bot = bot($settings['data']);
-    $repo = e($settings['repo']);
-    $issues = "<a href=\"https://github.com/$repo/issues\" target=\"_blank\" rel=\"noopener noreferrer\">$repo</a>";
     $top = top($settings['data'], 'github', $token);
     if ($bot) {
         // Looks for itself, so that this page is right at once after something was changed on GitHub.
-        [, $trouble] = hour_key($settings, $bot);
-        note_trouble($settings['data'], $bot, $trouble);
-        $said = $trouble ? '<p role="alert">' . e(TROUBLE[$trouble]) . '</p>'
-            : "<p>Reports from Janitor become issues in $issues. " . e($bot['name']) . ' writes them, not you. The contact and the picture stay here.</p>';
-        $let = $trouble === 'install' ? '<p>Choose “Only select repositories” there and then only ' . $repo . '.</p><div class="do"><a class="button main" href="' . e($bot['address']) . '/installations/new">Let it in</a>' : '<div class="do">';
+        [$bot, $whole] = look_at($settings, $bot);
+        $troubles = [];
+        foreach ($whole ? [] : $settings['apps'] as $key => $app) {
+            [, $trouble] = hour_key($settings, $bot, $app['repo']);
+            if (in_array($trouble, WHOLE, true)) {
+                $whole = $trouble;
+                break;
+            }
+            $troubles[$key] = $trouble;
+        }
+        note_troubles($settings['data'], $bot, ['' => $whole] + $troubles);
+        $closed = array_intersect_key($settings['apps'], array_filter($troubles, fn (?string $t) => $t === 'install'));
+        $said = $whole ? '<p role="alert">' . e(TROUBLE[$whole]) . '</p>'
+            : '<p>Every report becomes an issue in the repository of its app. ' . e($bot['name']) . ' writes them, not you. The contact and the picture stay here.</p>' . app_list($settings['apps'], $troubles);
+        $let = !$whole && $closed ? '<p>Choose “Only select repositories” there and also pick ' . e(implode(', ', array_column($closed, 'repo'))) . '.</p><div class="do"><a class="button main" href="' . e($bot['address']) . '/installations/new">Let it in</a>' : '<div class="do">';
         show('GitHub', "$top<h1>GitHub</h1>$said$let" . button('disconnect', 'Disconnect', $token) . '</div>');
     }
     if (!function_exists('openssl_sign')) {
@@ -379,20 +429,34 @@ function show_github(array $settings, string $token): never
     header(str_replace("form-action 'self'", "form-action 'self' https://github.com", POLICY));
     header('Referrer-Policy: strict-origin');
     $inbox = "https://{$_SERVER['HTTP_HOST']}{$_SERVER['SCRIPT_NAME']}";
+    $owner = strtok(reset($settings['apps'])['repo'], '/');
     $wish = json_encode([
-        'name' => 'Janitor Issue Bot',
-        'description' => 'Files the reports that people send from Janitor without a GitHub account.',
-        'url' => "https://github.com/{$settings['repo']}",
+        // GitHub allows 34 letters.
+        'name' => substr($owner, 0, 24) . ' Issue Bot',
+        'description' => 'Files the reports that people send from an app without a GitHub account.',
+        'url' => "https://github.com/$owner",
         'hook_attributes' => ['url' => $inbox, 'active' => false],
         'redirect_url' => $inbox,
         'setup_url' => "$inbox?github",
         'public' => false,
         'default_permissions' => ['issues' => 'write'],
     ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-    show('Make a bot', "$top<h1>Make a bot</h1><p>A bot of your own then writes every new report as a public issue in $issues, under its name and not under yours. The contact and the picture stay here, and so does every report that was promised to stay private.</p>"
-        . '<ol><li>Sign in to GitHub in this browser first. Then click the button, and on GitHub agree to the name or change it.</li><li>GitHub then asks where the bot may write. Choose “Only select repositories” and only ' . $repo . '.</li></ol>'
+    show('Make a bot', "$top<h1>Make a bot</h1><p>A bot of your own then writes every new report as a public issue in the repository of its app, under its name and not under yours. The contact and the picture stay here, and so does every report that was promised to stay private.</p>" . app_list($settings['apps'])
+        . '<ol><li>Sign in to GitHub in this browser first. Then click the button, and on GitHub agree to the name or change it.</li><li>GitHub then asks where the bot may write. Choose “Only select repositories” and then ' . e(implode(', ', array_column($settings['apps'], 'repo'))) . '.</li></ol>'
         . '<p class="small">The bot can do nothing but issues. Its key goes straight from GitHub to this server.</p>'
         . '<form method="post" action="' . NEW_BOT . '?state=' . state($token) . '"><input type="hidden" name="manifest" value="' . e($wish) . '"><button class="main">Make the bot on GitHub</button></form>');
+}
+
+/** Which app goes where, and what is in the way there. */
+function app_list(array $apps, array $troubles = []): string
+{
+    $rows = '';
+    foreach ($apps as $key => ['name' => $name, 'repo' => $repo]) {
+        $trouble = $troubles[$key] ?? null;
+        $rows .= '<li><b>' . e($name) . '</b><a href="https://github.com/' . e($repo) . '/issues" target="_blank" rel="noopener noreferrer">' . e($repo) . '</a>'
+            . ($trouble ? '<span role="alert">' . e(TROUBLE[$trouble]) . '</span>' : '') . '</li>';
+    }
+    return "<ul class=\"apps\">$rows</ul>";
 }
 
 /** The owner has just agreed on GitHub, which now hands over the key of the bot. That works only once. */
@@ -404,7 +468,7 @@ function adopt(array $settings, string $token): never
     }
     [$status, $made] = ask_github($settings, '', "/app-manifests/$code/conversions", []);
     ['client_id' => $id, 'pem' => $key, 'html_url' => $address] = $made + ['client_id' => null, 'pem' => null, 'html_url' => null];
-    if ($status !== 201 || !is_string($id) || !is_string($key) || !is_string($address) || !preg_match('~^https://github\.com/apps/[\w-]+$~D', $address)) {
+    if ($status !== 201 || !is_string($id) || !is_string($key) || !is_address($address)) {
         message('No bot yet', 'GitHub did not hand over the bot. Open the page “GitHub” and try again.', 502);
     }
     $name = is_string($made['name'] ?? null) ? $made['name'] : 'The bot';
@@ -414,22 +478,26 @@ function adopt(array $settings, string $token): never
     exit;
 }
 
-function show_list(string $data, string $box, string $token): never
+function show_list(array $settings, string $box, string $token): never
 {
+    $data = $settings['data'];
     $rows = '';
     foreach (ids("$data/$box") as $id) {
         $report = report($data, $id);
         if ($report) {
             $also = ($report['picture'] ? ', with a picture' : '') . ($report['contact'] === '' ? '' : ', wants an answer');
             $rows .= '<li><a href="inbox.php?id=' . e($id) . '"><b>' . e($report['title'] === '' ? 'No title' : $report['title']) . '</b><span class="small">'
-                . 'Report ' . (int) $report['number'] . ', ' . gmdate('Y-m-d H:i', (int) $id) . " UTC$also</span></a></li>";
+                . 'Report ' . (int) $report['number'] . ' from ' . e(app($settings, $report)['name']) . ', ' . gmdate('Y-m-d H:i', (int) $id) . " UTC$also</span></a></li>";
         }
     }
     $name = $box === 'inbox' ? 'Inbox' : 'Archive';
-    $trouble = bot($data)['trouble'] ?? null;
-    show("$name of Janitor", top($data, $box, $token) . "<h1>$name</h1>"
-        . ($trouble ? '<p role="alert">' . e(TROUBLE[$trouble]) . ' <a href="inbox.php?github">Look at the bot</a></p>' : '')
-        . '<p class="small">After ' . DAYS . ' days a report is deleted by itself.</p>'
+    $alerts = '';
+    foreach (array_intersect_key(bot($data)['troubles'] ?? [], ['' => 0] + $settings['apps']) as $key => $trouble) {
+        $which = $key === '' ? '' : app($settings, ['app' => $key])['name'] . ': ';
+        $alerts .= '<p role="alert">' . e($which . TROUBLE[$trouble]) . ' <a href="inbox.php?github">Look at the bot</a></p>';
+    }
+    show($name, top($data, $box, $token) . "<h1>$name</h1>"
+        . $alerts . '<p class="small">After ' . DAYS . ' days a report is deleted by itself.</p>'
         . ($rows ? "<ul>$rows</ul>" : '<p>Nothing here.</p>'));
 }
 
@@ -451,11 +519,10 @@ function main(): never
         choose_password($post);
     }
     $data = $settings['data'];
-    prepare_session($data);
-    if (!signed_in($settings)) {
+    $token = signed_in($settings);
+    if ($token === null) {
         sign_in($settings, $post);
     }
-    $token = $_SESSION['token'];
     if ($post) {
         // Already signed in, for example in another tab.
         if (given($_POST, 'do') === 'signin') {
@@ -469,8 +536,6 @@ function main(): never
             default => change($data),
         };
     }
-    // Pictures come at the same time as the page, and only one of them can hold the session.
-    session_write_close();
     if (given($_GET, 'picture') !== '') {
         send_picture($data, given($_GET, 'picture'));
     }
@@ -486,7 +551,7 @@ function main(): never
     if (given($_GET, 'id') !== '') {
         show_report($settings, given($_GET, 'id'), $token);
     }
-    show_list($data, given($_GET, 'box') === 'archive' ? 'archive' : 'inbox', $token);
+    show_list($settings, given($_GET, 'box') === 'archive' ? 'archive' : 'inbox', $token);
 }
 
 try {

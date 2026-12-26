@@ -106,12 +106,19 @@ fn an_entry_whose_program_is_gone_goes_and_comes_back() {
     assert!(cabinet.clear_entry(5, &nameless).is_err());
     assert!(pc.world.key.exists(r"hklm64\Probe"));
 
-    cabinet.clear_entry(5, &bare).unwrap();
-    assert!(!pc.world.key.exists(r"hklm64\Probe") && pc.world.key.exists("hklm64"));
-    let kept = cabinet.list(5);
-    assert_eq!((kept.len(), kept[0].kind), (1, Kind::Entry));
-    cabinet.back(5, kept[0].number).unwrap();
-    assert!(pc.world.key.exists(r"hklm64\Probe"));
+    // Its uninstaller is missing, so nothing else will ever take the entry.
+    for bare in [Program { removal: Removal::NoUninstaller, ..bare.clone() }, bare] {
+        cabinet.clear_entry(5, &bare).unwrap();
+        assert!(!pc.world.key.exists(r"hklm64\Probe") && pc.world.key.exists("hklm64"));
+        let kept = cabinet.list(5);
+        assert_eq!((kept.len(), kept[0].kind), (1, Kind::Entry));
+        cabinet.back(5, kept[0].number).unwrap();
+        assert!(pc.world.key.exists(r"hklm64\Probe"));
+    }
+    // Its folder is no leftover while the entry is there.
+    cabinet.remember(5, &pc.gone).unwrap();
+    let missing = Program { removal: Removal::NoUninstaller, ..pc.gone.clone() };
+    assert!(matches!(cabinet.put(5, &pc.gone.id, &pc.mark(true), &[missing]), Err(Error::StillThere)));
 }
 
 #[test]

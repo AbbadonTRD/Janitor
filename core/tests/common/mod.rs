@@ -105,6 +105,10 @@ pub struct FakeFiles {
     pub missing: Vec<char>,
     pub network: Vec<char>,
     pub existing: Vec<&'static str>,
+    /// Made with NSIS.
+    pub nsis: Vec<&'static str>,
+    /// There, but no programs.
+    pub broken: Vec<&'static str>,
 }
 
 impl Files for FakeFiles {
@@ -120,5 +124,15 @@ impl Files for FakeFiles {
         let network = path.starts_with(r"\\") || self.network.iter().any(|l| path.starts_with(*l));
         assert!(!network, "touched {path}");
         self.existing.iter().any(|e| e.eq_ignore_ascii_case(path))
+    }
+
+    fn is_nsis(&self, path: &str) -> bool {
+        assert!(self.exists(path), "read {path}");
+        self.nsis.contains(&path)
+    }
+
+    fn runs(&self, path: &str) -> bool {
+        assert!(self.exists(path), "read {path}");
+        !self.broken.contains(&path)
     }
 }

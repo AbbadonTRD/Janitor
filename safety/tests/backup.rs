@@ -5,6 +5,7 @@ use janitor_safety::backup::{Backups, Error, Report};
 use janitor_safety::leftovers::Group;
 use janitor_safety::tree;
 use std::fs::OpenOptions;
+use std::io::Write;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 
@@ -254,7 +255,7 @@ fn a_locked_file_fails_only_its_program() {
     let probe = probe(&world);
     let other = world.install("hkcu:Second App", "Second App");
     let path = world.write(r"Local\Second App\open.db", "x");
-    let open = OpenOptions::new().write(true).open(&path).unwrap();
+    let open = OpenOptions::new().write(true).share_mode(0).open(&path).unwrap();
     let report = create(&world.backups(), 1, &[other.clone(), probe.clone()]);
     assert_eq!(report.saved, std::slice::from_ref(&probe.id));
     assert_eq!(report.failed, [(other.id.clone(), "locked:open.db".to_string())]);
@@ -263,6 +264,25 @@ fn a_locked_file_fails_only_its_program() {
     assert!(matches!(world.backups().clear_entry(1, &other.id), Err(Error::NoProgram)));
     drop(open);
     all_saved(&world.backups(), 2, &[other]);
+}
+
+/// Services and programs in the tray keep their logs open all the time.
+#[test]
+fn what_is_open_is_saved_as_it_is_right_now() {
+    let world = World::new();
+    let probe = probe(&world);
+    let log = world.write(r"Local\Probe\app.log", "one");
+    let mut open = OpenOptions::new().append(true).open(&log).unwrap();
+    let lock = world.write(r"Local\Probe\lockfile", "");
+    let locked = OpenOptions::new().write(true).share_mode(0).open(&lock).unwrap();
+    // It goes on writing while it is copied.
+    let report = world.backups().create(1, "2026-12-22T10:00:00", std::slice::from_ref(&probe), &mut |_, _, _| open.write_all(b"+").unwrap()).unwrap();
+    assert_eq!(report.failed, []);
+    drop((open, locked));
+    std::fs::write(&log, "new").unwrap();
+    world.backups().restore_settings(1, &probe.id).unwrap();
+    assert!(std::fs::read_to_string(&log).unwrap().starts_with("one+"));
+    assert_eq!(std::fs::read(&lock).unwrap(), b"");
 }
 
 #[test]

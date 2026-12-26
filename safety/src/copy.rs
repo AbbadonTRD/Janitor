@@ -13,7 +13,10 @@ use windows::Win32::Security::{GetFileSecurityW, DACL_SECURITY_INFORMATION, PSEC
 use windows::Win32::Storage::FileSystem::*;
 
 /// Folders with these names hold only what a program can make again.
-const CACHES: [&str; 7] = ["cache", "code cache", "gpucache", "dawncache", "shadercache", "crashpad", "logs"];
+const CACHES: [&str; 11] = [
+    "cache", "code cache", "gpucache", "dawncache", "shadercache", "crashpad", "logs",
+    "grshadercache", "graphitedawncache", "dawngraphitecache", "dawnwebgpucache",
+];
 
 /// Why something could not be copied. Files are named without their folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,26 +66,30 @@ fn name(path: &Path) -> String {
 /// Stops at a program that runs from here, or a library one has loaded. Windows would rename their folder all
 /// the same, it only refuses to open such a file for writing. Nothing is written.
 pub(crate) fn nothing_runs(path: &Path) -> Result<(), Fault> {
-    let is_program = |path: &str| {
-        let ending = path.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_lowercase());
-        ["exe", "dll", "scr", "com", "node", "pyd", "ocx"].contains(&ending.as_str())
-    };
     // What cannot be listed cannot be moved either, and that says so itself.
     let files = match list_all(path) {
         Ok(all) if path.is_dir() => all.items.iter().filter(|i| !i.folder).map(|i| path.join(&i.path)).collect(),
         _ => vec![path.to_path_buf()],
     };
-    for file in files.iter().filter(|f| is_program(&f.to_string_lossy())) {
-        let busy = || {
-            let open = OpenOptions::new().write(true).share_mode(7).open(long(file));
-            matches!(open.map_err(|e| code(&e)), Err(Some(ERROR_SHARING_VIOLATION | ERROR_USER_MAPPED_FILE)))
-        };
-        // Virus scanners like to look at a file for a moment.
-        if (0..5).all(|k| busy() && (k == 4 || { std::thread::sleep(Duration::from_millis(100)); true })) {
-            return Err(Fault::Locked(name(file)));
-        }
+    match files.iter().find(|f| is_program(f) && is_busy(f)) {
+        Some(file) => Err(Fault::Locked(name(file))),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// Whether others can run or load it, going by its name.
+pub(crate) fn is_program(file: &Path) -> bool {
+    let ending = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    ["exe", "dll", "scr", "com", "node", "pyd", "ocx"].contains(&ending.as_str())
+}
+
+/// Whether somebody has it open so that it cannot be written, and not just for a moment as virus scanners do.
+pub(crate) fn is_busy(file: &Path) -> bool {
+    let busy = || {
+        let open = OpenOptions::new().write(true).share_mode(7).open(long(file));
+        matches!(open.map_err(|e| code(&e)), Err(Some(ERROR_SHARING_VIOLATION | ERROR_USER_MAPPED_FILE)))
+    };
+    (0..5).all(|k| busy() && (k == 4 || { std::thread::sleep(Duration::from_millis(100)); true }))
 }
 
 /// What lies in a folder.
@@ -185,24 +192,34 @@ fn look(top: &Path, caches: &[&str]) -> Result<Listing, Fault> {
 }
 
 /// Copies everything in the listing into a new folder. Returns the items with their checksums. `copied` gets the
-/// bytes as they are written.
+/// bytes as they are written. `live` also takes what others are writing to, as it is right now.
 pub(crate) fn save(
     top: &Path,
     listing: &Listing,
     to: &Path,
+    live: bool,
     copied: &mut dyn FnMut(u64),
 ) -> Result<Vec<Item>, Fault> {
     std::fs::create_dir(long(to)).map_err(|e| Fault::writing(to, e))?;
-    let copy = |item: &Item| {
+    let mut copy = |item: &Item| {
         let target = to.join(&item.path);
         if item.folder {
             std::fs::create_dir(long(&target)).map_err(|e| Fault::writing(&target, e))?;
-            return Ok(item.clone());
+            return Ok(Some(item.clone()));
         }
-        let done = file(&top.join(&item.path), &target, None, copied)?;
-        Ok(Item { path: item.path.clone(), ..done })
+        let from = top.join(&item.path);
+        match file(&from, &target, None, live, copied) {
+            Ok(done) => Ok(Some(Item { path: item.path.clone(), ..done })),
+            // Nobody may even look into some marks of a running program, and there is nothing in them.
+            Err(Fault::Locked(_)) if live && item.size == 0 => {
+                File::create_new(long(&target)).map_err(|e| Fault::writing(&target, e))?;
+                Ok(Some(Item { sha256: format!("{:x}", Sha256::digest([])), ..item.clone() }))
+            }
+            Err(Fault::Changed(_)) if live && std::fs::symlink_metadata(long(&from)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) => Ok(None),
+            Err(fault) => Err(fault),
+        }
     };
-    listing.items.iter().map(copy).collect()
+    listing.items.iter().filter_map(|item| copy(item).transpose()).collect()
 }
 
 /// The way back, with times and attributes. `like` is a folder whose access rights the new one gets.
@@ -214,7 +231,7 @@ pub(crate) fn put_back(from: &Path, items: &[Item], to: &Path, like: Option<&Pat
             create_folder(&target, like.map(|l| l.join(&item.path)).as_deref())?;
             continue;
         }
-        let done = file(&from.join(&item.path), &target, Some(item.modified), &mut |_| {})?;
+        let done = file(&from.join(&item.path), &target, Some(item.modified), false, &mut |_| {})?;
         if (done.size, &done.sha256) != (item.size, &item.sha256) {
             return Err(Fault::Unreadable(format!("{}: damaged", name(&target))));
         }
@@ -237,19 +254,21 @@ pub(crate) fn put_back(from: &Path, items: &[Item], to: &Path, like: Option<&Pat
     Ok(())
 }
 
-/// Copies one file into a new one and reads the copy again. While it is open, nobody can write to the source.
-fn file(from: &Path, to: &Path, modified: Option<u64>, copied: &mut dyn FnMut(u64)) -> Result<Item, Fault> {
+/// Copies one file into a new one and reads the copy again. While it is open, nobody can write to the source, except
+/// if it is `live`. Then as much is copied as there was at the beginning.
+fn file(from: &Path, to: &Path, modified: Option<u64>, live: bool, copied: &mut dyn FnMut(u64)) -> Result<Item, Fault> {
     let reading = |e| Fault::reading(from, e);
     let writing = |e| Fault::writing(to, e);
-    let mut source = open_source(from).map_err(reading)?;
+    let source = open_source(from, live).map_err(reading)?;
     let before = source.metadata().map_err(reading)?;
     if is_link(before.file_attributes()) || !same(&final_path(&source).map_err(reading)?, from) {
         return Err(Fault::Changed(name(from)));
     }
+    let mut data = (&source).take(if live { before.file_size() } else { u64::MAX });
     let mut target = File::create_new(long(to)).map_err(writing)?;
     let (mut hash, mut size, mut buffer) = (Sha256::new(), 0, vec![0; 256 * 1024]);
     loop {
-        let length = source.read(&mut buffer).map_err(reading)?;
+        let length = data.read(&mut buffer).map_err(reading)?;
         if length == 0 {
             break;
         }
@@ -267,7 +286,7 @@ fn file(from: &Path, to: &Path, modified: Option<u64>, copied: &mut dyn FnMut(u6
     drop(target);
     let sha256 = format!("{:x}", hash.finalize());
     let after = source.metadata().map_err(reading)?;
-    if size != after.file_size() || before.last_write_time() != after.last_write_time() {
+    if !live && (size != after.file_size() || before.last_write_time() != after.last_write_time()) {
         return Err(Fault::Changed(name(from)));
     }
     if checksum(to).map_err(writing)? != (size, sha256.clone()) {
@@ -284,9 +303,10 @@ fn file(from: &Path, to: &Path, modified: Option<u64>, copied: &mut dyn FnMut(u6
 }
 
 /// Waits a moment if a virus scanner looks at the file.
-fn open_source(path: &Path) -> io::Result<File> {
+fn open_source(path: &Path, live: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
-    options.read(true).share_mode(FILE_SHARE_READ.0);
+    let share = if live { FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE } else { FILE_SHARE_READ };
+    options.read(true).share_mode(share.0);
     options.custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN).0);
     for _ in 0..3 {
         match options.open(long(path)) {
@@ -363,7 +383,7 @@ mod tests {
         let mut link = std::process::Command::new("cmd");
         let done = link.args(["/c", "mklink", "/J"]).arg(base.join(r"App\Sub")).arg(base.join("Victim")).output().unwrap();
         assert!(done.status.success());
-        let copied = save(&base.join("App"), &listing, &base.join("copy"), &mut |_| {});
+        let copied = save(&base.join("App"), &listing, &base.join("copy"), false, &mut |_| {});
         assert_eq!(copied, Err(Fault::Changed("a.txt".into())));
         assert!(!base.join(r"copy\Sub\a.txt").exists());
         assert_eq!(listing.difference(&list(&base.join("App")).unwrap()), Some("Sub".into()));
@@ -387,7 +407,7 @@ mod tests {
         let (_temp, base) = world();
         std::fs::create_dir(base.join("App")).unwrap();
         std::fs::write(base.join(r"App\a.txt"), "one").unwrap();
-        let items = save(&base.join("App"), &list(&base.join("App")).unwrap(), &base.join("copy"), &mut |_| {}).unwrap();
+        let items = save(&base.join("App"), &list(&base.join("App")).unwrap(), &base.join("copy"), false, &mut |_| {}).unwrap();
         std::fs::write(base.join(r"copy\a.txt"), "two").unwrap();
         assert!(matches!(put_back(&base.join("copy"), &items, &base.join("back"), None), Err(Fault::Unreadable(_))));
     }
@@ -402,7 +422,7 @@ mod tests {
                 assert_eq!(file.metadata().unwrap().last_write_time(), time);
             }
             drop(file);
-            super::file(&base.join("a"), &base.join("b"), Some(0), &mut |_| {}).unwrap();
+            super::file(&base.join("a"), &base.join("b"), Some(0), false, &mut |_| {}).unwrap();
         }
     }
 

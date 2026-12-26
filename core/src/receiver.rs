@@ -19,9 +19,13 @@ fn secure(address: Option<&str>) -> Option<&str> {
     address.filter(|a| a.starts_with("https://"))
 }
 
+/// The name of this app in reports/apps.php. The receiver takes reports from several apps, and this says whose it is.
+pub const APP: &str = "janitor";
+
 /// Everything that leaves this PC, and nothing else does.
 #[derive(Serialize)]
 pub struct Letter {
+    pub app: &'static str,
     pub title: String,
     pub text: String,
     pub rest: String,
@@ -84,6 +88,7 @@ mod tests {
 
     fn letter() -> Letter {
         Letter {
+            app: APP,
             title: "Die Liste bleibt leer & \"weiss\"".into(),
             text: format!("### What happened\nDie Liste bleibt leer.\n<b>1 + 1</b> 100 % 😀\\\n{}", "Ä b\n".repeat(900)),
             rest: "\n\n### Technical details\n```\nJanitor 0.3.0, installed\nWindows 11 25H2 (26300.1)\n```\n".into(),
@@ -119,7 +124,8 @@ mod tests {
     fn what_is_empty_is_not_even_named() {
         let plain = Letter { contact: String::new(), picture: None, ..letter() };
         let sent = serde_json::to_value(&plain).unwrap();
-        assert_eq!(sent.as_object().unwrap().keys().collect::<Vec<_>>(), ["public", "rest", "text", "title"]);
+        assert_eq!(sent["app"], "janitor");
+        assert_eq!(sent.as_object().unwrap().keys().collect::<Vec<_>>(), ["app", "public", "rest", "text", "title"]);
     }
 
     #[test]

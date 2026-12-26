@@ -7,7 +7,7 @@ use crate::leftovers::{self, Find, Traces};
 use crate::search::Places;
 use crate::shelf::{Kept, Shelf};
 use crate::tree;
-use janitor_core::model::{Program, ProgramId, Removal, Root};
+use janitor_core::model::{Program, ProgramId, Root};
 use janitor_core::registry::{Branch, Roots};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -91,7 +91,7 @@ impl Cabinet {
         if backup <= 0 || !tree::is_name(&now.id.name) {
             return Err(Error::Invalid(now.id.to_string()));
         }
-        if now.removal != Removal::EntryOnly {
+        if !now.removal.is_bare() {
             return Err(Error::StillThere);
         }
         let path = format!(r"{}\{}", branch.path, now.id.name);

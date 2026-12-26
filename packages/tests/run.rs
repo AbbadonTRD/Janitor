@@ -17,10 +17,12 @@ fn package(id: &str, scope: Scope) -> Package {
         to: Some("2".into()),
         scope,
         location: None,
+        shown: false,
     }
 }
 
-struct Ended(Option<u32>, bool);
+/// The code, whether Janitor ended it, and how far it is.
+struct Ended(Option<u32>, bool, Option<Live>);
 
 impl Job for Ended {
     fn look(&mut self) -> Look {
@@ -39,6 +41,9 @@ impl Job for Ended {
     fn end(&mut self) {
         self.1 = true;
     }
+    fn live(&self) -> Option<Live> {
+        self.2
+    }
 }
 
 #[derive(Default)]
@@ -53,13 +58,25 @@ struct Fake {
     lies: bool,
     /// Programs that use its files.
     holders: Vec<String>,
+    /// Moving the files of others out of the way works.
+    frees: bool,
+    freed: RefCell<Vec<bool>>,
+    /// The list of winget can be loaded again.
+    refreshes: bool,
+    /// It is open itself.
+    open: bool,
+    /// It is open from the first try on.
+    opens: bool,
+    /// The first installer takes the old version away.
+    loses: bool,
+    live: Option<Live>,
 }
 
 impl World for Fake {
     fn start(&self, attempt: &Attempt) -> Result<Box<dyn Job>, StartError> {
         self.lines.borrow_mut().push(attempt.arguments.into());
         self.sides.borrow_mut().push(attempt.administrator);
-        Ok(Box::new(Ended(self.codes.borrow_mut().remove(0), false)))
+        Ok(Box::new(Ended(self.codes.borrow_mut().remove(0), false, self.live)))
     }
     fn has_helper(&self) -> bool {
         self.helper
@@ -67,6 +84,20 @@ impl World for Fake {
     fn holders(&self, package: &Package) -> Vec<String> {
         assert_eq!(package.id, "A.A");
         self.holders.clone()
+    }
+    fn free(&self, _: &Package, administrator: bool) -> bool {
+        self.freed.borrow_mut().push(administrator);
+        self.frees
+    }
+    fn runs(&self, _: &Package) -> bool {
+        self.open || self.opens && !self.lines.borrow().is_empty()
+    }
+    fn gone(&self, _: &Package) -> bool {
+        self.loses
+    }
+    fn refresh(&self) -> Option<Box<dyn Job>> {
+        self.lines.borrow_mut().push("refresh".into());
+        self.refreshes.then(|| Box::new(Ended(Some(0), false, None)) as Box<dyn Job>)
     }
     fn look(&self, _: &str) -> Result<(Option<String>, Option<String>), String> {
         Ok(if self.lies {
@@ -114,6 +145,47 @@ fn go_as(kind: RunKind, world: &Fake, packages: &[Package], mut each: impl FnMut
 
 fn result(run: &Run) -> (ItemState, Option<&str>) {
     (run.items[0].state, run.items[0].note.as_deref())
+}
+
+/// Moving its files aside would leave half of it old. What helps is to close it.
+#[test]
+fn a_program_that_is_open_itself_is_named_as_the_reason() {
+    // The code stays, in case that was not the reason after all.
+    let world = Fake { open: true, frees: true, holders: vec!["A".into()], ..fake(&[0x8A150006]) };
+    assert_eq!(result(&go(&world, &[package("A.A", Scope::User)], |_| None)), (ItemState::Failed, Some("open:8A150006")));
+    assert!(world.freed.borrow().is_empty());
+    // winget says it is done, but Windows only changes a packaged app once nobody uses it.
+    let world = Fake { open: true, lies: true, ..fake(&[0]) };
+    assert_eq!(result(&go(&world, &[package("A.A", Scope::User)], |_| None)), (ItemState::Failed, Some("open:0")));
+    // Another reason stays the reason.
+    let world = Fake { open: true, ..fake(&[0x8A150002]) };
+    assert!(!result(&go(&world, &[package("A.A", Scope::User)], |_| None)).1.unwrap().starts_with("open"));
+    // An installer that starts it before it fails was not kept from working by it.
+    let world = Fake { opens: true, ..fake(&[0x8A150006]) };
+    assert_eq!(result(&go(&world, &[package("A.A", Scope::User)], |_| None)).1, Some("installer"));
+}
+
+#[test]
+fn an_update_that_lost_the_old_version_installs_the_new_one() {
+    let one = [package("A.A", Scope::Machine)];
+    let world = Fake { loses: true, helper: true, ..fake(&[0x8A150006, 0]) };
+    let mut told = Vec::new();
+    let run = go(&world, &one, |run| {
+        told.extend(run.items[0].note.clone());
+        None
+    });
+    assert_eq!(result(&run), (ItemState::Done, None));
+    let lines = world.lines.borrow();
+    assert!(lines[0].starts_with("upgrade --id A.A ") && lines[1].starts_with("install --id A.A "), "{lines:?}");
+    assert_eq!(*world.sides.borrow(), [true, true]);
+    assert!(told.contains(&"instead".to_string()));
+    // If that fails too, it says that nothing is there any more.
+    let world = Fake { loses: true, ..fake(&[0x8A150006, 0x8A150006]) };
+    assert_eq!(result(&go(&world, &one, |_| None)), (ItemState::Failed, Some("oldGone")));
+    // Somebody who ends it does not get it installed again.
+    let world = Fake { loses: true, codes: RefCell::new(vec![None]), ..Default::default() };
+    let run = go(&world, &one, |run| run.guide.as_ref().map(|_| Answer::EndAndGoOn));
+    assert_eq!((result(&run).0, world.lines.borrow().len()), (ItemState::Failed, 1));
 }
 
 fn fake(codes: &[u32]) -> Fake {
@@ -305,14 +377,155 @@ fn an_installer_that_cannot_be_ended_is_told() {
     assert_eq!(result(&run), (ItemState::Skipped, Some("goesOn")));
 }
 
+/// The maker often puts a new file at the old address, and the list learns about it a little later. So a
+/// fresh list gets one more try. The file is checked every time, nothing ever goes around that.
 #[test]
-fn a_wrong_file_is_never_tried_again() {
-    let world = fake(&[0x8A15_0011; 3]);
-    assert_eq!(
-        result(&go(&world, &[package("A.A", Scope::User)], |_| None)),
-        (ItemState::Failed, Some("hash"))
-    );
+fn a_wrong_file_gets_one_more_try_with_a_fresh_list() {
+    let p = [package("A.A", Scope::User)];
+    let world = Fake { refreshes: true, ..fake(&[0x8A15_0011; 5]) };
+    assert_eq!(result(&go(&world, &p, |_| None)), (ItemState::Failed, Some("hash")));
+    let lines = world.lines.borrow();
+    assert!(lines.len() == 3 && lines[1] == "refresh" && lines[0] == lines[2], "{lines:?}");
+    assert!(lines.iter().all(|l| !l.contains("hash") && !l.contains("force")));
+
+    let world = Fake { refreshes: true, ..fake(&[0x8A15_0011, 0]) };
+    assert_eq!(result(&go(&world, &p, |_| None)), (ItemState::Done, None));
+}
+
+/// The network goes away for a moment, or the server of the maker has a bad minute.
+#[test]
+fn a_download_that_breaks_off_is_tried_again() {
+    let p = [package("A.A", Scope::User)];
+    let codes = [0x8A15_0008, 0x8A15_002E, 0x8A15_006D, 0x8A15_0086, 0x8A15_0107, 0x8007_2EE7, 0x8007_2EFD, 0x8019_01F7];
+    for code in codes {
+        let world = fake(&[code, code, 0]);
+        let mut said = Vec::new();
+        let run = go(&world, &p, |run| {
+            said.extend(run.items[0].note.clone());
+            None
+        });
+        assert_eq!(result(&run), (ItemState::Done, None), "{code:X}");
+        assert!(said.iter().any(|n| n == "again"), "{code:X} {said:?}");
+        // It ends some time.
+        let world = fake(&[code; 9]);
+        assert_eq!(result(&go(&world, &p, |_| None)), (ItemState::Failed, Some("offline")), "{code:X}");
+        assert_eq!(world.lines.borrow().len(), 4, "{code:X}");
+    }
+}
+
+/// Without its list winget finds nothing at all.
+#[test]
+fn a_broken_list_is_loaded_again() {
+    let p = [package("A.A", Scope::User)];
+    for code in [0x8A15_000B, 0x8A15_000F, 0x8A15_003B, 0x8A15_003F, 0x8A15_0044, 0x8A15_0045, 0x8A15_004B] {
+        let world = Fake { refreshes: true, ..fake(&[code, 0]) };
+        assert_eq!(result(&go(&world, &p, |_| None)), (ItemState::Done, None), "{code:X}");
+        assert_eq!(world.lines.borrow()[1], "refresh");
+        let world = Fake { refreshes: true, ..fake(&[code; 9]) };
+        assert_eq!(result(&go(&world, &p, |_| None)), (ItemState::Failed, Some("source")), "{code:X}");
+        assert_eq!(world.lines.borrow().len(), 3);
+    }
+}
+
+/// OBS puts files into games and launchers. Its installer gives up as long as one of them is open.
+#[test]
+fn files_that_others_hold_are_moved_away_once() {
+    let held = || vec!["Riot Client".to_string()];
+    for (code, scope, helper, side) in [(0x8A15_0006, Scope::Machine, true, true), (1603, Scope::User, true, false), (0x8A15_0101, Scope::Machine, false, false)] {
+        let p = [package("A.A", scope)];
+        let world = Fake { frees: true, helper, holders: held(), ..fake(&[code, 0]) };
+        let mut said = Vec::new();
+        let run = go(&world, &p, |run| {
+            said.extend(run.items[0].note.clone());
+            None
+        });
+        assert_eq!(result(&run), (ItemState::Done, None), "{code:X}");
+        assert_eq!(*world.freed.borrow(), [side], "{code:X}");
+        assert!(said.iter().any(|n| n == "freeing"), "{said:?}");
+        // Still no: then it says who it is, as before.
+        let world = Fake { frees: true, helper, holders: held(), ..fake(&[code; 9]) };
+        assert!(result(&go(&world, &p, |_| None)).1.unwrap_or_default().ends_with(":Riot Client"));
+        assert_eq!((world.lines.borrow().len(), world.freed.borrow().len()), (2, 1));
+    }
+    // Nobody has them open, or it cannot be done: no second try for nothing.
+    let world = fake(&[0x8A15_0006; 9]);
+    assert_eq!(result(&go(&world, &[package("A.A", Scope::User)], |_| None)), (ItemState::Failed, Some("installer")));
     assert_eq!(world.lines.borrow().len(), 1);
+    // Another reason stays the reason.
+    let world = Fake { frees: true, ..fake(&[0x8A15_0105; 9]) };
+    go(&world, &[package("A.A", Scope::User)], |_| None);
+    assert!(world.freed.borrow().is_empty());
+}
+
+#[test]
+fn all_ways_out_together_end_too() {
+    let codes = [1618, 0x8A15_0008, 0x8A15_0011, 0x8A15_0006, 0x8A15_0104, 0x8A15_0008, 1618, 0x8A15_0008, 0x8A15_0008, 1618, 0x8A15_0011];
+    let world = Fake { frees: true, refreshes: true, ..fake(&codes) };
+    let run = go(&world, &[package("A.A", Scope::User)], |_| None);
+    assert_eq!(run.items[0].state, ItemState::Failed);
+    assert!(world.lines.borrow().len() <= 12);
+}
+
+/// What was tried last must not stand there while the next try is already going on.
+#[test]
+fn a_way_out_is_told_only_while_it_lasts() {
+    let world = fake(&[1618, 0x8A15_0008, 0]);
+    let mut said = Vec::new();
+    go(&world, &[package("A.A", Scope::User)], |run| {
+        if run.items[0].state == ItemState::Running && said.last() != Some(&run.items[0].note) {
+            said.push(run.items[0].note.clone());
+        }
+        None
+    });
+    let text = |t: &str| Some(t.to_string());
+    assert_eq!(said, [None, text("busy"), None, text("again"), None]);
+}
+
+/// winget says so when somebody was faster. Looking still decides.
+#[test]
+fn what_is_there_already_is_no_failure() {
+    let p = [package("A.A", Scope::User)];
+    assert_eq!(result(&go_as(RunKind::Install, &fake(&[0x8A15_0061]), &p, |_| None)), (ItemState::Done, None));
+    let world = Fake { lies: true, ..fake(&[0x8A15_0061]) };
+    assert_eq!(result(&go(&world, &p, |_| None)), (ItemState::Failed, Some("noEffect")));
+}
+
+/// The way it was installed has changed, or its maker wants the old one gone first.
+/// Installing it again helps nobody who does not have it yet.
+#[test]
+fn a_new_app_without_a_fitting_installer_does_not_run_here() {
+    for code in [0x8A15_002B, 0x8A15_0010] {
+        let world = Fake { codes: RefCell::new(vec![Some(code), Some(code)]), ..Default::default() };
+        let run = go_as(RunKind::Install, &world, &[package("A.A", Scope::User)], |_| None);
+        assert_eq!(result(&run), (ItemState::Failed, Some("notForThisPc")), "{code:X}");
+    }
+}
+
+#[test]
+fn some_only_work_without_the_old_version() {
+    for code in [0x8A15_008E, 0x8A15_0114] {
+        assert_eq!(result(&go(&fake(&[code; 3]), &[package("A.A", Scope::User)], |_| None)), (ItemState::Failed, Some("reinstall")), "{code:X}");
+    }
+}
+
+/// The last way out: the person sees the installer itself and can answer it.
+#[test]
+fn an_installer_can_be_shown() {
+    let p = [Package { shown: true, ..package("A.A", Scope::Machine) }];
+    let line = arguments(RunKind::Update, &p[0], true).unwrap();
+    assert!(line.contains(" --interactive ") && !line.contains("silent") && !line.contains("disable-interactivity"), "{line}");
+    // It asks Windows itself. Through the helper that would be a second question.
+    assert!(!for_helper(&p[0]));
+    let live = Some(Live { step: Step::Installing, done_kb: 0, total_kb: 0 });
+    let world = Fake { helper: true, live, codes: RefCell::new(vec![None]), ..Default::default() };
+    let mut guide = None;
+    go(&world, &p, |run| {
+        guide = guide.take().or(run.guide.clone());
+        run.guide.is_some().then_some(Answer::EndAndGoOn)
+    });
+    let guide = guide.unwrap();
+    assert!(!guide.quiet && guide.vendor == "A.A", "{guide:?}");
+    assert_eq!(*world.sides.borrow(), [false]);
 }
 
 #[test]

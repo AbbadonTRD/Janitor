@@ -1,19 +1,21 @@
 //! What the helper really does. It looks everything up itself, right before it starts it.
 
+use crate::free::{free, shared_folder};
 use crate::order::{program_id, Because, Keeping, Refusal};
 use crate::serve::Work;
-use crate::{msi, place, point, trust};
+use crate::{msi, place, point, screen, trust};
 use janitor_core::location::is_inside;
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Program, ProgramId};
 use janitor_core::registry::Roots;
-use janitor_core::run::{Live, RestorePoint, RunKind, Step as Doing};
+use janitor_core::run::{Live, RestorePoint, RunKind};
 use janitor_packages::catalog::Scope;
 use janitor_packages::run::{arguments, Package};
+use janitor_packages::window::{begun, shown, NOTHING_YET};
 use janitor_removal::flow::{Job, State};
-use janitor_removal::plan::{full_path, needs_administrator, step, Step};
+use janitor_removal::plan::{by_hand, full_path, needs_administrator, step, Step};
 use janitor_removal::process::{Look, StartError, Tree};
-use janitor_removal::system::{state, system_folder};
+use janitor_removal::system::{closely, state, system_folder};
 use janitor_safety::backup::Error;
 use janitor_safety::cabinet::Cabinet;
 use janitor_safety::guard::Held;
@@ -45,15 +47,26 @@ fn safe(file: &Path, arguments: String, hidden: bool) -> Result<Command, Refusal
 
 /// How the helper removes a program. `NotMine` for everything the app has to do without these rights.
 pub fn command(p: &Program) -> Result<Command, Refusal> {
+    checked(p, step(p).map_err(|_| Refusal::NotMine(Because::Entry))?)
+}
+
+/// How it removes the same program with the window of its maker, after it did not go without one.
+pub fn window(p: &Program) -> Result<Command, Refusal> {
+    let first = step(p).map_err(|_| Refusal::NotMine(Because::Entry))?;
+    checked(p, by_hand(p, &first).ok_or(Refusal::NotMine(Because::Entry))?)
+}
+
+fn checked(p: &Program, step: Step) -> Result<Command, Refusal> {
     if !needs_administrator(p) {
         return Err(Refusal::NotMine(Because::NoNeed));
     }
     let system = system_folder();
-    match step(p).map_err(|_| Refusal::NotMine(Because::Entry))? {
-        Step::Msi { product } => {
+    let silent = !step.has_window();
+    match step {
+        Step::Msi { product } | Step::MsiWindow { product } => {
             let package = msi::package(&product).ok_or(Refusal::NotMine(Because::Package))?;
-            let line = format!("/x {product} /qn /norestart");
-            let mut command = safe(&Path::new(&system).join("msiexec.exe"), line, true)?;
+            let line = format!("/x {product}{}", if silent { " /qn /norestart" } else { "" });
+            let mut command = safe(&Path::new(&system).join("msiexec.exe"), line, silent)?;
             command._held.push(package);
             Ok(command)
         }
@@ -112,10 +125,10 @@ pub fn winget_file() -> Option<PathBuf> {
 
 /// This PC.
 pub struct Machine {
-    /// Only administrators can change it. Whatever starts here unpacks itself there.
-    pub temp: PathBuf,
     /// The folder of Janitor itself. What it keeps for the whole PC lies there too.
     pub home: PathBuf,
+    /// The temp folder of this helper, spelled out.
+    pub temp: PathBuf,
 }
 
 fn started(result: Result<Tree, StartError>) -> Result<Tree, Refusal> {
@@ -125,15 +138,23 @@ fn started(result: Result<Tree, StartError>) -> Result<Tree, Refusal> {
     })
 }
 
+fn start(id: &ProgramId, way: fn(&Program) -> Result<Command, Refusal>) -> Result<Box<dyn Job>, Refusal> {
+    let program = match closely(&Context::system(), id) {
+        State::There(program) => program,
+        State::Gone => return Err(Refusal::Gone),
+        State::Unknown => return Err(Refusal::NotMine(Because::Entry)),
+    };
+    let command = way(&program)?;
+    Ok(Box::new(started(Tree::start(&command.file, &command.arguments, command.hidden))?))
+}
+
 impl Work for Machine {
     fn remove(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal> {
-        let program = match state(&Context::system(), id) {
-            State::There(program) => program,
-            State::Gone => return Err(Refusal::Gone),
-            State::Unknown => return Err(Refusal::NotMine(Because::Entry)),
-        };
-        let command = command(&program)?;
-        Ok(Box::new(started(Tree::start(&command.file, &command.arguments, command.hidden))?))
+        start(id, command)
+    }
+
+    fn window(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal> {
+        start(id, window)
     }
 
     fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
@@ -144,10 +165,16 @@ impl Work for Machine {
         self.winget(RunKind::Install, id)
     }
 
+    fn free(&self, id: &ProgramId) -> bool {
+        let State::There(program) = state(&Context::system(), id) else { return false };
+        // The folder of the helper itself. Only administrators get in there, and the next helper sweeps it.
+        free(&program, &scan(&Context::system()).programs, &shared_folder(), &self.temp)
+    }
+
     fn keep(&self, backup: i64, what: &Keeping) -> Result<(), String> {
         let folder = place::kept(&self.home).map_err(|_| "unreadable")?;
         let cabinet = Cabinet::new(folder.path().into(), Places::system(), Roots::system());
-        let there = |id: &str| match program_id(id).map(|id| state(&Context::system(), &id)) {
+        let there = |id: &str| match program_id(id).map(|id| closely(&Context::system(), &id)) {
             Some(State::There(program)) => Ok(*program),
             _ => Err("gone".to_string()),
         };
@@ -175,7 +202,7 @@ impl Machine {
         let settings = winget_settings()?;
         let command = safe(&winget_file().ok_or(Refusal::NotMine(Because::NoWinget))?, line, true)?;
         let tree = started(Tree::start(&command.file, &command.arguments, true))?;
-        Ok(Box::new(Winget { tree, before: size(&self.temp), temp: self.temp.clone(), _settings: settings }))
+        Ok(Box::new(Winget { tree, _settings: settings }))
     }
 }
 
@@ -211,15 +238,13 @@ pub fn winget_removal(product: &str) -> String {
 /// itself, and run its command. Nobody sees the window, so it must never ask there.
 pub fn winget_line(kind: RunKind, id: &str) -> Option<String> {
     let package =
-        Package { id: id.into(), name: String::new(), from: None, to: None, scope: Scope::Machine, location: None };
+        Package { id: id.into(), name: String::new(), from: None, to: None, scope: Scope::Machine, location: None, shown: false };
     arguments(kind, &package, true)
 }
 
-/// winget without a window. Its numbers are out of sight, but what it does shows from outside.
+/// winget without a window. Nobody sees its numbers, but they stand there.
 struct Winget {
     tree: Tree,
-    temp: PathBuf,
-    before: u64,
     _settings: Option<File>,
 }
 
@@ -237,19 +262,7 @@ impl Job for Winget {
         self.tree.end()
     }
     fn live(&self) -> Option<Live> {
-        let done_kb = size(&self.temp).saturating_sub(self.before) / 1024;
-        let step = match () {
-            _ if self.tree.works_for("winget.exe") => Doing::Installing,
-            _ if done_kb > 0 => Doing::Downloading,
-            _ => Doing::Preparing,
-        };
-        Some(Live { step, done_kb, total_kb: 0 })
+        let live = screen::read(self.tree.id()).map_or(NOTHING_YET, |text| shown(&text));
+        Some(begun(live, || self.tree.works_for("winget.exe")))
     }
-}
-
-/// Of all files in a folder. Follows no links.
-fn size(folder: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(folder) else { return 0 };
-    let each = entries.flatten().filter_map(|e| Some((e.path(), e.metadata().ok()?)));
-    each.map(|(path, data)| if data.is_dir() { size(&path) } else { data.len() }).sum()
 }

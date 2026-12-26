@@ -35,12 +35,14 @@ export class Pace {
   }
 }
 
-/** Where the bar has a joint: after the backup and after every program. */
-export function joints(run: Run): number[] {
+/** The part of the bar that belongs to what has its turn. Null if that is all of it, or nobody has one. */
+export function turn(run: Run): { from: number; to: number } | null {
   const count = run.items.length;
-  if (count > 12) return [];
-  const begin = isPackage(run.kind) ? 0 : BACKUP;
-  return Array.from({ length: count }, (_, i) => begin + ((1 - begin) * i) / count).filter((at) => at > 0);
+  const saves = isPackage(run.kind) ? 0 : BACKUP;
+  if (run.phase === 'backup') return { from: 0, to: saves };
+  if (run.phase !== 'working' || run.current === null || (count === 1 && !saves)) return null;
+  const at = (i: number) => saves + ((1 - saves) * i) / count;
+  return { from: at(run.current), to: at(run.current + 1) };
 }
 
 /** Fast at first, then slower and slower. Never arrives, only the end of the step does that. */

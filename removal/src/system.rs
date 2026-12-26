@@ -1,9 +1,10 @@
 //! The real PC behind a run, with the rights this process has.
 
 use crate::flow::{Job, State, World};
-use crate::plan::{full_path, needs_administrator, Step};
+use crate::plan::{self, full_path, needs_administrator, Step};
+use crate::preview::wants_rights;
 use crate::process::{Look, StartError, Tree};
-use janitor_core::classify::classify;
+use janitor_core::classify::{classify, look_inside};
 use janitor_core::location::{clean, is_program_folder};
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Program, ProgramId, Root};
@@ -15,7 +16,7 @@ use windows::core::{h, HRESULT, HSTRING, PCWSTR};
 use windows::ApplicationModel::Package;
 use windows_future::{AsyncStatus, IAsyncOperationWithProgress};
 use windows::Management::Deployment::{DeploymentProgress, DeploymentResult, PackageManager};
-use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, E_ACCESSDENIED};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -31,12 +32,28 @@ pub trait Vault {
         step: &mut dyn FnMut(&ProgramId, u64, u64),
     ) -> Result<Vec<(ProgramId, String)>, String>;
     fn clear_entry(&self, id: i64, program: &ProgramId) -> Result<(), String>;
+    /// Makes room where others hold files of this program, with the rights of this account.
+    fn free(&self, _program: &Program, _all: &[Program]) -> bool {
+        false
+    }
 }
 
 /// Starts programs with administrator rights after one single question for all of them.
 pub trait Administrator {
     /// `None` if the app has to start this one itself.
     fn remove(&self, id: &ProgramId) -> Option<Result<Box<dyn Job>, StartError>>;
+    /// The same with the window of its maker, after it did not go without one.
+    fn window(&self, _id: &ProgramId) -> Option<Result<Box<dyn Job>, StartError>> {
+        None
+    }
+    /// Whether it would open that window, as far as the app can tell.
+    fn opens(&self, _program: &Program) -> bool {
+        false
+    }
+    /// Makes room where others hold files of this program. True if something was in the way and is not any more.
+    fn free(&self, _id: &ProgramId) -> bool {
+        false
+    }
     /// Writes down what nobody can tell any more once the program is gone.
     fn remember(&self, backup: i64, id: &ProgramId);
     fn clear_entry(&self, backup: i64, id: &ProgramId) -> Result<(), String>;
@@ -53,6 +70,10 @@ pub struct System<V> {
 impl<V: Vault> World for System<V> {
     fn state(&self, id: &ProgramId) -> State {
         state(&self.context, id)
+    }
+
+    fn closely(&self, id: &ProgramId) -> State {
+        closely(&self.context, id)
     }
 
     fn everything(&self) -> Vec<(ProgramId, String)> {
@@ -88,8 +109,33 @@ impl<V: Vault> World for System<V> {
 
     fn start(&self, program: &Program, step: &Step) -> Result<Box<dyn Job>, StartError> {
         let administrator = needs_administrator(program);
-        let helped = self.helper.as_ref().filter(|_| administrator).and_then(|h| h.remove(&program.id));
+        // The helper finds the command itself, it only has to hear which of the two ways is meant.
+        let first = plan::step(program).is_ok_and(|first| first == *step);
+        let helped = self.helper.as_ref().filter(|_| administrator);
+        let helped = helped.and_then(|h| {
+            if first {
+                return h.remove(&program.id);
+            }
+            // Where the app counted on the helper, nobody agreed to another question.
+            let refused = || h.opens(program).then(|| Err(windows::core::Error::from(E_ACCESSDENIED).into()));
+            h.window(&program.id).or_else(refused)
+        });
         helped.unwrap_or_else(|| start(step, administrator))
+    }
+
+    fn asks(&self, program: &Program, step: &Step) -> bool {
+        match &self.helper {
+            _ if !needs_administrator(program) => wants_rights(step),
+            Some(helper) => !helper.opens(program),
+            None => true,
+        }
+    }
+
+    fn free(&self, program: &Program) -> bool {
+        match &self.helper {
+            Some(helper) if needs_administrator(program) => helper.free(&program.id),
+            _ => self.vault.free(program, &scan(&self.context).programs),
+        }
     }
 
     fn steam_button(&self) -> Option<String> {
@@ -136,6 +182,15 @@ pub fn state(context: &Context, id: &ProgramId) -> State {
     }
 }
 
+/// The same with a look into its uninstaller, right before something happens.
+pub fn closely(context: &Context, id: &ProgramId) -> State {
+    let mut state = state(context, id);
+    if let State::There(program) = &mut state {
+        look_inside(program, &*context.files);
+    }
+    state
+}
+
 pub fn start(step: &Step, administrator: bool) -> Result<Box<dyn Job>, StartError> {
     let run = |file: &str, arguments: &str, hidden: bool| -> Result<Box<dyn Job>, StartError> {
         let file = full_path(file, &system_folder()).ok_or_else(missing)?;
@@ -149,6 +204,7 @@ pub fn start(step: &Step, administrator: bool) -> Result<Box<dyn Job>, StartErro
     match step {
         Step::Vendor { command, silent } => run(&command.file, &command.arguments, *silent),
         Step::Msi { product } => run("msiexec.exe", &format!("/x {product} /qn /norestart"), true),
+        Step::MsiWindow { product } => run("msiexec.exe", &format!("/x {product}"), false),
         Step::Winget { product } => {
             let file = janitor_core::environment::winget().ok_or_else(missing)?;
             let product = product.replace('"', "");

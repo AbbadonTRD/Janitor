@@ -1,6 +1,6 @@
 import { MediaQuery, SvelteMap } from 'svelte/reactivity';
 import { bridge } from '../bridge/index.ts';
-import { LANGUAGES, type Answer, type Change, type ColorName, type Group, type IconMessage, type Language, type Memory, type Origin, type Outside, type Plate, type Program, type Root, type Run, type Settings, type Traits, type Update } from '../bridge/types.ts';
+import { LANGUAGES, type Answer, type Change, type ColorName, type Group, type IconMessage, type Language, type Memory, type Origin, type Outside, type Plate, type Program, type Root, type Run, type RunKind, type Settings, type Traits, type Update } from '../bridge/types.ts';
 import { setLanguage } from '../texts/index.svelte.ts';
 import { Devices } from './devices.svelte.ts';
 import type { Filter } from './filters.ts';
@@ -9,7 +9,7 @@ import { History } from './history.svelte.ts';
 import { Leftovers } from './leftovers.svelte.ts';
 import type { MenuItem } from './menu.ts';
 import { Progress } from './reading.svelte.ts';
-import { again, isGone, isOver } from './removal.ts';
+import { isGone, isOver, needsRemoval, stillOpen, tries } from './removal.ts';
 import { Report } from './report.svelte.ts';
 import { Selection } from './selection.svelte.ts';
 import { Space } from './space.svelte.ts';
@@ -266,6 +266,7 @@ class App {
     const ids = all.filter((id) => !this.taken.has(id));
     if (!ids.length) return;
     const wanted: Queued = { kind, ids, start: () => start(ids) };
+    this.shut = [];
     if (!this.running) return this.#begin(wanted, true);
     this.queue = [...this.queue, wanted];
     // There it says at once that it waits, and it can be taken back.
@@ -316,10 +317,57 @@ class App {
   }
 
   /** Once more, only what did not work. */
-  retry(install: (ids: string[]) => Promise<void>): void {
+  retry(): void {
     if (!this.run) return;
-    const ids = again(this.run);
-    void (this.run.kind === 'install' ? this.launch('install', ids, install) : this.update(ids));
+    const [first, ...rest] = tries(this.run);
+    if (!first) return;
+    this.#once(first.kind, first.ids, false);
+    // Only now, or it would count as something that happens to these programs already.
+    this.queue = [...rest.map(({ kind, ids }): Queued => ({ kind, ids, start: () => bridge.startInstall(ids, false) })), ...this.queue];
+  }
+  /** Once more, with the window of its installer. */
+  showInstaller(id: string): void {
+    if (this.run) this.#once(this.run.kind, [id], true);
+  }
+  #once(kind: RunKind, ids: string[], shown: boolean): void {
+    if (kind === 'install') void this.launch(kind, ids, (all) => bridge.startInstall(all, shown));
+    else void this.launch('update', ids, (all) => bridge.startUpdate(all, shown));
+  }
+
+  /** What only has to be closed, and Janitor knows which program that is. */
+  closable = $derived(this.run ? stillOpen(this.run).filter((id) => this.#program(id) && !this.shut.includes(id)) : []);
+  /** Closed before the last try. If they are open again, closing them once more is no way out. */
+  shut = $state<string[]>([]);
+  /** They are being closed right now. */
+  shutting = $state(false);
+  /** Those that did not want to. */
+  stubborn = $state<string[]>([]);
+  async closeAndRetry(ids: string[]): Promise<void> {
+    if (this.shutting || this.running) return;
+    const run = this.run;
+    this.shutting = true;
+    this.stubborn = [];
+    const close = (id: string) => bridge.closeProgram(this.#program(id)!).catch((e) => (console.error(e), false));
+    const closed = await Promise.all(ids.map(close));
+    this.shutting = false;
+    // Meanwhile the person went on with something else.
+    if (this.run !== run || this.running) return;
+    this.stubborn = ids.filter((_, i) => !closed[i]);
+    const ready = ids.filter((_, i) => closed[i]);
+    if (!ready.length) return;
+    this.#once('update', ready, false);
+    this.shut = ready;
+  }
+
+  #program = (id: string): string | null => this.updates.list?.find((u) => u.id === id)?.program ?? null;
+  /** What only works without its old version, and Janitor knows which program that is. */
+  renewable = $derived(this.run ? needsRemoval(this.run).filter((id) => this.#program(id)) : []);
+  /** The old version goes, and once that is done the new one comes by itself. */
+  renew(ids: string[]): void {
+    if (this.running) return;
+    void this.remove(ids.map((id) => this.#program(id)!));
+    // Only now, or it would count as something that happens to these programs already.
+    this.queue = [{ kind: 'install', ids, start: () => bridge.startInstall(ids) }, ...this.queue];
   }
 
   async leave(): Promise<void> {

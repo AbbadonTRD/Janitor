@@ -1,5 +1,6 @@
 //! Normalizes install folders and recognizes folders that never belong to one program.
 
+use crate::command::split;
 use crate::environment::known_folder;
 use windows::Win32::UI::Shell::*;
 
@@ -43,6 +44,12 @@ pub fn is_inside(path: &str, folder: &str) -> bool {
     with_end(path).starts_with(&with_end(folder))
 }
 
+/// Where a program lies. Not every entry says it, but the uninstaller mostly lies there too.
+pub fn folder_of(location: Option<&str>, command: Option<&str>) -> Option<String> {
+    let beside = || Some(clean(&split(command?)?.file)?.rsplit_once('\\')?.0.to_string());
+    location.and_then(clean).or_else(beside)
+}
+
 /// Folders that many programs share.
 #[derive(Debug, Clone, Default)]
 pub struct Protected {
@@ -76,6 +83,15 @@ impl Protected {
             folders: folders.iter().filter_map(known_folder).collect(),
             trees: known_folder(&FOLDERID_Windows).into_iter().collect(),
         }
+    }
+
+    /// Also nothing in the places where programs put what others use too.
+    pub fn with_shared(mut self) -> Self {
+        let common = [FOLDERID_ProgramFilesCommon, FOLDERID_ProgramFilesCommonX86];
+        let cache = [FOLDERID_ProgramData, FOLDERID_LocalAppData];
+        self.trees.extend(common.iter().filter_map(known_folder));
+        self.trees.extend(cache.iter().filter_map(known_folder).map(|f| format!(r"{f}\Package Cache")));
+        self
     }
 }
 

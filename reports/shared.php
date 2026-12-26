@@ -10,12 +10,27 @@ const DAYS = 180;
 const ID = '/^\d{10}-[0-9a-f]{32}$/D';
 const FILES = ['report.json', 'picture.png'];
 
+/** What every answer says to the browser. The same stands in .htaccess for what the web server answers by itself. */
+const SAFE = [
+    // Without includeSubDomains, because the addresses below this one may belong to something else.
+    'Strict-Transport-Security: max-age=63072000',
+    // A page that needs more says so itself.
+    "Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    'X-Frame-Options: DENY',
+    'X-Content-Type-Options: nosniff',
+    'Referrer-Policy: no-referrer',
+    'Permissions-Policy: accelerometer=(), autoplay=(), bluetooth=(), browsing-topics=(), camera=(), display-capture=(), fullscreen=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()',
+    'Cross-Origin-Opener-Policy: same-origin',
+    'Cross-Origin-Embedder-Policy: require-corp',
+    'Cross-Origin-Resource-Policy: same-origin',
+    'X-Robots-Tag: noindex, nofollow',
+    'Cache-Control: no-store',
+];
+
 ini_set('display_errors', '0');
 umask(0077);
-header('X-Content-Type-Options: nosniff');
-header('X-Robots-Tag: noindex, nofollow');
-header('Referrer-Policy: no-referrer');
-header('Cache-Control: no-store');
+header_remove('X-Powered-By');
+array_map(header(...), SAFE);
 
 /** What config.php says, or a sentence about what is wrong with it. Then nothing works. */
 function settings(): array|string
@@ -25,12 +40,34 @@ function settings(): array|string
         return 'There is no config.php yet. README.md says how to make one.';
     }
     $settings += ['data' => '', 'password' => '', 'per_hour' => 10, 'per_day' => 200, 'megabytes' => 300,
-        'repo' => 'AbbadonTRD/Janitor', 'issues_per_day' => 30, 'github' => 'https://api.github.com'];
+        'issues_per_day' => 30, 'public_per_sender' => 3, 'github' => 'https://api.github.com', 'apps' => require __DIR__ . '/apps.php'];
+    if (!are_apps($settings['apps'])) {
+        return 'The list in apps.php is not right. Every app needs a short name out of small letters, digits and hyphens, a name to show, and a repository like “owner/name”.';
+    }
     $data = data_folder((string) $settings['data']);
     if ($data === null) {
         return 'The data folder in config.php is missing, cannot be written to, or lies where a browser can open it.';
     }
     return ['data' => $data] + $settings;
+}
+
+function are_apps(mixed $apps): bool
+{
+    foreach (is_array($apps) ? $apps : [] as $key => $app) {
+        [$name, $repo] = is_array($app) ? [$app['name'] ?? null, $app['repo'] ?? null] : [null, null];
+        if (!preg_match('/^[a-z0-9-]{1,40}$/D', (string) $key) || !is_string($name) || trim($name) === ''
+            || !is_string($repo) || !preg_match('~^[\w-]+/(?!\.+$)[\w.-]+$~D', $repo)) {
+            return false;
+        }
+    }
+    return is_array($apps) && $apps;
+}
+
+/** The app a report came from. One that is not in the list any more has no repository. */
+function app(array $settings, array $report): array
+{
+    $key = $report['app'] ?? array_key_first($settings['apps']);
+    return ['key' => $key] + ($settings['apps'][$key] ?? ['name' => $key, 'repo' => null]);
 }
 
 /** A hash, not the password itself. */
@@ -77,9 +114,9 @@ function is_public(string $folder): bool
 }
 
 /** One after the other, so that two at once are counted as two. */
-function locked(string $data, callable $do): mixed
+function locked(string $data, callable $do, string $name = 'lock'): mixed
 {
-    $lock = fopen("$data/lock", 'c');
+    $lock = fopen("$data/$name", 'c');
     if (!$lock || !flock($lock, LOCK_EX)) {
         throw new RuntimeException('no lock');
     }
@@ -107,7 +144,7 @@ function counts(string $data): array
     if (($counts['day'] ?? '') !== gmdate('Y-m-d')) {
         $salt = bin2hex(random_bytes(32));
         $number = $counts['number'] ?? 0;
-        $counts = ['day' => gmdate('Y-m-d'), 'salt' => $salt, 'number' => $number, 'reports' => [], 'senders' => [], 'tries' => []];
+        $counts = ['day' => gmdate('Y-m-d'), 'salt' => $salt, 'number' => $number, 'reports' => [], 'senders' => [], 'public' => []];
     }
     return $counts;
 }
@@ -119,8 +156,8 @@ function sender(string $salt): string
     if (str_starts_with($address, str_repeat("\0", 10) . "\xff\xff")) {
         $address = substr($address, 12);
     } elseif (strlen($address) === 16) {
-        // Everybody has countless addresses of the new kind. The first half stays the same.
-        $address = substr($address, 0, 8);
+        // Everybody has countless addresses of the new kind, and many a line even has thousands of networks.
+        $address = substr($address, 0, 6);
     }
     return hash_hmac('sha256', $address, $salt);
 }
@@ -153,6 +190,12 @@ function plain(string $text, string $before, string $after): string
 {
     $framed = str_starts_with($text, $before) && str_ends_with($text, $after) && strlen($text) >= strlen($before . $after);
     return $framed ? substr($text, strlen($before), strlen($text) - strlen($before . $after)) : $text;
+}
+
+/** A field of a form, a cookie or an address. A list instead of a text counts as nothing. */
+function given(array $from, string $name): string
+{
+    return is_string($from[$name] ?? null) ? $from[$name] : '';
 }
 
 function drop(string $folder): void

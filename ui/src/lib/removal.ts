@@ -23,8 +23,8 @@ export function steps(preview: RemovePreview, name: (id: string) => string, join
   const items = going(preview);
   if (!items.length) return [];
   const names = (removal: PreviewItem['removal']) => items.filter((i) => i.removal === removal).map((i) => name(i.id));
-  const [own, steam] = [names('ownWindow'), names('steam')];
-  const alone = items.length - own.length - steam.length;
+  const [own, steam, bare] = [names('ownWindow'), names('steam'), names('noUninstaller')];
+  const alone = items.length - own.length - steam.length - bare.length;
   // Several programs can share one window.
   const windows = Math.min(own.length, Math.max(1, preview.windows - steam.length));
   const out: Step[] = [];
@@ -41,6 +41,7 @@ export function steps(preview: RemovePreview, name: (id: string) => string, join
   else if (own.length) out.push({ glyph: 'window', yours: true, title: ['stepWindows', { n: windows }], text: [windows === 1 ? 'stepShared' : 'stepWindowsText', { L: join(own) }] });
   if (steam.length) out.push({ glyph: 'window', yours: true, title: ['stepSteam', { n: steam.length }], text: steam.length === 1 ? ['about', { x: steam[0]! }] : ['stepSteamText'] });
   if (alone) out.push({ glyph: 'remove', title: preview.items.length === 1 ? ['stepSilentIt'] : ['stepSilent', { n: alone }], text: ['stepSilentText'] });
+  if (bare.length) out.push({ glyph: 'remove', title: ['stepBare', { L: join(bare) }], text: ['stepBareText', { n: bare.length }] });
   return out;
 }
 
@@ -60,6 +61,8 @@ const NOTES: Record<string, { key: Key; bare?: true; valued?: Key }> = {
   installerBusy: { key: 'noteInstallerBusy' },
   alreadyGone: { key: 'noteAlreadyGone' },
   entry: { key: 'noteEntry' },
+  noUninstaller: { key: 'noteNoUninstaller' },
+  byHand: { key: 'noteByHand' },
   unreadable: { key: 'noteUnreadable' },
   changed: { key: 'noteChanged' },
   driveMissing: { key: 'noteDrive' },
@@ -92,7 +95,13 @@ const NOTES: Record<string, { key: Key; bare?: true; valued?: Key }> = {
   forbidden: { key: 'noteForbidden' },
   notForThisPc: { key: 'noteNotForThisPc' },
   goesOn: { key: 'noteGoesOn' },
+  source: { key: 'noteSource' },
+  open: { key: 'noteOpen', bare: true },
+  oldGone: { key: 'noteOldGone' },
 };
+/** What Janitor does between two tries. Only the line that moves says so. */
+const WAYS: Record<string, Key> = { again: 'liveAgain', refresh: 'liveRefresh', freeing: 'liveFreeing', instead: 'liveInstead' };
+const way = (item?: RunItem): Key | undefined => (item?.note && Object.hasOwn(WAYS, item.note) ? WAYS[item.note] : undefined);
 /** What an older version wrote into the history before it knew these. */
 const OLD: Record<string, string> = { 'winget:8A150104': 'needsOther', 'winget:8A150110': 'needsOther', 'winget:8A150006': 'installer' };
 
@@ -216,6 +225,10 @@ export function progress(run: Run, size: (kb: number) => string, outside: Outsid
   const plain = (key: Key): Progress => ({ says: [key], amount: null });
   if (outside.asks) return plain('liveAsks');
   if (blocked(run, outside)) return plain('liveOthers');
+  const between = way(run.items[run.current ?? -1]);
+  // The other ways are short. A whole installation shows how far it is.
+  const seen = between === 'liveInstead' && live && live.step !== 'preparing';
+  if (between && !seen) return plain(between);
   if (!live) return plain(phase === 'backup' ? 'liveBackup' : isPackage(kind) ? 'liveStart' : 'liveRemoving');
   const loading = (live.step === 'downloading' || live.step === 'saving') && live.totalKb > 0;
   return { says: [LIVE[live.step]], amount: loading ? ['liveSize', { x: size(live.doneKb), y: size(live.totalKb) }] : live.step === 'downloading' && live.doneKb > 0 ? ['liveLoaded', { x: size(live.doneKb) }] : null };
@@ -224,9 +237,24 @@ export function progress(run: Run, size: (kb: number) => string, outside: Outsid
 /** Cancelling is always possible. While something is being changed it asks back. */
 const cancel = ({ kind, live }: Run, sure = !isPackage(kind) || live?.step === 'installing'): Action => ({ answer: 'cancel', label: 'cancel', ...(sure && { sure }) });
 
+const after = (run: Run, which: (item: RunItem) => boolean): string[] => (isPackage(run.kind) && isOver(run) ? run.items.filter(which).map((i) => i.id) : []);
+const missed = (i: RunItem) => i.state === 'failed' || i.state === 'skipped';
 /** The ids of what can be tried again after a run. */
-export const again = (run: Run): string[] =>
-  isPackage(run.kind) && isOver(run) ? run.items.filter((i) => ((i.state === 'failed' || i.state === 'skipped') && i.note !== 'goesOn') || run.phase === 'denied').map((i) => i.id) : [];
+export const again = (run: Run): string[] => after(run, (i) => run.phase === 'denied' || (missed(i) && i.note !== 'goesOn' && i.note !== 'reinstall'));
+/** Those with an installer that failed by itself. Its own window says more than Janitor can. */
+export const showable = (run: Run): string[] => after(run, (i) => i.state === 'failed' && /^(installer|winget|inUse|noEffect|open)(:|$)/.test(i.note ?? ''));
+/** Those that only work without the old version. */
+export const needsRemoval = (run: Run): string[] => after(run, (i) => i.state === 'failed' && i.note === 'reinstall');
+/** Those that only have to be closed. */
+export const stillOpen = (run: Run): string[] => after(run, (i) => i.state === 'failed' && /^open(:|$)/.test(i.note ?? ''));
+/** Those that an update cannot find any more. They have to be installed again. */
+const lost = (run: Run): string[] => after(run, (i) => i.note === 'oldGone');
+/** What a new try starts with, and what comes as a run of its own after that. */
+export const tries = (run: Run): { kind: 'update' | 'install'; ids: string[] }[] => {
+  const install = lost(run);
+  const same = again(run).filter((id) => !install.includes(id));
+  return [{ kind: run.kind === 'install' ? 'install' : 'update', ids: same } as const, { kind: 'install', ids: install } as const].filter((t) => t.ids.length);
+};
 
 /** What the right column says about a run. */
 export function screen(run: Run, join: Join, yes: string, outside: Outside = QUIET_OUTSIDE): Screen {
@@ -300,17 +328,20 @@ function working(run: Run, join: Join, outside: Outside): Screen {
   const pause: Action[] = item && more && !pausing ? [{ answer: 'pause', label: 'pause' }] : [];
 
   // The uninstaller is over, whatever the guide said about its window.
-  if (item?.state === 'stillThere')
+  if (item?.state === 'stillThere') {
+    // It went without a window until now, so there is none to open again.
+    const [, first, why] = /^(byHand:)?(.*)$/.exec(item.note ?? '')!;
     return {
       title: ['stillThere', { x }],
-      texts: [['stillThereText'], ...(item.note ? [note(item.note)] : [])],
+      texts: [[first ? 'byHandText' : 'stillThereText'], ...(why ? [note(why)] : [])],
       actions: [
-        { answer: 'again', label: 'again', main: true },
+        { answer: 'again', label: first ? 'openIts' : 'again', main: true },
         { answer: 'skip', label: 'skip' },
         { answer: 'stopAll', label: 'stopAll' },
       ],
       yours: true,
     };
+  }
   if (guide?.quiet)
     return {
       title: ['quiet'],
@@ -323,14 +354,14 @@ function working(run: Run, join: Join, outside: Outside): Screen {
     const covers: Said[] = guide.covers.length > 1 ? [['guideCovers', { L: join(guide.covers) }]] : x && x !== guide.vendor ? [['about', { x }]] : [];
     return {
       title: guide.button ? ['guideButton', { x: guide.vendor, b: guide.button }] : ['guideFollow', { x: guide.vendor }],
-      texts: [...covers, ...after],
+      texts: [...(item?.note === 'byHand' ? [note(item.note)] : []), ...covers, ...after],
       actions: [SHOW, ...pause, cancel(run)],
       yours: true,
     };
   }
   return {
     title: item ? [words.doingIt, { x }] : [words.doing],
-    texts: [...(item?.note && !blocked(run, outside) ? [note(item.note, kind)] : []), ...(pausing ? after : item ? [...(more ? [['thenMore', { n: more }] as Said] : run.items.length > 1 ? [['lastOne'] as Said] : [])] : []), [blocked(run, outside) ? 'othersText' : item ? words.calm : 'nothingToDo']],
+    texts: [...(item?.note && !way(item) && !blocked(run, outside) ? [note(item.note, kind)] : []), ...(pausing ? after : item ? [...(more ? [['thenMore', { n: more }] as Said] : run.items.length > 1 ? [['lastOne'] as Said] : [])] : []), [blocked(run, outside) ? 'othersText' : item ? words.calm : 'nothingToDo']],
     actions: [...pause, cancel(run)],
     yours: false,
   };

@@ -2,8 +2,9 @@
 
 use crate::order::{read, write, Answer, Keeping, Order, Refusal};
 use crate::pipe::Listener;
+use crate::work::window;
 use janitor_core::environment::data_dir;
-use janitor_core::model::ProgramId;
+use janitor_core::model::{Program, ProgramId};
 use janitor_core::run::{Live, RestorePoint};
 use janitor_removal::flow::Job;
 use janitor_removal::process::{Look, StartError, Tree, LOST};
@@ -134,6 +135,11 @@ impl Helper {
         self.start(&Order::Install { id: id.into() })
     }
 
+    /// Makes room for the installer of a program of the whole PC. True if something was in the way and is not any more.
+    pub fn free(&self, id: &ProgramId) -> bool {
+        matches!(self.tell(&Order::Free { id: id.to_string() }), Ok(Answer::Freed { yes: true }))
+    }
+
     /// Something with the leftovers of the whole PC. Returns once it is done, with a code if it is not.
     pub fn keep(&self, backup: i64, what: Keeping) -> Result<(), String> {
         match self.tell(&Order::Keep { backup, what }) {
@@ -189,6 +195,21 @@ impl Administrator for Helper {
             Err(Refusal::NotMine(_)) => None,
             result => Some(result.map_err(StartError::from)),
         }
+    }
+
+    fn window(&self, id: &ProgramId) -> Option<Result<Box<dyn Job>, StartError>> {
+        match self.start(&Order::Window { id: id.to_string() }) {
+            Err(Refusal::NotMine(_)) => None,
+            result => Some(result.map_err(StartError::from)),
+        }
+    }
+
+    fn opens(&self, program: &Program) -> bool {
+        window(program).is_ok()
+    }
+
+    fn free(&self, id: &ProgramId) -> bool {
+        Helper::free(self, id)
     }
 
     fn remember(&self, backup: i64, id: &ProgramId) {

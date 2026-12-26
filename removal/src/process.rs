@@ -435,14 +435,23 @@ pub fn memory_kb(id: u32) -> Option<u64> {
 
 /// Visible windows of these processes, the front one first.
 pub fn windows_of(ids: &[u32]) -> Vec<HWND> {
-    search(ids, false)
+    search(ids, Which::Named)
 }
 
-/// `bare` also takes those without a title and those that do not want to be in the taskbar.
-fn search(ids: &[u32], bare: bool) -> Vec<HWND> {
+#[derive(Clone, Copy, PartialEq)]
+enum Which {
+    /// With a title, as in the taskbar.
+    Named,
+    /// Everything that can be seen.
+    Visible,
+    /// Also what a program next to the clock keeps for itself.
+    All,
+}
+
+fn search(ids: &[u32], which: Which) -> Vec<HWND> {
     struct Search<'a> {
         ids: &'a [u32],
-        bare: bool,
+        which: Which,
         found: Vec<HWND>,
     }
     unsafe extern "system" fn each(window: HWND, data: LPARAM) -> BOOL {
@@ -456,13 +465,19 @@ fn search(ids: &[u32], bare: bool) -> Vec<HWND> {
                 let tool = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
                 !tool && GetWindowTextLengthW(window) > 0
             };
-            if search.ids.contains(&id) && IsWindowVisible(window).as_bool() && (search.bare || shows()) {
+            let visible = || IsWindowVisible(window).as_bool();
+            let right = match search.which {
+                Which::Named => visible() && shows(),
+                Which::Visible => visible(),
+                Which::All => true,
+            };
+            if right && search.ids.contains(&id) {
                 search.found.push(window);
             }
         }
         true.into()
     }
-    let mut search = Search { ids, bare, found: Vec::new() };
+    let mut search = Search { ids, which, found: Vec::new() };
     if !ids.is_empty() {
         // SAFETY: the callback only runs during this call.
         let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut search as *mut _ as isize)) };
@@ -529,7 +544,7 @@ pub fn question_in(processes: &[Process]) -> Option<Question> {
         return None;
     }
     // Once the question fills the screen, its window is out of our sight.
-    let window = windows_of(&ids).first().copied().or_else(|| search(&ids, true).first().copied());
+    let window = windows_of(&ids).first().copied().or_else(|| search(&ids, Which::Visible).first().copied());
     Some(Question { file: window.and_then(|w| asked_about(&title(w))), window: window.map(|w| w.0 as isize) })
 }
 
@@ -626,5 +641,33 @@ pub fn ask_to_close(ids: &[u32]) {
     for window in windows_of(ids) {
         // SAFETY: only posts a message.
         let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+/// For programs nobody sees: the same question and the same order as when Windows shuts down, so each can still save.
+/// False if one objects.
+pub fn ask_to_end(ids: &[u32]) -> bool {
+    let windows = search(ids, Which::All);
+    let send = |window: &HWND, message, yes: bool| {
+        let mut answer = 0;
+        let (yes, why) = (WPARAM(yes.into()), LPARAM(ENDSESSION_CLOSEAPP as isize));
+        // SAFETY: both messages only carry numbers. A window that hangs is given up after two seconds.
+        let came = unsafe { SendMessageTimeoutW(*window, message, yes, why, SMTO_ABORTIFHUNG, 2000, Some(&mut answer)) };
+        came.0 == 0 || answer != 0
+    };
+    let agree = windows.iter().all(|w| send(w, WM_QUERYENDSESSION, false));
+    for window in &windows {
+        send(window, WM_ENDSESSION, agree);
+    }
+    agree
+}
+
+/// Without asking.
+pub fn end(ids: &[u32]) {
+    for id in ids {
+        if let Some(process) = open(*id, PROCESS_TERMINATE) {
+            // SAFETY: plain call with a valid handle.
+            let _ = unsafe { TerminateProcess(*process, 1) };
+        }
     }
 }

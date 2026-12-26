@@ -115,10 +115,29 @@ fn only_what_stands_below_the_last_command_counts() {
     // As winget 1.x really writes it, with both units on one line.
     let real = "> winget install\nDownloading https://a.example/A-3.6.1-64.exe\n  \u{2588}\u{2588}\u{258a}      1024 KB / 10.5 MB\n#";
     assert_eq!(read_screen(real), live(Step::Downloading, 1024, 10752));
+    // Three digits before the unit get a space in front, so that all numbers are equally wide.
+    let wide = "> winget upgrade\nDownloading https://a.example/A.exe\n  \u{258b}        9.00 MB /  415 MB\n#";
+    assert_eq!(read_screen(wide), live(Step::Downloading, 9216, 424_960));
+    let both = "> winget upgrade\n  \u{2588}\u{2588}     156 MB /  415 MB\n#";
+    assert_eq!(read_screen(both), live(Step::Downloading, 159_744, 424_960));
     // A second file, for example something the app needs.
     let two = "> winget install\n ## 2 MB / 2 MB\nVerified\n # 1 MB / 4 MB\n#";
     assert_eq!(read_screen(two), live(Step::Downloading, 1024, 4096));
+    // The first one is in, the second one has not begun to arrive.
+    let next = "> winget install\nDownloading https://a.example/needs.exe\n ## 2 MB / 2 MB\nVerified\nDownloading https://a.example/A.exe\n \\\n#";
+    assert_eq!(read_screen(next), live(Step::Downloading, 0, 0));
     assert_eq!(read_screen("> winget install\n ## 2 MB / 2 MB\n#"), live(Step::Installing, 2048, 2048));
+}
+
+/// Windows may take minutes before the first number, or the person has switched the bar of winget off.
+#[test]
+fn a_download_is_one_as_soon_as_its_address_stands_there() {
+    let live = |step| Some(Live { step, done_kb: 0, total_kb: 0 });
+    let found = "> winget upgrade --id A.A\nFound A [A.A] Version 2\n";
+    assert_eq!(read_screen(&format!("{found}#")), live(Step::Preparing));
+    assert_eq!(read_screen(&format!("{found}Downloading https://a.example/A.exe\n  \\ \n#")), live(Step::Downloading));
+    // The address of the app before does not count.
+    assert_eq!(read_screen(&format!("Downloading https://a.example/A.exe\n{found}#")), live(Step::Preparing));
 }
 
 /// Nothing on the screen tells that an installer has begun, but its process does.

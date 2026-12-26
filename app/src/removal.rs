@@ -2,6 +2,7 @@
 
 use crate::commands::App;
 use crate::helper::{self, Rights};
+use janitor_core::classify::{look_inside, RealFiles};
 use janitor_core::environment::data_dir;
 use janitor_core::merge::Context;
 use janitor_core::model::{Program, ProgramId};
@@ -122,6 +123,10 @@ impl Vault for Kept {
     fn clear_entry(&self, id: i64, program: &ProgramId) -> Result<(), String> {
         self.0.clear_entry(id, program).map_err(|e| e.code())
     }
+
+    fn free(&self, program: &Program, all: &[Program]) -> bool {
+        crate::packages::make_room(program, all)
+    }
 }
 
 /// In the order the person chose them. Ids that are gone are left out.
@@ -133,7 +138,9 @@ fn chosen(app: &App, ids: &[ProgramId]) -> (Vec<Program>, Vec<Program>) {
 
 #[tauri::command(async)]
 pub fn preview_remove(app: State<App>, rights: State<Rights>, ids: Vec<ProgramId>) -> Preview {
-    let (chosen, all) = chosen(&app, &ids);
+    let (mut chosen, all) = chosen(&app, &ids);
+    // The list may not have got that far yet, and here it counts whether a window opens.
+    chosen.iter_mut().for_each(|p| look_inside(p, &RealFiles));
     let backups = backups();
     let rights = rights.usable().then(|| preview::Rights { takes: &takes, asks: rights.asks() });
     preview::preview(
@@ -219,7 +226,8 @@ pub fn look_back(app: &AppHandle) {
 
 #[tauri::command(async)]
 pub fn close_program(app: State<App>, id: ProgramId) -> bool {
-    chosen(&app, &[id]).0.first().is_some_and(preview::close)
+    let (chosen, all) = chosen(&app, &[id]);
+    chosen.first().is_some_and(|p| preview::close(p, &all))
 }
 
 /// Only folders from our own list, never a path from the page.

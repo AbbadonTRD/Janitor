@@ -7,12 +7,12 @@ use janitor_core::environment::{data_dir, display_language, region};
 use janitor_core::icon;
 use janitor_core::merge::{scan, Context};
 use janitor_core::model::{Group, Program};
-use janitor_core::receiver::{address, Letter};
+use janitor_core::receiver::{address, Letter, APP};
 use janitor_core::report::{issue_url, windows as windows_version, without_names};
 use janitor_core::storage::{Icon, Plate, Settings, Storage};
 use janitor_core::store;
 use janitor_core::http::post;
-use janitor_helper::{trust, APP};
+use janitor_helper::{trust, APP as PROGRAM};
 use janitor_removal::process::question;
 use janitor_safety::backup::Backups;
 use janitor_safety::search::Places;
@@ -249,7 +249,7 @@ fn by_the_desktop(what: &str) -> std::process::Command {
 #[tauri::command(async)]
 pub fn open_janitor() -> bool {
     let Ok(folder) = place::folder() else { return false };
-    let program = folder.join(APP);
+    let program = folder.join(PROGRAM);
     let mut command = if trust::is_administrator() {
         by_the_desktop(&program.to_string_lossy())
     } else {
@@ -286,7 +286,7 @@ fn report_url(work: &str, what: &str) -> String {
 
 fn letter(work: &str, what: &str, contact: &str) -> Letter {
     let text = format!("### What happened\n{NOT_WORKED}.");
-    Letter { title: NOT_WORKED.into(), text, rest: rest(work, what), contact: hide(contact), public: true, picture: None }
+    Letter { app: APP, title: NOT_WORKED.into(), text, rest: rest(work, what), contact: hide(contact), public: true, picture: None }
 }
 
 /// Straight to whoever builds this setup. Gives the number of the report, or a code of `Letter::send`.

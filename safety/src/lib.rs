@@ -1,5 +1,6 @@
 //! Decides what may be saved, restored and cleared, and does it. Never follows a link.
 
+pub mod aside;
 pub mod backup;
 pub mod cabinet;
 mod copy;

@@ -2,8 +2,7 @@
   import { untrack } from 'svelte';
   import type { Run } from '../bridge/types.ts';
   import { join } from '../lib/format.ts';
-  import { market } from '../lib/market.svelte.ts';
-  import { again, isGone, isOver, itemState, note, saysItAll, screen, type Action } from '../lib/removal.ts';
+  import { again, isGone, isOver, itemState, note, saysItAll, screen, showable, type Action } from '../lib/removal.ts';
   import { app, type Queued } from '../lib/state.svelte.ts';
   import { t } from '../texts/index.svelte.ts';
   import Back from './Back.svelte';
@@ -21,7 +20,14 @@
   const over = $derived(isOver(run));
   const name = $derived(run.items[run.current ?? 0]?.name ?? '');
   const failed = $derived(again(run));
-  const next = $derived(over && (app.queue.length > 0 || failed.length > 0));
+  const next = $derived(over && (app.queue.length > 0 || failed.length > 0 || app.renewable.length > 0));
+  /** With nothing else to go on with, this is the main button. Otherwise it stands with the app it is about. */
+  const onlyRenews = $derived(over && !app.queue.length && !failed.length && app.renewable.length > 0);
+  /** What only has to be closed is asked that first. */
+  const shows = $derived(showable(run).filter((id) => !app.closable.includes(id) || app.stubborn.includes(id)));
+  /** Another try alone would end the same way. */
+  const onlyOpen = $derived(failed.length > 0 && failed.every((id) => app.closable.includes(id)));
+  const busy = $derived(app.starting || app.shutting);
 
   /** What the programs left behind comes last, once nothing else has to go on. */
   const looksBack = $derived(over && !next && run.kind === 'remove' && run.backup !== null && run.items.some(isGone));
@@ -99,10 +105,15 @@
     </div>
   {:else if next}
     <div class="buttons">
-      {#if app.queue.length}<button class="button main" aria-disabled={app.starting || undefined} onclick={() => app.starting || app.next()}>{t('goOnNext')}</button>{/if}
-      {#if failed.length}<button class={['button', { main: !app.queue.length }]} aria-disabled={app.starting || undefined} onclick={() => app.starting || app.retry(market.begin)}>{t('tryAgain')}</button>{/if}
+      {#if app.queue.length}<button class="button main" aria-disabled={busy || undefined} onclick={() => busy || app.next()}>{t('goOnNext')}</button>{/if}
+      {#if onlyOpen}
+        <button class={['button', { main: !app.queue.length }]} aria-disabled={busy || undefined} onclick={() => busy || app.closeAndRetry(failed)}>{t('closeAgain')}</button>
+      {:else if failed.length}
+        <button class={['button', { main: !app.queue.length }]} aria-disabled={busy || undefined} onclick={() => busy || app.retry()}>{t('tryAgain')}</button>
+      {/if}
+      {#if onlyRenews}<button class="button main" aria-disabled={busy || undefined} onclick={() => busy || app.renew(app.renewable)}>{t('renew')}</button>{/if}
     </div>
-    {#if app.starting}<p class="small">{t('liveStart')}</p>{:else}<Back />{/if}
+    {#if busy}<p class="small">{t(app.shutting ? 'shutting' : 'liveStart')}</p>{:else}<Back />{/if}
     <ReportThis {run} />
   {/if}
 </div>
@@ -112,7 +123,14 @@
     <li class={{ current: i === run.current }} aria-current={i === run.current ? 'step' : undefined}>
       <b>{item.name}</b>
       <ItemMark state={item.state} />
-      <span>{t(itemState(item, run))}{#if item.note && i !== run.current}. {t(...note(item.note, run.kind))}{/if}</span>
+      <span>{t(itemState(item, run))}{#if app.stubborn.includes(item.id) && app.closable.includes(item.id)}. {t('cannotClose', { x: item.name })}{:else if over && app.shut.includes(item.id) && item.note?.startsWith('open')}. {t('noteReopened')}{:else if item.note && i !== run.current}. {t(...note(item.note, run.kind))}{/if}{#if app.renewable.includes(item.id)}{' '}{t('renewText')}{/if}</span>
+      {#if shows.includes(item.id)}
+        <button class="link" aria-disabled={busy || undefined} onclick={() => busy || app.showInstaller(item.id)}>{t('showInstaller')}</button>
+      {:else if !onlyOpen && app.closable.includes(item.id)}
+        <button class="link" aria-disabled={busy || undefined} onclick={() => busy || app.closeAndRetry([item.id])}>{t('closeAgain')}</button>
+      {:else if !onlyRenews && app.renewable.includes(item.id)}
+        <button class="link" aria-disabled={busy || undefined} onclick={() => busy || app.renew([item.id])}>{t('renew')}</button>
+      {/if}
     </li>
   {/each}
 {/snippet}

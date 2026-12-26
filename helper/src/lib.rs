@@ -5,11 +5,13 @@
 //! Commands, paths and arguments never travel, the helper finds them itself.
 
 pub mod client;
+pub mod free;
 pub mod order;
 pub mod pipe;
 pub mod msi;
 pub mod place;
 pub mod point;
+pub mod screen;
 pub mod serve;
 pub mod trust;
 pub mod work;

@@ -5,7 +5,7 @@ use crate::backup::Error;
 use crate::guard::{self, is_link, is_part, Refusal};
 use crate::search::{self, simple, Names, Places, Source, GENERIC};
 use crate::{copy, msi, tree};
-use janitor_core::location::{clean, is_inside};
+use janitor_core::location::{clean, folder_of, is_inside};
 use janitor_core::model::{Kind as Installer, Program, Removal, Root};
 use janitor_core::registry::Branch;
 use janitor_core::traits::{command_file, shortcut_target};
@@ -135,7 +135,13 @@ impl Traces {
         if program.id.root == Root::Store {
             return Self::default();
         }
-        let home = program.location.as_deref().and_then(clean);
+        // Where the entry names no folder, a missing uninstaller still says where it was.
+        let beside = || {
+            let missing = program.removal == Removal::NoUninstaller;
+            let own = |f: &String| missing && places.is_for_programs(f) && !places.is_shared(f);
+            folder_of(None, program.command.as_deref()).filter(own)
+        };
+        let home = program.location.as_deref().and_then(clean).or_else(beside);
         let named = home.iter().filter_map(|h| updates_folder(Path::new(h), places)).collect();
         let files = if program.kind == Installer::Msi { msi::files_of(&program.id.name) } else { vec![] };
         Self { home, named, files: files.into_iter().take(MOST_FILES).collect() }
@@ -165,6 +171,10 @@ pub fn find(program: &Program, traces: &Traces, others: &[Program], places: &Pla
     let names = Names::of(program, places);
     let mut found: Vec<Find> = home.iter().filter_map(|h| look.folder(Path::new(h), "home")).collect();
     for find in &mut found {
+        // Nobody named this one, so it is a hint and no proof.
+        if program.location.is_none() && program.removal == Removal::NoUninstaller {
+            (find.group, find.why) = (find.group.max(Group::Unclear), "installerFolder".into());
+        }
         // Launchers name the folder of their vendor, and its other programs lie there too.
         if find.group == Group::Sure && names.is_vendor(last(&find.path)) {
             (find.group, find.but) = (Group::Unclear, Some(format!("vendor:{}", last(&find.path))));

@@ -7,7 +7,7 @@ export interface View {
 }
 
 /** From most to least work for the person. A missing drive comes last, there is nothing to do yet. */
-const WORK: Record<Removal, number | null> = { steam: 0, ownWindow: 1, silent: 2, entryOnly: 3, driveMissing: null };
+const WORK: Record<Removal, number | null> = { steam: 0, ownWindow: 1, silent: 2, noUninstaller: 3, entryOnly: 4, driveMissing: null };
 
 const VALUE: Record<Sort['field'], (p: Program) => string | number | null> = {
   name: (p) => p.name,

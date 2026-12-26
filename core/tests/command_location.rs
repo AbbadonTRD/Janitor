@@ -64,4 +64,9 @@ fn this_pc_protects_its_main_folders() {
         assert!(!is_program_folder(no, &protected), "{no}");
     }
     assert!(is_program_folder(r"C:\Program Files\Example", &protected));
+    let shared = protected.with_shared();
+    for no in [r"C:\Program Files\Common Files\Maker", r"C:\Program Files (x86)\Common Files\Maker", r"C:\ProgramData\Package Cache\{0}"] {
+        assert!(!is_program_folder(no, &shared), "{no}");
+    }
+    assert!(is_program_folder(r"C:\Program Files\Example", &shared));
 }

@@ -246,7 +246,7 @@ fn carry(path: &Path, slot: &Path, note: impl Fn(What) -> Note) -> Result<(), Er
         return Err(Error::Space);
     }
     let from = if is_folder { path } else { above.path() };
-    let done = copy::save(from, &all, &data, &mut |_| {}).map_err(Error::from).and_then(|items| {
+    let done = copy::save(from, &all, &data, false, &mut |_| {}).map_err(Error::from).and_then(|items| {
         write_json(&slot.join(NOTE), &note(What::Copied(path.into(), items)))?;
         // With another name it is out of use, and nothing can be added where it was.
         let old = next_to(path)?;

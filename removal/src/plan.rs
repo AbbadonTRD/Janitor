@@ -9,13 +9,15 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    /// The program is gone. Saves and clears its entry.
+    /// The program or its uninstaller is gone. Saves and clears its entry.
     Entry,
     /// Steam asks and removes the game itself.
     Steam { number: String },
     /// A packaged app of this account.
     Store { family: String },
     Msi { product: String },
+    /// The same with the window of Windows Installer.
+    MsiWindow { product: String },
     Winget { product: String },
     /// The command of the vendor.
     Vendor { command: Command, silent: bool },
@@ -46,7 +48,7 @@ pub fn step(p: &Program) -> Result<Step, Refusal> {
     }
     match p.removal {
         Removal::DriveMissing => return Err(Refusal::DriveMissing),
-        Removal::EntryOnly => return Ok(Step::Entry),
+        removal if removal.is_bare() => return Ok(Step::Entry),
         _ => {}
     }
     let key = &p.id.name;
@@ -72,7 +74,38 @@ pub fn step(p: &Program) -> Result<Step, Refusal> {
         let arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART".into();
         return Ok(Step::Vendor { command: Command { file: command.file, arguments }, silent: true });
     }
+    if p.kind == Kind::Nsis {
+        return Ok(Step::Vendor { command: Command { arguments: nsis_silent(&command.arguments), ..command }, silent: true });
+    }
     Ok(Step::Vendor { command, silent: false })
+}
+
+/// `/S` only counts with a large letter. `_?=` has to stay the last one, everything after it is a folder.
+fn nsis_silent(arguments: &str) -> String {
+    if arguments.split(' ').any(|a| a == "/S") {
+        return arguments.into();
+    }
+    let (options, folder) = arguments.split_at(arguments.find("_?=").unwrap_or(arguments.len()));
+    [options.trim(), "/S", folder].join(" ").trim().into()
+}
+
+/// The way after a silent one that failed: the uninstaller as its maker meant it, with its window. `None` if there is
+/// no other command than the silent one.
+pub fn by_hand(p: &Program, silent: &Step) -> Option<Step> {
+    let before = match silent {
+        Step::Msi { product } => return Some(Step::MsiWindow { product: product.clone() }),
+        Step::Vendor { command, silent: true } => command,
+        _ => return None,
+    };
+    let mut command = split(p.command.as_deref()?)?;
+    if let Some(product) = product_of(&command) {
+        return Some(Step::MsiWindow { product });
+    }
+    if matches!(p.kind, Kind::Nsis | Kind::Inno) {
+        const QUIET: [&str; 4] = ["/S", "/SILENT", "/VERYSILENT", "/SUPPRESSMSGBOXES"];
+        command.arguments = command.arguments.split(' ').filter(|a| !QUIET.contains(a)).collect::<Vec<_>>().join(" ");
+    }
+    (command != *before).then_some(Step::Vendor { command, silent: false })
 }
 
 fn is_number(text: &str) -> bool {
@@ -98,19 +131,25 @@ fn product_of(command: &Command) -> Option<String> {
     is_product_code(code).then(|| code.to_string())
 }
 
+/// Whoever shows a window although it should be silent, and then does nothing, waits for an answer.
+pub const ASKS: Duration = Duration::from_secs(15);
+
 impl Step {
     /// How long nothing may happen before the person hears about it.
-    pub fn patience(&self) -> Duration {
+    pub fn patience(&self, window: bool) -> Duration {
+        if window && !self.has_window() {
+            return ASKS;
+        }
         Duration::from_secs(match self {
             // The work happens in a Windows service, its client looks asleep.
-            Step::Msi { .. } | Step::Store { .. } | Step::Winget { .. } => 300,
+            Step::Msi { .. } | Step::MsiWindow { .. } | Step::Store { .. } | Step::Winget { .. } => 300,
             Step::Vendor { silent: true, .. } => 120,
             _ => 30,
         })
     }
 
     pub fn has_window(&self) -> bool {
-        matches!(self, Step::Steam { .. } | Step::Vendor { silent: false, .. })
+        matches!(self, Step::Steam { .. } | Step::MsiWindow { .. } | Step::Vendor { silent: false, .. })
     }
 }
 
@@ -121,7 +160,7 @@ pub fn needs_administrator(p: &Program) -> bool {
 
 /// Without the helper Windows asks once per program. Only an entry has no program Windows could ask for.
 pub fn needs_helper(p: &Program) -> bool {
-    needs_administrator(p) && p.removal == Removal::EntryOnly
+    needs_administrator(p) && p.removal.is_bare()
 }
 
 struct Shared {
@@ -163,7 +202,7 @@ impl Windows {
     }
 
     /// The vendor if one window of theirs removes several programs.
-    fn shared(&self, p: &Program, step: &Step) -> Option<&str> {
+    pub(crate) fn shared(&self, p: &Program, step: &Step) -> Option<&str> {
         let Step::Vendor { command, silent: false } = step else { return None };
         let publisher = p.publisher.as_deref()?;
         self.shared

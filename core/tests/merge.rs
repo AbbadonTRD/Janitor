@@ -3,7 +3,7 @@ use common::{program, TestRoots};
 use janitor_core::classify::{RealFiles, Rules};
 use janitor_core::location::Protected;
 use janitor_core::merge::{merge, scan, Context};
-use janitor_core::model::{Program, Root};
+use janitor_core::model::{Kind, Program, Removal, Root};
 
 fn version(id: &str, version: &str) -> Program {
     Program { version: Some(version.into()), ..program(id) }
@@ -39,6 +39,22 @@ fn measured_size_stays_for_the_same_version() {
     assert!(change.is_empty());
     let (list, change) = merge(&old, vec![version("hklm64:a", "2")], &[], &[]);
     assert_eq!((list[0].size_kb, change.changed.len()), (None, 1));
+}
+
+/// A list does not look into the files. Otherwise the word in it would change twice with every reading.
+#[test]
+fn what_a_file_told_stays_for_the_same_version() {
+    let plain = |version_: &str| Program { command: Some(r"C:\P\un.exe".into()), ..version("hklm64:a", version_) };
+    let known = [Program { kind: Kind::Nsis, removal: Removal::Silent, ..plain("1") }];
+    let (list, change) = merge(&known, vec![plain("1")], &[], &[]);
+    assert_eq!(list, known);
+    assert!(change.is_empty());
+    let moved = Program { command: Some(r"C:\Q\un.exe".into()), ..plain("1") };
+    let gone = Program { removal: Removal::EntryOnly, ..plain("1") };
+    for other in [plain("2"), moved, gone] {
+        let (list, _) = merge(&known, vec![other.clone()], &[], &[]);
+        assert_eq!(list, [other]);
+    }
 }
 
 #[test]
