@@ -1,0 +1,8 @@
+body:
+  - type: textarea
+    id: show
+    attributes:
+      label: What would you like to show
+      description: You can drag pictures in here. Check first that nothing is on them that nobody should see.
+    validations:
+      required: true

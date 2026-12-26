@@ -1,5 +1,11 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Ideas and questions
-    url: https://github.com/AbbadonTRD/Janitor/discussions
-    about: Something is missing, or you are not sure how it is meant to work.
+  - name: Question
+    url: https://github.com/AbbadonTRD/Janitor/discussions/new?category=q-a
+    about: You are not sure how something is meant to work.
+  - name: Idea
+    url: https://github.com/AbbadonTRD/Janitor/discussions/new?category=ideas
+    about: Something is missing or could be better.
+  - name: Security hole
+    url: https://github.com/AbbadonTRD/Janitor/security/advisories/new
+    about: Only the maintainer sees it.

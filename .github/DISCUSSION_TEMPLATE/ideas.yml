@@ -1,0 +1,17 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Something went wrong? Use "Report a problem" at the bottom left in Janitor, or [write an issue](https://github.com/AbbadonTRD/Janitor/issues/new/choose).
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should Janitor do that it cannot do yet?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help you with
+      description: When did you miss it? If it is about a program that is hard to remove, name it and say which window it opened.
