@@ -182,7 +182,7 @@ As of December 2026, everything planned for version 1 is built. Built does not m
 | Part | Tried | Not yet |
 |---|---|---|
 | Program list, search, settings | on both | |
-| Installing, updating and removing | on both, up to five programs in one run. More than 80 well known apps on a fresh Windows Server 2025, and what failed there was fixed and tried again | very large programs, dozens at once, and removing Logitech G HUB and Windows Terminal to the end |
+| Installing, updating and removing | on both, up to five programs in one run. 83 well known apps with builds of 0.4.0 on a fresh Windows Server 2025. What failed there was fixed, and most of it was tried again | very large programs, dozens at once, and removing Logitech G HUB and Windows Terminal to the end |
 | Entries whose uninstaller is missing | removed, also those of the whole PC | |
 | Backup and settings | Notepad++ removed, installed again, and its settings put back as they were | programs with many gigabytes of settings |
 | Leftovers | found, cleared away and brought back with the same permissions | |
