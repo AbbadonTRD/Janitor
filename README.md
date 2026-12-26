@@ -86,7 +86,7 @@ Regular programs, Steam games and Store apps sit in one list. The column "On rem
 - **Nothing extra goes along unnoticed.** Before you click, Janitor names the programs that need the one you picked. If another one disappears with it, the result says so.
 - **Dead entries go too.** Some programs are long gone and only their entry in the list is left. Janitor saves that entry and removes it. If only the uninstaller is missing, it does the same and then shows you the folder.
 
-Everything is written down under "History". Once a program is installed again, its saved settings can be put back from there. Programs under Program Files are not saved themselves, they would be too large. A few apps live in the same folder as their settings, Telegram for example. Those are saved whole. If a program is open, Janitor offers to close it first. If you leave it open, its settings are saved as they are at that moment.
+Everything is written down under "History". Once a program is installed again, its saved settings can be put back from there. Programs under Program Files are not saved themselves, they would be too large. A few apps live in the same folder as their settings, Telegram for example. Those are saved whole. A program that is still open is named before you click, and Janitor closes it first. If it does not close, for example because it asks about unsaved work, nothing starts and you read which one it is.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.webp">
@@ -182,7 +182,7 @@ As of December 2026, everything planned for version 1 is built. Built does not m
 | Part | Tried | Not yet |
 |---|---|---|
 | Program list, search, settings | on both | |
-| Installing, updating and removing | on both, up to five programs in one run | very large programs, and dozens at once |
+| Installing, updating and removing | on both, up to five programs in one run. More than 80 well known apps on a fresh Windows Server 2025, and what failed there was fixed and tried again | very large programs, dozens at once, and removing Logitech G HUB and Windows Terminal to the end |
 | Entries whose uninstaller is missing | removed, also those of the whole PC | |
 | Backup and settings | Notepad++ removed, installed again, and its settings put back as they were | programs with many gigabytes of settings |
 | Leftovers | found, cleared away and brought back with the same permissions | |
