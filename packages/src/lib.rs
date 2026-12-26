@@ -4,6 +4,7 @@ pub mod apps;
 pub mod catalog;
 pub mod codes;
 pub mod run;
+pub mod version;
 pub mod window;
 
 /// Generated from `winmd/Microsoft.Management.Deployment.winmd` with windows-bindgen 0.65.

@@ -69,6 +69,8 @@ struct Fake {
     opens: bool,
     /// The first installer takes the old version away.
     loses: bool,
+    /// It never says which version it is.
+    silent: bool,
     live: Option<Live>,
 }
 
@@ -100,7 +102,9 @@ impl World for Fake {
         self.refreshes.then(|| Box::new(Ended(Some(0), false, None)) as Box<dyn Job>)
     }
     fn look(&self, _: &str) -> Result<(Option<String>, Option<String>), String> {
-        Ok(if self.lies {
+        Ok(if self.silent {
+            (Some("Unknown".into()), Some("2".into()))
+        } else if self.lies {
             (Some("1".into()), Some("2".into()))
         } else {
             (Some("2".into()), None)
@@ -274,7 +278,7 @@ fn retries_end() {
     );
     assert_eq!(busy.lines.borrow().len(), 4);
 
-    let scope = fake(&[0x8A15_002B; 9]);
+    let scope = Fake { lies: true, ..fake(&[0x8A15_002B; 9]) };
     assert_eq!(
         result(&go(&scope, &p, |_| None)),
         (ItemState::Failed, Some("reinstall"))
@@ -488,6 +492,27 @@ fn what_is_there_already_is_no_failure() {
     assert_eq!(result(&go_as(RunKind::Install, &fake(&[0x8A15_0061]), &p, |_| None)), (ItemState::Done, None));
     let world = Fake { lies: true, ..fake(&[0x8A15_0061]) };
     assert_eq!(result(&go(&world, &p, |_| None)), (ItemState::Failed, Some("noEffect")));
+}
+
+/// Roblox does not write its version down. Without the switch winget refuses it, whatever else it is told.
+#[test]
+fn a_program_without_a_version_is_updated_too() {
+    let p = Package { from: Some("Unknown".into()), ..package("A.A", Scope::User) };
+    assert!(arguments(RunKind::Update, &p, true).unwrap().contains(" --include-unknown"));
+    assert!(!arguments(RunKind::Install, &p, true).unwrap().contains("--include-unknown"));
+    // Afterwards it is as silent as before. That is neither a failure nor a proof.
+    let world = Fake { silent: true, ..fake(&[0]) };
+    assert_eq!(result(&go(&world, &[p], |_| None)), (ItemState::Done, Some("notChecked")));
+    // One that did name its version before has to show the new one.
+    let world = Fake { lies: true, ..fake(&[0]) };
+    assert_eq!(result(&go(&world, &[package("A.A", Scope::User)], |_| None)), (ItemState::Failed, Some("noEffect")));
+}
+
+/// Many programs update themselves while the list is still on the screen. Nobody has to remove anything then.
+#[test]
+fn one_that_was_faster_is_no_failure() {
+    let p = [package("A.A", Scope::User)];
+    assert_eq!(result(&go(&fake(&[0x8A15_002B; 2]), &p, |_| None)), (ItemState::Done, None));
 }
 
 /// The way it was installed has changed, or its maker wants the old one gone first.

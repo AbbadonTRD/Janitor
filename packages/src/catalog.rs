@@ -2,8 +2,10 @@
 
 use crate::apps::built_in;
 use crate::bindings::Microsoft::Management::Deployment::*;
+use crate::version::{is_there, is_unknown};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED,
@@ -160,7 +162,7 @@ pub fn updates() -> Result<Vec<Update>, Error> {
             let mut found = Vec::new();
             while let Some(package) = packages.get(next.fetch_add(1, Ordering::Relaxed)) {
                 if package.IsUpdateAvailable()? {
-                    found.push(update(package)?);
+                    found.extend(update(package)?);
                 }
             }
             Ok(found)
@@ -179,7 +181,8 @@ pub fn updates() -> Result<Vec<Update>, Error> {
     Ok(all)
 }
 
-fn update(package: &CatalogPackage) -> Result<Update, Error> {
+/// `None` if the program does not name its version but is just as new.
+fn update(package: &CatalogPackage) -> Result<Option<Update>, Error> {
     let installed = package.InstalledVersion()?;
     let detail = |field| {
         installed
@@ -201,20 +204,24 @@ fn update(package: &CatalogPackage) -> Result<Update, Error> {
     }
     let portable =
         detail(PackageVersionMetadataField::InstallerType).eq_ignore_ascii_case("portable");
-    Ok(Update {
+    let location = detail(PackageVersionMetadataField::InstalledLocation);
+    let name = package.Name()?.to_string();
+    let to = package.DefaultInstallVersion()?.Version()?.to_string();
+    let unknown_version = is_unknown(&from);
+    if unknown_version && !location.is_empty() && is_there(&name, Path::new(&location), &to) {
+        return Ok(None);
+    }
+    Ok(Some(Update {
         id: package.Id()?.to_string(),
         source: "winget".into(),
-        name: package.Name()?.to_string(),
-        to: package.DefaultInstallVersion()?.Version()?.to_string(),
+        name,
+        to,
         scope: Scope::from_winget(&detail(PackageVersionMetadataField::InstalledScope)),
-        unknown_version: from.is_empty()
-            || from.eq_ignore_ascii_case("unknown")
-            || from.starts_with('<'),
-        location: Some(detail(PackageVersionMetadataField::InstalledLocation))
-            .filter(|l| portable && !l.is_empty()),
+        unknown_version,
+        location: Some(location).filter(|l| portable && !l.is_empty()),
         from,
         keys,
-    })
+    }))
 }
 
 /// Those of these ids that winget has, in any order.

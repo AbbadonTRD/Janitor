@@ -2,6 +2,7 @@
 
 use crate::catalog::Scope;
 use crate::codes::{may_be_held, note, outcome, Outcome};
+use crate::version::is_unknown;
 use janitor_core::run::{Answer, Guide, ItemState, Live, Run, RunItem, RunKind, RunPhase, Step};
 use janitor_removal::flow::{Job, Timing};
 use janitor_removal::plan::ASKS;
@@ -42,6 +43,10 @@ pub fn arguments(kind: RunKind, p: &Package, exact: bool) -> Option<String> {
         "{verb} --id {} --exact --source winget {how} --accept-source-agreements --accept-package-agreements",
         p.id
     );
+    // Without it winget refuses every program that does not name its version.
+    if kind == RunKind::Update {
+        line += " --include-unknown";
+    }
     if exact {
         match p.scope {
             Scope::User => line += " --scope user",
@@ -274,6 +279,8 @@ impl Flow<'_> {
                 }
                 // For what is not there yet the old version cannot be the reason.
                 Outcome::DoesNotFit if kind == RunKind::Install => return failed("notForThisPc".into()),
+                // Nothing to update any more: somebody was faster, often the program itself.
+                Outcome::DoesNotFit if self.is_new(package) => return (ItemState::Done, None),
                 Outcome::Restart => return (ItemState::Restart, None),
                 Outcome::Done => {
                     run.live = Some(Live { step: Step::Checking, done_kb: 0, total_kb: 0 });
@@ -333,11 +340,19 @@ impl Flow<'_> {
         }
     }
 
+    fn is_new(&self, package: &Package) -> bool {
+        matches!(self.world.look(&package.id), Ok((Some(installed), None)) if package.from.as_ref() != Some(&installed))
+    }
+
     /// winget reporting success is not enough.
     fn check(&self, kind: RunKind, package: &Package, open: bool) -> (ItemState, Option<String>) {
         let start = Instant::now();
         loop {
             let there = match self.world.look(&package.id) {
+                // It names no version, neither before nor after, so nobody can see it.
+                Ok((Some(installed), Some(_))) if kind == RunKind::Update && is_unknown(&installed) => {
+                    return (ItemState::Done, Some("notChecked".into()));
+                }
                 Ok((installed, newer)) if kind == RunKind::Update => {
                     newer.is_none() || (installed.is_some() && installed != package.from)
                 }
