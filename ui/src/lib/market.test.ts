@@ -21,9 +21,10 @@ test("Developer's Choice only names what the page has", () => {
 
 test('the skills are the ones that were picked', () => {
   const skills = extras.extras.filter((e) => e.group === 'skills').map((e) => e.name);
-  expect(skills).toHaveLength(17);
+  expect(skills).toHaveLength(15);
   expect(skills.slice(0, 7)).toEqual(['Superpowers', 'GSD Core', 'Taste Skill', 'I have ADHD', 'Elephant Goldfish Model', 'Security Audit', 'Emil Kowalski Motion']);
-  for (const gone of ['Caveman', 'Last 30 Days']) expect(skills).not.toContain(gone);
+  for (const kept of ['Document Skills', 'Understand Anything', 'Context7']) expect(skills).toContain(kept);
+  for (const gone of ['Caveman', 'Last 30 Days', 'gstack', 'Skills for Real Engineers']) expect(skills).not.toContain(gone);
 });
 
 test('what GitHub offers is only a choice if this PC can do it', () => {

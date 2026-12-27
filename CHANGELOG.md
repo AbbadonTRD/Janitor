@@ -2,6 +2,12 @@
 
 What changed in each version of Janitor, the newest first. What has been tried and what has not is in the [README](README.md#where-it-stands).
 
+## Not released yet
+
+- Skills for Claude Code: gstack and Skills for Real Engineers are gone.
+- A [privacy policy](PRIVACY.md) and a [code signing policy](README.md#code-signing-policy).
+- Every file says that it belongs to Janitor, also the installer.
+
 ## 0.5.0, 27 December 2026
 
 The first version you can download. It is still a test version. The new package managers have passed their tests, but nobody has used them through Janitor on a real PC yet.

@@ -37,7 +37,7 @@ Janitor keeps a Windows PC in order. You see every program, throw out what you n
 
 Get `Janitor-Setup-0.5.0.exe` from the [releases](https://github.com/AbbadonTRD/Janitor/releases). You need Windows 11, 64 bit, and an account with admin rights. Windows asks for permission once while installing.
 
-The file is not signed yet, so Windows may warn you about an unknown publisher. The release page shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself). What is new in each version is in the [changelog](CHANGELOG.md).
+The file is [not signed yet](#code-signing-policy), so Windows may warn you about an unknown publisher. The release page shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself). What is new in each version is in the [changelog](CHANGELOG.md).
 
 ## What Janitor is
 
@@ -138,7 +138,7 @@ The page opens with 217 well known apps, sorted into groups, and six collections
 
 Not every one of them can be installed, and no tool can change that. Of 1,000 apps picked at random in December 2026, the file was missing at the address winget knows for 23, and 21 more did not answer as they should. Another 24 in the whole catalog have no version for Intel and AMD processors. When a file is gone, Janitor says so and opens the page of the maker, if winget knows one.
 
-"Developer's Choice" is what the maker of Janitor picked: Zed, Claude and Claude Code, and some things that winget does not have. [Raylight](https://www.raylight.app), a design tool, runs in the browser, so a click opens it there. From GitHub come two apps, [Rustify](https://github.com/Davidonchik/rustify) and [Americas Launcher](https://github.com/isaac-btw/AmericasLauncher), and 15 packs of skills for Claude Code, such as [Superpowers](https://github.com/obra/superpowers), [GSD Core](https://github.com/open-gsd/gsd-core), the [Elephant Goldfish Model](https://github.com/google/elephant-goldfish-model) by Google and the [Security Audit](https://github.com/cloudflare/security-audit-skill) by Cloudflare. One click takes all of them, or you open the collection and choose. Two more, gstack and Claude Mem, need the setup of their makers, so a click opens their page. The list is fixed in [`rules/extras.json`](rules/extras.json).
+"Developer's Choice" is what the maker of Janitor picked: Zed, Claude and Claude Code, and some things that winget does not have. [Raylight](https://www.raylight.app), a design tool, runs in the browser, so a click opens it there. From GitHub come two apps, [Rustify](https://github.com/Davidonchik/rustify) and [Americas Launcher](https://github.com/isaac-btw/AmericasLauncher), and 14 packs of skills for Claude Code, such as [Superpowers](https://github.com/obra/superpowers), [GSD Core](https://github.com/open-gsd/gsd-core), the [Elephant Goldfish Model](https://github.com/google/elephant-goldfish-model) by Google and the [Security Audit](https://github.com/cloudflare/security-audit-skill) by Cloudflare. One click takes all of them, or you open the collection and choose. One more, Claude Mem, needs the setup of its maker, so a click opens its page. The list is fixed in [`rules/extras.json`](rules/extras.json).
 
 > [!NOTE]
 > Nobody checks what comes from GitHub, neither Microsoft nor Janitor. For the two apps Janitor only makes sure that the file is the one GitHub has. [Paper](https://paper.design), a design tool under Design, comes from the page of its maker and is installed only if the file has a valid signature of Lost Coast Labs, the company behind it. A skill can do whatever Claude Code can do on your PC. Look at the project first, every entry has a link to it.
@@ -222,7 +222,7 @@ As of 27 December 2026 and version 0.5.0, everything planned for version 1 is bu
 | Package managers | npm, pnpm, Bun, pip, uv, .NET Tool, both kinds of PowerShell, Cargo and Chocolatey answered on a fresh Windows Server 2025, and installed and removed a package there. vcpkg, APT and Snap answered. There, version 0.5.0 found npm, pip and .NET Tool by itself, with their packages and updates | installing, updating and removing with them through Janitor itself, Scoop, the search in the Microsoft Store, Homebrew, and setting up Linux |
 | App list | written and read again in tests | a real move to another PC, and a file from a real UniGetUI |
 | Searching the whole catalog | 21 names on a fresh Windows Server 2025, the right app came first every time | |
-| Apps from outside winget | Paper, Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. All 15 collections of skills installed there by the code of Janitor, each at the first try, and Claude Code lists them | working with the skills. In an earlier run, fetching two collections from GitHub got stuck. Janitor tries again by itself now, but the last run did not need it. On a PC with an ARM processor, Janitor took the uninstaller of Americas Launcher for a broken one, and removing Paper left its program file behind. The first is fixed and not tried again, the second has no known cause yet. For ECC and Understand Anything, Claude Code says that it left out extra packages |
+| Apps from outside winget | Paper, Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. All 14 collections of skills installed there by the code of Janitor, each at the first try, and Claude Code lists them | working with the skills. In an earlier run, fetching two collections from GitHub got stuck. Janitor tries again by itself now, but the last run did not need it. On a PC with an ARM processor, Janitor took the uninstaller of Americas Launcher for a broken one, and removing Paper left its program file behind. The first is fixed and not tried again, the second has no known cause yet. For ECC and Understand Anything, Claude Code says that it left out extra packages |
 | Entries whose uninstaller is missing | removed, also those of the whole PC | |
 | Backup and settings | Notepad++ removed, installed again, and its settings put back as they were | programs with many gigabytes of settings |
 | Leftovers | found, cleared away and brought back with the same permissions | |
@@ -280,9 +280,11 @@ Scheduled updates and installing drivers are not part of version 1. There are no
 
 ## Your data
 
-- Janitor needs no account and sends nothing by itself, neither statistics nor crash reports. A report about a problem goes out only when you send it yourself.
-- It connects to winget and its sources, to Windows Update and to the driver pages of the vendors. It connects to GitHub or the page of Paper only when you install something that comes from there.
-- The package managers you switch on ask their own registries, for example npmjs.com or pypi.org. What you type into the search goes to all of them. The search in the Microsoft Store also tells Microsoft the region of your PC. Switch one off, and it is not asked.
+The [privacy policy](PRIVACY.md) says what leaves your PC, when, and who gets it. In short:
+
+- Janitor needs no account and sends neither statistics nor crash reports. A report about a problem goes out only when you send it yourself.
+- It connects to winget and its sources, to Windows Update and to the driver pages of the vendors. It connects to GitHub, npmjs.com or the page of Paper only when you install something that comes from there.
+- The package managers that are switched on ask their own registries, for example npmjs.com or pypi.org, also when Janitor opens and looks for updates. What you type into the search goes to all of them. The search in the Microsoft Store also tells Microsoft the region of your PC. Switch one off, and it is not asked.
 - An AI joins only if you set one up, and is asked only when you click. Claude and ChatGPT then get the name of the program and, for each unclear find, its kind, place, size and at most 50 file names. What is in your files is never sent, and your user name is replaced first. With Ollama all of it stays on your PC.
 - A report you send without an account goes to `issues.duneify.com`, a web space of the maker of Janitor. It holds what you see on the page before: your words, the picture, the technical details, and how to reach you if you wrote it down. It lies behind a password, and after 180 days it is deleted. A bot copies your words and the technical details, but never the picture or how to reach you, into the public issues on GitHub, without your name. An issue stays until it is deleted there. Your address on the internet is not kept with it, though the hosting company writes its usual logs. The code that takes the reports is in [`reports`](reports).
 - A Janitor you build yourself knows no such address and offers GitHub instead.
@@ -326,6 +328,18 @@ The tests in `removal` build a pretend uninstaller, `fake-uninstaller.exe`. Wind
 
 > [!WARNING]
 > Janitor really removes programs. Until version 1, try it on a PC or a virtual machine you can restore.
+
+## Code signing policy
+
+The files of Janitor are not signed yet. The project is applying for free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). Once that is granted, Windows shows SignPath Foundation as the publisher, and this will hold for every signed release:
+
+- It is built on GitHub from the source in this repository, by [this workflow](.github/workflows/build.yml), and never on a private PC.
+- Only the programs and the installer of Janitor are signed, nothing from others.
+- The maintainer approves the signing of each release by hand.
+
+Committer, reviewer and approver: [AbbadonTRD](https://github.com/AbbadonTRD). Changes from others come in as pull requests and are reviewed first.
+
+[Privacy policy](PRIVACY.md)
 
 ## License
 

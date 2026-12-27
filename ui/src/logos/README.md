@@ -231,7 +231,6 @@ Changed for this page: cut to the same size, corners rounded where the maker doe
 | Raylight | `web:raylight.app` | <https://www.raylight.app/favicon.ico> |
 | Superpowers | `skill:superpowers` | <https://raw.githubusercontent.com/obra/superpowers/HEAD/assets/app-icon.png> |
 | GSD Core | `skill:gsd` | <https://raw.githubusercontent.com/open-gsd/gsd-core/HEAD/assets/gsd-logo-2000-transparent.svg> |
-| Skills for Real Engineers | `skill:mattpocock` | <https://www.aihero.dev/favicon.svg> |
 | ECC | `skill:ecc` | <https://raw.githubusercontent.com/affaan-m/ECC/HEAD/assets/ecc-icon.svg> |
 | Document Skills | `skill:documents` | <https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-png/light/claude-color.png> |
 | Frontend Design | `skill:frontend-design` | <https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-png/light/claude-color.png> |
@@ -244,7 +243,6 @@ Changed for this page: cut to the same size, corners rounded where the maker doe
 | Security Audit | `skill:security-audit` | <https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/png/cloudflare.png> |
 | Emil Kowalski Motion | `skill:emil` | <https://aiforui.dev/favicon.ico> |
 | Context7 | `skill:context7` | <https://raw.githubusercontent.com/upstash/context7/HEAD/packages/admin-mcp/public/context7-icon.svg> |
-| gstack | `skill:gstack` | <https://raw.githubusercontent.com/garrytan/gstack/HEAD/extension/icons/icon-128.png> |
 | Claude Mem | `skill:claude-mem` | <https://raw.githubusercontent.com/thedotmack/claude-mem/HEAD/docs/public/claude-mem-logo-mark.svg> |
 
 ## Package managers

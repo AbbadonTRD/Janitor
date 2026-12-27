@@ -247,7 +247,7 @@ mod tests {
         for (manager, bad) in [
             ("Winget", "-g"), ("Winget", "foo & calc"), ("Winget", r"ARP\Machine\X64\Git"), ("Npm", "../x"), ("Npm", "https://a.b/c.tgz"),
             ("Pip", "a%PATH%"), ("Scoop", "a.json"), ("Chocolatey", "all"), ("MicrosoftStore", "Contoso"), ("Flatpak", "org.gimp.GIMP"),
-            ("Janitor", "made-up"), ("Janitor", "skill:gstack"), ("", "Git.Git"),
+            ("Janitor", "made-up"), ("Janitor", "skill:claude-mem"), ("", "Git.Git"),
         ] {
             let opened = read(&one(manager, "", bad)).unwrap();
             assert_eq!((opened.apps, opened.ignored), (vec![], vec!["It".to_string()]), "{manager} {bad}");

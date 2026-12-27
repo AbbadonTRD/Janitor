@@ -48,6 +48,10 @@ await picture(first.page, 'installed');
 must('three programs are in their folder', ['janitor.exe', 'janitor-helper.exe', 'uninstall.exe'].every((f) => existsSync(join(home, f))));
 const listed = ps(`(Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* | Where-Object DisplayName -eq 'Janitor').DisplayVersion`);
 must(`Windows lists version ${version}: ${listed}`, listed === version);
+for (const file of [setup, ...['janitor.exe', 'janitor-helper.exe', 'uninstall.exe'].map((f) => join(home, f))]) {
+  const about = ps(`$v = (Get-Item '${file}').VersionInfo; $v.ProductName + ' ' + $v.ProductVersion`);
+  must(`${file} says it is Janitor ${version}: ${about}`, about === `Janitor ${version}`);
+}
 await first.page.locator('#setup .button', { hasText: /^Close$/ }).last().click().catch(() => {});
 await first.browser.close().catch(() => {});
 await wait(2000);

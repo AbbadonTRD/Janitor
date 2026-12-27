@@ -642,7 +642,7 @@ mod tests {
             std::fs::write(folder.path().join("bin").join(command), "").unwrap();
         }
         let pages: Vec<_> = all().iter().filter(|e| matches!(e.way, Way::Page { .. })).collect();
-        assert_eq!(pages.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["skill:gstack", "skill:claude-mem"]);
+        assert_eq!(pages.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["skill:claude-mem"]);
         for e in pages {
             assert!(!e.can(&places) && e.needs(&places).is_empty() && e.commands().is_empty() && !e.is_there(&places, [].into_iter()), "{}", e.id);
         }
@@ -650,8 +650,8 @@ mod tests {
         let site = find("web:raylight.app").unwrap();
         assert!(!site.can(&places) && !site.comes() && site.commands().is_empty() && site.needs(&places).is_empty());
         assert!(!site.is_there(&places, ["Raylight"].into_iter()));
-        std::fs::create_dir_all(places.claude.join(r"skills\gstack")).unwrap();
-        assert!(find("skill:gstack").unwrap().is_there(&places, [].into_iter()));
+        std::fs::create_dir_all(places.claude.join(r"plugins\cache\thedotmack\claude-mem")).unwrap();
+        assert!(find("skill:claude-mem").unwrap().is_there(&places, [].into_iter()));
     }
 
     #[test]

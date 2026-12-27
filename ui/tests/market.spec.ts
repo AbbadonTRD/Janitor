@@ -160,7 +160,7 @@ test('the whole catalog comes part by part, and what winget is asked about is on
 
 const openSkills = async (page: Page) => {
   await page.getByRole('button', { name: "Developer's Choice" }).click();
-  await page.getByRole('button', { name: 'Show all 17 skills one by one' }).click();
+  await page.getByRole('button', { name: 'Show all 15 skills one by one' }).click();
 };
 
 test("Developer's Choice stands above the groups, with the skills as one collection under it", async ({ page }) => {
@@ -185,27 +185,27 @@ test('one click picks all skills, and the right side names them as one', async (
   await shop(page);
   const all = page.getByRole('checkbox', { name: /^Skills for Claude Code/ });
   const right = page.locator('#right');
-  await expect(all.locator('.marks > *')).toHaveCount(15);
+  await expect(all.locator('.marks > *')).toHaveCount(14);
   await all.click();
   await expect(all).toHaveAttribute('aria-checked', 'true');
-  await expect(right.locator('h2')).toHaveText('15 skills selected');
-  await expect(right.locator('.pick')).toHaveText([/^Skills for Claude Code\s*15\s*$/]);
+  await expect(right.locator('h2')).toHaveText('14 skills selected');
+  await expect(right.locator('.pick')).toHaveText([/^Skills for Claude Code\s*14\s*$/]);
   await expect(right).toContainText('Skills may do whatever Claude Code may do');
-  await page.getByRole('button', { name: 'Show all 17 skills one by one' }).click();
+  await page.getByRole('button', { name: 'Show all 15 skills one by one' }).click();
   const tiles = page.locator('.sets.one ~ .tiles').first();
-  await expect(tiles.locator('.chosen')).toHaveCount(15);
+  await expect(tiles.locator('.chosen')).toHaveCount(14);
   await expect(tiles).not.toContainText('Skill:');
   await tiles.locator('[data-id="skill:gsd"]').click();
   await expect(all).toHaveAttribute('aria-checked', 'false');
   await tile(page, /^Zed/).first().click();
-  await expect(right.locator('.pick')).toHaveText([/^Zed/, /^Skills for Claude Code\s*14\s*$/]);
-  await expect(right.getByRole('button', { name: 'Install 15 apps' })).toBeVisible();
+  await expect(right.locator('.pick')).toHaveText([/^Zed/, /^Skills for Claude Code\s*13\s*$/]);
+  await expect(right.getByRole('button', { name: 'Install 14 apps' })).toBeVisible();
   await right.getByRole('button', { name: /Skills for Claude Code/ }).click();
   await expect(right.locator('h2')).toHaveText(/^Zed/);
   await all.click();
   await right.getByRole('button', { name: /Zed/ }).click();
-  await right.getByRole('button', { name: 'Install 15 skills' }).click();
-  expect((await given(page, 'startInstall'))[0]).toHaveLength(15);
+  await right.getByRole('button', { name: 'Install 14 skills' }).click();
+  expect((await given(page, 'startInstall'))[0]).toHaveLength(14);
 });
 
 test('no group stands out over the line on the right', async ({ page }) => {
@@ -253,8 +253,8 @@ test('a skill with a setup of its own only leads to its page', async ({ page }) 
   await shop(page);
   await openSkills(page);
   const skills = page.locator('.tiles').last();
-  await expect(skills.getByRole('checkbox')).toHaveCount(15);
-  await expect(skills.locator('b')).toHaveText([...Array(15).fill(/./), 'gstack', 'Claude Mem']);
+  await expect(skills.getByRole('checkbox')).toHaveCount(14);
+  await expect(skills.locator('b')).toHaveText([...Array(14).fill(/./), 'Claude Mem']);
   const tile = skills.locator('[data-id="skill:claude-mem"]');
   await expect(tile).toHaveAttribute('data-tip', 'It has a setup of its own. A click opens the page on GitHub.');
   await tile.click();
