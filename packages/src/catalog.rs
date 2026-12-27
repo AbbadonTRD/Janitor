@@ -352,11 +352,12 @@ fn source_of(id: &str) -> (PredefinedPackageCatalog, &str) {
     }
 }
 
-/// Installed version and the newer one, if there is one.
-pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
+/// The Store gives no answer if the id is a selector that does not mind the case. As a filter it finds it, like winget
+/// itself.
+fn named(id: &str) -> Result<Option<CatalogPackage>, Error> {
     let (source, id) = source_of(id);
     let options: FindPackagesOptions = create(&FIND)?;
-    options.Selectors()?.Append(&filter(
+    options.Filters()?.Append(&filter(
         PackageMatchField::Id,
         PackageFieldMatchOption::EqualsCaseInsensitive,
         id,
@@ -365,46 +366,17 @@ pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
         &connect_to(source, CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
         &options,
     )?;
-    let Some(package) = found.first() else {
+    Ok(found.into_iter().next())
+}
+
+/// Installed version and the newer one, if there is one.
+pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
+    let Some(package) = named(id)? else {
         return Ok((None, None));
     };
-    let entry = entry(package)?;
+    let entry = entry(&package)?;
     let newer = entry.installed.is_some() && package.IsUpdateAvailable()?;
-    Ok((packaged(package).or(entry.installed), entry.version.filter(|_| newer)))
-}
-
-/// Only to find out what winget knows. Goes away again.
-pub fn trace(id: &str) -> String {
-    let (source, id) = source_of(id);
-    let what = |filters: bool, option| -> Result<String, Error> {
-        let options: FindPackagesOptions = create(&FIND)?;
-        let one = filter(PackageMatchField::Id, option, id)?;
-        if filters { options.Filters()?.Append(&one)? } else { options.Selectors()?.Append(&one)? }
-        let found = find(&connect_to(source, CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?, &options)?;
-        let of = |v: windows_core::Result<PackageVersionInfo>| match v {
-            Ok(v) => format!("{:?} {:?}", v.Version().map(|v| v.to_string()), v.PackageFamilyNames().and_then(|l| (0..l.Size()?).map(|i| l.GetAt(i).map(|f| f.to_string())).collect::<Result<Vec<_>, _>>())),
-            Err(e) => format!("{e:?}"),
-        };
-        Ok(found.iter().map(|p| format!("[{:?} installed: {} | newest: {}]", p.Id(), of(p.InstalledVersion()), of(p.DefaultInstallVersion()))).collect::<Vec<_>>().join(", "))
-    };
-    let ways = [
-        ("selector, any case", false, PackageFieldMatchOption::EqualsCaseInsensitive),
-        ("selector, equal", false, PackageFieldMatchOption::Equals),
-        ("filter, any case", true, PackageFieldMatchOption::EqualsCaseInsensitive),
-        ("filter, equal", true, PackageFieldMatchOption::Equals),
-    ];
-    ways.map(|(name, filters, option)| match what(filters, option) {
-        Ok(s) => format!("{name}: found {s}"),
-        Err(e) => format!("{name}: error {e:?}"),
-    }).join("\n  ")
-}
-
-/// The version Windows has of a packaged app. winget remembers what is installed and does not always hear that an app
-/// has come or changed, so right after installing one from the Store it still says that it is not there.
-fn packaged(package: &CatalogPackage) -> Option<String> {
-    let version = package.InstalledVersion().or_else(|_| package.DefaultInstallVersion()).ok()?;
-    let families = version.PackageFamilyNames().ok()?;
-    (0..families.Size().ok()?).filter_map(|i| families.GetAt(i).ok()).find_map(|f| janitor_core::store::version(&f.to_string()))
+    Ok((entry.installed, entry.version.filter(|_| newer)))
 }
 
 /// What the vendor says about an app, in the language of Windows if there is one.
@@ -418,18 +390,7 @@ pub struct About {
 }
 
 pub fn about(id: &str) -> Result<Option<About>, Error> {
-    let (source, id) = source_of(id);
-    let options: FindPackagesOptions = create(&FIND)?;
-    options.Selectors()?.Append(&filter(
-        PackageMatchField::Id,
-        PackageFieldMatchOption::EqualsCaseInsensitive,
-        id,
-    )?)?;
-    let found = find(
-        &connect_to(source, CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
-        &options,
-    )?;
-    let Some(package) = found.first() else {
+    let Some(package) = named(id)? else {
         return Ok(None);
     };
     let data = package

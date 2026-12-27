@@ -9,7 +9,7 @@ What changed in each version of Janitor, the newest first. What has been tried a
 - Every file says that it belongs to Janitor, also the installer.
 - **Scoop:** apps that a new Scoop installed were missing from the list, and installing one ended with "nothing has changed" although it was there. Scoop gave two of its files other names in September 2026, and Janitor now knows both.
 - **Bun:** without any packages it no longer shows "Does not answer".
-- **Microsoft Store:** an app that had arrived could still end with "nothing has changed", because winget did not know it yet. Janitor now asks Windows itself. An app that brings several programs has its own name in the list, not that of the first one.
+- **Microsoft Store:** installing an app ended with "nothing has changed" although it had arrived, its description stayed empty, and a list of apps did not notice that you have it already. Janitor asked for it in a way that the Store does not answer. An app that brings several programs has its own name in the list, not that of the first one.
 - **PowerShell Gallery:** if somebody else has signed the new version of a package, Windows PowerShell refuses the update. Janitor now says so in plain words.
 
 ## 0.5.0, 27 December 2026

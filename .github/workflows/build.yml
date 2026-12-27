@@ -67,7 +67,7 @@ jobs:
         if: always()
         with: { name: pictures, path: pictures }
 
-  # Installs an app of the Microsoft Store and watches when winget and Windows know about it.
+  # Installs an app of the Microsoft Store and asks winget about it the way Janitor does.
   store:
     if: inputs.what == 'all' || inputs.what == 'store'
     runs-on: windows-2025
@@ -79,11 +79,6 @@ jobs:
       - run: Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
         shell: powershell
       - run: cargo test -p janitor-packages --locked --test real an_app_of_the_store -- --ignored --nocapture
-      - shell: powershell
-        if: always()
-        run: |
-          Get-AppxPackage *Sysinternals* | Format-List Name, Version, Status
-          Get-WinEvent Microsoft-Windows-AppXDeploymentServer/Operational -MaxEvents 400 | Where-Object Message -like '*Sysinternals*' | Sort-Object TimeCreated | ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss.fff')) $($_.Id) $($_.Message.Split([char]10)[0])" }
 
   # Installs every skill of the install page with the code of Janitor, on a PC that is thrown away afterwards.
   skills:

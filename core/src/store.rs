@@ -5,7 +5,7 @@ use crate::location::{clean, is_inside};
 use crate::model::{Kind, Program, ProgramId, Removal, Root};
 use crate::Error;
 use windows::core::HSTRING;
-use windows::ApplicationModel::{Package as WindowsPackage, PackageId, PackageSignatureKind};
+use windows::ApplicationModel::{Package as WindowsPackage, PackageSignatureKind};
 use windows::Management::Deployment::PackageManager;
 
 #[derive(Debug, Clone, Default)]
@@ -55,20 +55,6 @@ pub fn is_installed(family: &str) -> Result<bool, Error> {
     Ok(found.First()?.HasCurrent()?)
 }
 
-/// The version of a packaged app that this account has.
-pub fn version(family: &str) -> Option<String> {
-    if family.is_empty() {
-        return None;
-    }
-    let found = PackageManager::new().ok()?.FindPackagesByUserSecurityIdPackageFamilyName(&HSTRING::new(), &HSTRING::from(family)).ok()?;
-    number(&found.into_iter().next()?.Id().ok()?).ok()
-}
-
-fn number(id: &PackageId) -> windows::core::Result<String> {
-    let v = id.Version()?;
-    Ok(format!("{}.{}.{}.{}", v.Major, v.Minor, v.Build, v.Revision))
-}
-
 /// A person knows an app by its name in the start menu. If it has several there, only its own fits all of them.
 fn title(first: String, many: bool, own: impl FnOnce() -> Option<String>) -> String {
     if many { own().filter(|n| is_real_text(n)).unwrap_or(first) } else { first }
@@ -76,10 +62,11 @@ fn title(first: String, many: bool, own: impl FnOnce() -> Option<String>) -> Str
 
 fn describe(p: &WindowsPackage) -> windows::core::Result<Package> {
     let id = p.Id()?;
+    let v = id.Version()?;
     let mut package = Package {
         family: id.FamilyName()?.to_string(),
         package_name: id.Name()?.to_string(),
-        version: number(&id)?,
+        version: format!("{}.{}.{}.{}", v.Major, v.Minor, v.Build, v.Revision),
         system: p.SignatureKind()? == PackageSignatureKind::System,
         framework: p.IsFramework()?,
         resource: p.IsResourcePackage()?,
@@ -150,16 +137,6 @@ fn program(p: Package, rules: &Rules) -> Program {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Windows itself has packages on every PC.
-    #[test]
-    fn windows_knows_the_version_of_a_package() {
-        let any = PackageManager::new().unwrap().FindPackagesByUserSecurityId(&HSTRING::new()).unwrap().into_iter().next().unwrap();
-        let (id, v) = (any.Id().unwrap(), any.Id().unwrap().Version().unwrap());
-        let family = id.FamilyName().unwrap().to_string();
-        assert_eq!(version(&family), Some(format!("{}.{}.{}.{}", v.Major, v.Minor, v.Build, v.Revision)));
-        assert_eq!((version("Nobody.HasThis_8wekyb3d8bbwe"), version("{not a family}"), version("")), (None, None, None));
-    }
 
     /// Sysinternals Suite brings dozens of programs, and was called like the first of them.
     #[test]

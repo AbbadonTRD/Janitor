@@ -112,6 +112,13 @@ const TRIALS = [
     seed: () => ok('cargo install hexyl --version 0.14.0 --locked', 12),
   },
   {
+    // Its programs stand among all others, so removing one goes another way.
+    part: 'windows', key: 'winget', id: 'junegunn.fzf', chip: /^winget/, only: 'renew',
+    asks: 'winget list --id junegunn.fzf --exact --accept-source-agreements --disable-interactivity', says: found(/junegunn\.fzf\s+(\d\S*)/),
+    seed: () => ok('winget install --id junegunn.fzf --exact --version 0.75.0 --accept-source-agreements --accept-package-agreements --disable-interactivity'),
+    tidy: 'winget uninstall --id junegunn.fzf --exact --disable-interactivity',
+  },
+  {
     part: 'windows', key: 'choco', id: 'choco:hexyl', chip: /^Chocolatey/,
     asks: 'choco list -r', says: found(/^hexyl\|(\S+)/m),
     // Only an administrator can do this without Janitor.
@@ -266,7 +273,7 @@ async function run(click, minutes = 8, before = async () => {}) {
 /** The step of one manager. What goes wrong is written down, and the next one still has its turn. */
 async function step(trial, name, work) {
   const from = Date.now();
-  const one = { manager: trial.id.split(':')[0], step: name, verdict: 'ok', about: '' };
+  const one = { manager: trial.id.includes(':') ? trial.id.split(':')[0] : trial.key, step: name, verdict: 'ok', about: '' };
   console.log(`\n== ${one.manager}: ${name}`);
   try {
     one.about = (await work()) ?? '';
@@ -310,14 +317,14 @@ async function get(t) {
   if (!missing && t.before) await t.before();
   await lookAgain();
   const now = await rowSays(t.key);
-  must(t.key === 'store' ? /apps?$/.test(now) : /packages?/.test(now), `the row says "${now}"`);
+  must((t.key === 'winget' ? /^Always on/ : t.key === 'store' ? /apps?$/ : /packages?/).test(now), `the row says "${now}"`);
   return `was "${was}", now "${now}"`;
 }
 
 /** Searches for it and installs what stands there. */
 async function add(t) {
   must(!(await truth(t)), 'it is here before the test');
-  const name = t.id.split(':')[1];
+  const name = t.id.split(':').pop();
   await go(/^Install apps/);
   const clear = right().locator('.button', { hasText: 'Clear selection' });
   if (await clear.count()) await clear.click();
@@ -327,12 +334,14 @@ async function add(t) {
   const chip = page.locator('.filters button', { hasText: t.chip });
   await until('there is no such place in the search', async () => (await chip.count()) > 0, 30);
   await chip.first().click();
-  const tiles = page.locator(`button.tile[data-id$=":${name}"]`);
+  // Those that belong together share one tile, with the id of the first.
+  const it = t.id === name ? css(name) : `[data-id$=":${name}"]`;
+  const tiles = page.locator(`button.tile${it}`);
   await until(`the search does not find it: ${flat(await page.locator('.market .rows').innerText()).slice(0, 300)}`, async () => (await tiles.count()) > 0, 90);
   await tiles.first().click();
   const places = right().getByRole('radio');
   if (t.from && (await places.count())) await places.filter({ hasText: new RegExp(`^${t.from}$`) }).click();
-  await until('it is not chosen', async () => (await page.locator(`button.tile.chosen[data-id$=":${name}"]`).count()) > 0, 10);
+  await until('it is not chosen', async () => (await page.locator(`button.tile.chosen${it}`).count()) > 0, 10);
   const { items } = await run(() => main().first().click(), t.minutes);
   must(items.length === 1 && items[0].id === t.id, `it installed ${items.map((i) => i.id).join()}`);
   const version = await truth(t);
@@ -448,10 +457,10 @@ for (const t of TRIALS.filter((t) => t.part === part)) {
   if (!(await step(t, 'have the manager', () => get(t)))) continue;
   const added = await step(t, 'search and install', () => add(t));
   if (t.only === 'install') continue;
-  if (added) await step(t, 'remove', () => remove(t));
+  if (added && t.only !== 'renew') await step(t, 'remove', () => remove(t));
   const tidy = () => (t.tidy ? plain(t.tidy).catch((e) => console.log(e.message)) : null);
   // What could not be removed is in the way of an old one.
-  if (!added || results.at(-1).verdict !== 'ok') await tidy();
+  if (!added || t.only || results.at(-1).verdict !== 'ok') await tidy();
   if (t.seed || t.old) await step(t, 'find and make an update', () => update(t));
   await tidy();
   if (t.brings) await step(t, 'remove the manager', () => giveBack(t));

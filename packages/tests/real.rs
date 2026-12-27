@@ -53,14 +53,16 @@ fn reads_updates_and_finds_apps() {
     println!("{:?}", start.elapsed());
 }
 
-/// winget itself comes as a packaged app, so every PC with winget has this one.
+/// winget itself comes as an app, so every PC with winget has this one.
 #[test]
 #[ignore = "needs winget and the network"]
-fn a_packaged_app_has_the_version_that_windows_names() {
+fn an_app_is_found_by_its_id_in_any_case() {
     prepare();
-    let there = janitor_core::store::version("Microsoft.DesktopAppInstaller_8wekyb3d8bbwe");
-    assert!(there.is_some());
-    assert_eq!(look("Microsoft.AppInstaller").unwrap().0, there);
+    for id in ["Microsoft.AppInstaller", "microsoft.appinstaller"] {
+        assert!(look(id).unwrap().0.is_some(), "{id}");
+        assert!(about(id).unwrap().unwrap().text.is_some(), "{id}");
+    }
+    assert_eq!(look("Microsoft.AppInstall").unwrap(), (None, None));
 }
 
 #[test]
@@ -190,26 +192,15 @@ fn progress_is_seen_out_of_sight_and_ending_leaves_nothing_behind() {
 #[ignore = "installs an app of the Store"]
 fn an_app_of_the_store_is_known_as_soon_as_it_is_there() {
     prepare();
-    let (id, family) = ("store:9P7KNL5RWT25", "Microsoft.SysinternalsSuite_8wekyb3d8bbwe");
+    let id = "store:9P7KNL5RWT25";
     let line = janitor_packages::managers::Manager::Store.command(janitor_core::run::RunKind::Install, &id[6..]).unwrap().to_string();
-    // winget begins to remember what is installed with the first question.
-    println!("before: {:?}, Windows {:?}\n  {}", look(id), janitor_core::store::version(family), janitor_packages::catalog::trace(id));
-    assert_eq!(look(id).unwrap().0, None);
+    assert_eq!(look(id).unwrap(), (None, None));
+    println!("{:?}", about(id).unwrap().unwrap());
     let start = std::time::Instant::now();
     let done = std::process::Command::new(winget().unwrap()).args(line.split(' ').skip(1)).status().unwrap();
-    println!("winget {:?} after {:?}", done.code(), start.elapsed());
-    let mut known = None;
-    for _ in 0..4 {
-        let (says, has) = (look(id), janitor_core::store::version(family));
-        println!("{:?}: {says:?}, Windows {has:?}\n  {}", start.elapsed(), janitor_packages::catalog::trace(id));
-        if says.is_ok_and(|s| s.0.is_some()) && has.is_some() {
-            known = Some(start.elapsed());
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(2));
-    }
-    println!("known: {known:?}");
-    assert!(known.is_some());
+    let there = look(id);
+    println!("winget {:?}, after {:?} it says {there:?}", done.code(), start.elapsed());
+    assert!(there.unwrap().0.is_some());
 }
 
 /// Changes this account, so only on a PC that is thrown away afterwards. Needs Claude Code, Git and Node.js.
