@@ -103,6 +103,12 @@ const TRIALS = [
     tidy: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Uninstall-Module powershell-yaml -AllVersions -Force"',
   },
   {
+    // Signed by somebody else since then. PowerShell refuses, and Janitor has to say why.
+    part: 'build', key: 'powershell', id: 'ps5:PSWriteColor', refuses: /Somebody else has signed the new version/,
+    asks: 'powershell -NoProfile -Command "\'v=\' + (Get-InstalledModule PSWriteColor -ErrorAction Ignore).Version"', says: found(/^v=(\d\S*)/m),
+    seed: () => ok('powershell -NoProfile -ExecutionPolicy Bypass -Command "Install-Module PSWriteColor -RequiredVersion 1.0.0 -Scope CurrentUser -Force"'),
+  },
+  {
     part: 'build', key: 'vcpkg', id: 'vcpkg:zlib', row: 'vcpkg:zlib:x64-windows', chip: /^vcpkg/, minutes: 14,
     asks: '"%VCPKG_INSTALLATION_ROOT%\\vcpkg.exe" list', says: found(/^zlib:\S+\s+(\S+)/m),
   },
@@ -454,6 +460,14 @@ await until('no managers', async () => (await page.locator('.manager').count()) 
 for (const m of await tauri('managers')) console.log(`   ${m.key}: there ${m.there}, on ${m.on}, parts ${m.parts}, gets ${m.gets}, needs ${m.needs}`);
 
 for (const t of TRIALS.filter((t) => t.part === part)) {
+  if (t.refuses) {
+    await step(t, 'say why an update is refused', async () => {
+      const why = await update(t).then(() => 'it updated', (e) => e.message);
+      must(t.refuses.test(why), why);
+      return 'the reason is there';
+    });
+    continue;
+  }
   if (!(await step(t, 'have the manager', () => get(t)))) continue;
   const added = await step(t, 'search and install', () => add(t));
   if (t.only === 'install') continue;

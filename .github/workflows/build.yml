@@ -20,7 +20,11 @@ jobs:
       # The app and the installer carry their pages, so those come first. This also tests the interface.
       - run: npm ci --no-audit --no-fund && npm run build && npx vite build --mode setup --outDir dist-setup
         working-directory: ui
+      - run: npm run build:fixture && npx playwright test
+        working-directory: ui
+        if: always()
       - run: cargo test --workspace --locked --no-fail-fast
+        if: always()
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: always()
 
