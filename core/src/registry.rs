@@ -2,6 +2,8 @@
 // (source/UninstallTools/Factory/RegistryFactory.cs)
 //! Reads uninstall entries. Opens every key read-only.
 
+use crate::command::split;
+use crate::location::{clean, is_inside};
 use crate::model::{ProgramId, RawEntry, Root};
 use serde::{Deserialize, Serialize};
 use windows::core::{HRESULT, HSTRING};
@@ -59,7 +61,7 @@ pub fn read(roots: &Roots) -> Scan {
                 for name in names {
                     let id = ProgramId { root, name };
                     match key.open(&id.name) {
-                        Ok(key) => scan.entries.extend(Some(entry(&key, id)).filter(visible)),
+                        Ok(key) => scan.entries.extend(Some(entry(&key, id)).filter(visible).map(|e| with_location(e, hive, branch))),
                         Err(e) if is_missing(e.code()) => {}
                         Err(_) => scan.locked.push(id),
                     }
@@ -86,7 +88,7 @@ pub fn read_one(roots: &Roots, id: &ProgramId) -> windows::core::Result<Option<R
     }
     let hive = if branch.machine { LOCAL_MACHINE } else { CURRENT_USER };
     match hive.open(format!(r"{}\{}", branch.path, id.name)) {
-        Ok(key) => Ok(Some(entry(&key, id.clone()))),
+        Ok(key) => Ok(Some(with_location(entry(&key, id.clone()), hive, branch))),
         Err(e) if is_missing(e.code()) => Ok(None),
         Err(e) => Err(e),
     }
@@ -98,6 +100,20 @@ pub fn visible(e: &RawEntry) -> bool {
 
 fn is_missing(code: HRESULT) -> bool {
     code == ERROR_FILE_NOT_FOUND.to_hresult() || code == ERROR_PATH_NOT_FOUND.to_hresult()
+}
+
+/// Programs made with electron-builder name their folder only in a second key, `Software\<name of the entry>`.
+/// It counts if their uninstaller really lies in there.
+fn with_location(mut e: RawEntry, hive: &Key, branch: &Branch) -> RawEntry {
+    if e.location.is_none() {
+        e.location = (|| {
+            let software = branch.path.strip_suffix(UNINSTALL)?;
+            let location = text(&hive.open(format!("{software}{}", e.id.name)).ok()?, "InstallLocation")?;
+            let file = clean(&split(e.command.as_deref()?)?.file)?;
+            is_inside(&file, &clean(&location)?).then_some(location)
+        })();
+    }
+    e
 }
 
 fn entry(key: &Key, id: ProgramId) -> RawEntry {

@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use windows::core::{w, Owned, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_LENGTH, ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED, FILETIME, HANDLE, HWND, LPARAM,
-    WAIT_TIMEOUT, WPARAM,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_LENGTH, ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED, ERROR_INVALID_PARAMETER,
+    FILETIME, HANDLE, HWND, LPARAM, WAIT_TIMEOUT, WPARAM,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, Process32FirstW, Process32NextW, MODULEENTRY32W, PROCESSENTRY32W,
@@ -14,6 +14,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::RemoteDesktop::{WTSEnumerateProcessesW, WTSFreeMemory};
 use windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS};
 use windows::Win32::System::Threading::*;
@@ -50,6 +51,11 @@ pub fn start_note(e: &windows::core::Error) -> String {
 struct Member {
     handle: Option<Owned<HANDLE>>,
     created: u64,
+    parent: u32,
+    name: String,
+    /// It ended before it could be opened, and this is when that was seen. Windows keeps a number only for as long
+    /// as somebody has the process open, so this one may belong to a stranger by now.
+    gone: Option<u64>,
 }
 
 pub struct Tree {
@@ -134,7 +140,8 @@ impl Tree {
         let copied = windows::Win32::Foundation::DuplicateHandle(
             me, *first, me, &mut own, access, false, Default::default(),
         );
-        let member = Member { created: created(*first), handle: copied.ok().map(|()| Owned::new(own)) };
+        let handle = copied.ok().map(|()| Owned::new(own));
+        let member = Member { handle, created: created(*first), parent: 0, name: String::new(), gone: None };
         let now = Instant::now();
         Self { first, job, members: HashMap::from([(id, member)]), work: Work::default(), checked: now, active: now }
     }
@@ -179,14 +186,19 @@ impl Tree {
                 .collect();
             let before = self.members.len();
             for p in new {
-                let handle = open(p.id, PROCESS_QUERY_LIMITED_INFORMATION);
+                let (handle, gone) = match open(p.id, PROCESS_QUERY_LIMITED_INFORMATION) {
+                    Ok(handle) => (Some(handle), None),
+                    Err(e) => (None, (e.code() == ERROR_INVALID_PARAMETER.to_hresult()).then(now)),
+                };
                 let created = handle.as_ref().map_or(0, |h| created(**h));
-                // A number is used again after a while. A child is never older than its parent.
-                let parent = self.members.get(&p.parent).map_or(0, |m| m.created);
-                if created != 0 && created < parent && !in_job.contains(&p.id) {
+                // A number is used again after a while. A child is never older than its parent, and it was not
+                // started after its end.
+                let (from, to) = self.members.get(&p.parent).map_or((0, None), |m| (m.created, m.gone));
+                let fits = created == 0 || created >= from && to.is_none_or(|to| created <= to);
+                if !fits && !in_job.contains(&p.id) {
                     continue;
                 }
-                self.members.insert(p.id, Member { handle, created });
+                self.members.insert(p.id, Member { handle, created, parent: p.parent, name: p.name.clone(), gone });
             }
             if self.members.len() == before {
                 return found;
@@ -197,7 +209,11 @@ impl Tree {
 
     fn running(&self, alive: &HashMap<u32, &Process>) -> Vec<u32> {
         let is_running = |(id, member): &(&u32, &Member)| {
-            alive.contains_key(id) && member.handle.as_ref().is_none_or(|h| exit_code(**h).is_none())
+            alive.get(id).is_some_and(|p| match &member.handle {
+                Some(handle) => exit_code(**handle).is_none(),
+                // This account may not open it, so only what the list says is left.
+                None => member.gone.is_none() && p.parent == member.parent && p.name == member.name,
+            })
         };
         self.members.iter().filter(is_running).map(|(id, _)| *id).collect()
     }
@@ -233,7 +249,7 @@ impl Tree {
         let processes = processes();
         self.adopt(&processes);
         for (id, member) in &self.members {
-            let Some(handle) = open(*id, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION) else { continue };
+            let Ok(handle) = open(*id, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION) else { continue };
             // SAFETY: the creation time proves that it is still the same process.
             if member.created != 0 && created(*handle) == member.created {
                 let _ = unsafe { TerminateProcess(*handle, 1) };
@@ -395,9 +411,15 @@ fn is_taken(name: PCWSTR) -> bool {
     }
 }
 
-fn open(id: u32, access: PROCESS_ACCESS_RIGHTS) -> Option<Owned<HANDLE>> {
+fn open(id: u32, access: PROCESS_ACCESS_RIGHTS) -> windows::core::Result<Owned<HANDLE>> {
     // SAFETY: a new handle that is closed once.
-    unsafe { OpenProcess(access, false, id).ok().map(|h| Owned::new(h)) }
+    unsafe { OpenProcess(access, false, id).map(|h| Owned::new(h)) }
+}
+
+/// Like the time a process was created.
+fn now() -> u64 {
+    // SAFETY: plain call.
+    number(unsafe { GetSystemTimeAsFileTime() })
 }
 
 fn exit_code(process: HANDLE) -> Option<u32> {
@@ -435,7 +457,7 @@ fn measure(process: HANDLE) -> Work {
 
 /// Full path of a running program, if this account may know it.
 pub fn image(id: u32) -> Option<String> {
-    let process = open(id, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let process = open(id, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
     let mut buffer = vec![0u16; 32 * 1024];
     let mut length = buffer.len() as u32;
     // SAFETY: Windows writes at most `length` characters.
@@ -445,7 +467,7 @@ pub fn image(id: u32) -> Option<String> {
 
 /// Memory nobody else shares, as the task manager shows it.
 pub fn memory_kb(id: u32) -> Option<u64> {
-    let process = open(id, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let process = open(id, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
     let mut counters = PROCESS_MEMORY_COUNTERS_EX2::default();
     let size = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
     // SAFETY: Windows writes at most `size` bytes into the structure.
@@ -685,7 +707,7 @@ pub fn ask_to_end(ids: &[u32]) -> bool {
 /// Without asking.
 pub fn end(ids: &[u32]) {
     for id in ids {
-        if let Some(process) = open(*id, PROCESS_TERMINATE) {
+        if let Ok(process) = open(*id, PROCESS_TERMINATE) {
             // SAFETY: plain call with a valid handle.
             let _ = unsafe { TerminateProcess(*process, 1) };
         }
@@ -695,7 +717,50 @@ pub fn end(ids: &[u32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Child, Command, Stdio};
     use std::sync::mpsc::channel;
+
+    /// Waits until it is told to end.
+    fn waiting() -> Child {
+        Command::new("cmd.exe").args(["/d", "/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap()
+    }
+
+    /// Many installers start helpers that live for a moment. One that ended before it could be opened leaves only
+    /// its number, and Windows gives that to somebody else.
+    #[test]
+    fn a_number_that_was_given_away_is_no_member() {
+        // Numbers are multiples of 4, and none is this high.
+        const ENDED: u32 = 0x7FFF_FFF0;
+        let process = |id, parent, name: &str| Process { id, parent, name: name.into() };
+        let running = |tree: &Tree, list: &[Process]| {
+            let mut ids = tree.running(&list.iter().map(|p| (p.id, p)).collect());
+            ids.sort();
+            ids
+        };
+        let mut tree = Tree::start(r"C:\Windows\System32\cmd.exe", "/d /c pause", true).unwrap();
+        let first = tree.id();
+        let mut child = waiting();
+        std::thread::sleep(Duration::from_millis(50));
+        tree.adopt(&[process(ENDED, first, "git.exe")]);
+        std::thread::sleep(Duration::from_millis(50));
+        let mut stranger = waiting();
+        // The same number is a service now, which has just started something.
+        let list = [
+            process(first, 1, "cmd.exe"),
+            process(ENDED, 1, "svchost.exe"),
+            process(child.id(), ENDED, "cmd.exe"),
+            process(stranger.id(), ENDED, "cmd.exe"),
+        ];
+        tree.adopt(&list);
+        let mut own = vec![first, child.id()];
+        own.sort();
+        assert_eq!(running(&tree, &list), own);
+        tree.end();
+        assert!(child.wait().is_ok_and(|code| !code.success()));
+        assert!(stranger.try_wait().unwrap().is_none(), "a stranger is never ended");
+        stranger.kill().unwrap();
+        stranger.wait().unwrap();
+    }
 
     /// The same way Windows marks that it installs something. A thread has it, so another one has to look.
     #[test]

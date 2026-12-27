@@ -13,7 +13,7 @@ use janitor_removal::system::{state, System, Vault};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use windows_registry::CURRENT_USER;
 
@@ -73,7 +73,12 @@ impl Pc {
         let folder = self.folders.path().join(name);
         std::fs::create_dir_all(&folder).unwrap();
         let uninstaller = folder.join("u.exe");
-        std::fs::copy(FAKE, &uninstaller).unwrap();
+        // Windows may hold the one of the round before for a moment after its end.
+        let start = Instant::now();
+        while let Err(e) = std::fs::copy(FAKE, &uninstaller) {
+            assert!(e.raw_os_error() == Some(32) && start.elapsed() < Duration::from_secs(5), "{e}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
         // The folder cannot delete the file that runs, so `half` gets its work from outside.
         let file = if way == "half" { FAKE.to_string() } else { uninstaller.display().to_string() };
         let command = format!("\"{file}\" {way} {}\\{name} \"{}\"", self.root, folder.display());

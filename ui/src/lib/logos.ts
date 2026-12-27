@@ -25,6 +25,10 @@ const SERIES: [start: string, as: string][] = [
   ['RiotGames.Valorant.', 'RiotGames.Valorant.EU'],
   ['Python.Python.', 'Python.Python.3.14'],
   ['EclipseAdoptium.Temurin.', 'EclipseAdoptium.Temurin.25.JDK'],
+  ['OpenJS.NodeJS', 'OpenJS.NodeJS.LTS'],
+  ['BlenderFoundation.Blender.LTS.', 'BlenderFoundation.Blender'],
+  ['Canonical.Ubuntu.', 'Canonical.Ubuntu'],
+  ['Adobe.Acrobat.Reader.', 'Adobe.Acrobat.Reader.64-bit'],
 ];
 
 /** Null if Janitor does not know it for sure. A wrong logo is worse than a letter. */

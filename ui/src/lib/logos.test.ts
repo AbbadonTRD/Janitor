@@ -20,5 +20,7 @@ test('another language or build of an app looks the same, another product does n
   same('RiotGames.LeagueOfLegends.NA', 'RiotGames.LeagueOfLegends.EUW');
   same('Python.Python.3.12', 'Python.Python.3.14');
   same('EclipseAdoptium.Temurin.21.JRE', 'EclipseAdoptium.Temurin.25.JDK');
+  same('OpenJS.NodeJS.22', 'OpenJS.NodeJS.LTS');
+  same('BlenderFoundation.Blender.LTS.4.5', 'BlenderFoundation.Blender');
   for (const id of ['Discord.Discord.Canary', 'Microsoft.Office.2010.FilterPacks', 'Foo.Firefox', 'Mozilla', 'constructor', '']) expect(logo(id), id).toBeNull();
 });

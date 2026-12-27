@@ -3,7 +3,7 @@
   import { bridge } from '../bridge/index.ts';
   import type { AppGroup, CatalogApp } from '../bridge/types.ts';
   import { count, join } from '../lib/format.ts';
-  import { CHOICE, FIRST, free, GROUP_TEXT, matching, SETS, SHELVES } from '../lib/market.ts';
+  import { CHOICE, FIRST, free, GROUP_TEXT, matching, onGithub, SETS, SHELVES } from '../lib/market.ts';
   import { market } from '../lib/market.svelte.ts';
   import type { MenuItem } from '../lib/menu.ts';
   import { Picker } from '../lib/picker.ts';
@@ -54,17 +54,17 @@
     const a = byId(id);
     if (!a) return [];
     const reason = app.taken.has(id) ? t('taken') : undefined;
-    const github = a.extra ? [{ label: t('onGithub'), run: () => look(a) }] : [];
-    if (a.group === 'skills' && !free(a)) return github;
-    if (a.installed !== null) return [...there(a, reason), ...github];
-    if (!free(a)) return github;
+    const page = a.extra ? [{ label: t(onGithub(a) ? 'onGithub' : 'homepage'), run: () => look(a) }] : [];
+    if (a.group === 'skills' && !free(a)) return page;
+    if (a.installed !== null) return [...there(a, reason), ...page];
+    if (!free(a)) return page;
     const chosen = market.has(id);
     const many = chosen && market.chosen.length > 1;
     const install = () => {
       if (!many) market.wanted = [a];
       void market.install();
     };
-    return [{ label: many ? t('installSome', { n: market.chosen.length }) : t('installIt'), reason, run: install }, ...(reason ? [] : [{ label: t(chosen ? 'deselectIt' : 'select'), run: () => market.toggle(a) }]), ...github];
+    return [{ label: many ? t('installSome', { n: market.chosen.length }) : t('installIt'), reason, run: install }, ...(reason ? [] : [{ label: t(chosen ? 'deselectIt' : 'select'), run: () => market.toggle(a) }]), ...page];
   }
   const look = (a: CatalogApp) => void bridge.openHomepage(a.id).catch(console.error);
 
@@ -161,7 +161,7 @@
           type="search"
           autocomplete="off"
           spellcheck="false"
-          placeholder={t('appsHint')}
+          placeholder={market.size < 1000 ? t('appsHint') : t('appsOver', { x: count(market.size - (market.size % 1000)) })}
           aria-label={t('appsLabel')}
           bind:this={search}
           value={market.query}

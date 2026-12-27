@@ -54,6 +54,7 @@ export function createReal(): Bridge {
     updates: async () => checkUpdates(await invoke('updates')),
     startUpdate: (ids, shown = false) => invoke('start_update', { ids, shown }),
     catalogAtOnce: async () => checkCatalog(await invoke('catalog_at_once')),
+    catalogSize: () => invoke<number>('catalog_size'),
     catalog: async () => checkCatalog(await invoke('catalog')),
     searchCatalog: async (query) => checkFound(await invoke('search_catalog', { query })),
     browseCatalog: async (start) => checkFound(await invoke('browse_catalog', { start })),

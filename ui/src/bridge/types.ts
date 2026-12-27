@@ -286,7 +286,7 @@ export interface CatalogApp {
   program: string | null;
 }
 
-/** Comes straight from GitHub. */
+/** Does not come from winget but straight from its maker, most from GitHub. */
 export interface Extra {
   page: string;
   /** Otherwise this PC lacks something for it, and only its page is left. */
@@ -444,6 +444,8 @@ export interface Bridge {
   startUpdate(ids: string[], shown?: boolean): Promise<void>;
   /** The picked apps without asking winget, so without versions. */
   catalogAtOnce(): Promise<CatalogApp[]>;
+  /** How many apps there are in all, or 0 as long as nobody knows. */
+  catalogSize(): Promise<number>;
   catalog(): Promise<CatalogApp[]>;
   /** The best ones first. */
   searchCatalog(query: string): Promise<Found>;
@@ -454,7 +456,7 @@ export interface Bridge {
   startInstall(ids: string[], shown?: boolean): Promise<void>;
   /** Nothing if winget does not know it. */
   about(id: string): Promise<About | null>;
-  /** The page `about` named, or the one on GitHub. */
+  /** The page `about` named, or the one of what does not come from winget. */
   openHomepage(id: string): Promise<void>;
   junk(): Promise<Junk[]>;
   /** These three are refused with `busy` during a run. */

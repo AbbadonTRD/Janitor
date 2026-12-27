@@ -1,7 +1,8 @@
 mod common;
 use common::{app, ids, only, TestRoots};
 use janitor_core::model::{ProgramId, Root::*};
-use janitor_core::registry::{date, read, Branch};
+use janitor_core::registry::{date, read, read_one, Branch, Roots};
+use windows_registry::CURRENT_USER;
 
 #[test]
 fn visibility() {
@@ -65,6 +66,31 @@ fn broken_values_only_cost_the_value() {
     let e = only(read(&t.roots));
     assert_eq!((e.size_kb, e.version.as_deref(), e.installed.as_deref()), (Some(2048), Some("7"), None));
     assert_eq!((e.location.as_deref(), e.publisher.as_deref()), (None, None));
+}
+
+/// electron-builder writes the folder of a program only there.
+#[test]
+fn a_folder_in_the_second_key_counts_if_the_uninstaller_lies_in_it() {
+    let t = TestRoots::new();
+    let base = format!(r"{}\Software", t.roots.hkcu.path);
+    let roots = Roots { hkcu: Branch { machine: false, path: format!(r"{base}\Microsoft\Windows\CurrentVersion\Uninstall") }, ..t.roots.clone() };
+    let location = |command: &str, own: Option<&str>, second: &str| {
+        let key = CURRENT_USER.create(format!(r"{}\probe", roots.hkcu.path)).unwrap();
+        key.set_string("DisplayName", "Probe").unwrap();
+        key.set_string("UninstallString", command).unwrap();
+        key.set_string("InstallLocation", own.unwrap_or_default()).unwrap();
+        CURRENT_USER.create(format!(r"{base}\probe")).unwrap().set_string("InstallLocation", second).unwrap();
+        let id = ProgramId { root: Hkcu, name: "probe".into() };
+        let one = read_one(&roots, &id).unwrap().unwrap().location;
+        assert_eq!(only(read(&roots)).location, one);
+        one
+    };
+    let command = r#""C:\Apps\Probe\Uninstall Probe.exe" /currentuser"#;
+    assert_eq!(location(command, None, r"C:\Apps\Probe").as_deref(), Some(r"C:\Apps\Probe"));
+    assert_eq!(location(command, Some(r"C:\Own"), r"C:\Apps\Probe").as_deref(), Some(r"C:\Own"));
+    for elsewhere in [r"C:\Apps\Pro", r"C:\Apps\Probe 2", r"C:\Windows", ""] {
+        assert_eq!(location(command, None, elsewhere), None, "{elsewhere}");
+    }
 }
 
 #[test]

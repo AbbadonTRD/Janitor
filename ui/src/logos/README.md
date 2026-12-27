@@ -227,6 +227,7 @@ Changed for this page: cut to the same size, corners rounded where the maker doe
 | Display Driver Uninstaller | `Wagnardsoft.DisplayDriverUninstaller` | <https://raw.githubusercontent.com/Wagnard/display-drivers-uninstaller/HEAD/display-driver-uninstaller/Display%20Driver%20Uninstaller/DDU.ico> |
 | Rustify | `github:Davidonchik/rustify` | <https://raw.githubusercontent.com/Davidonchik/rustify/HEAD/assets/rustify_logo_512.png> |
 | Americas Launcher | `github:isaac-btw/AmericasLauncher` | <https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/HEAD/src/AmericasLauncher/assets/logo.png> |
+| Paper | `web:paper.design` | <https://paper.design/apple-touch-icon.png> |
 | Superpowers | `skill:superpowers` | <https://raw.githubusercontent.com/obra/superpowers/HEAD/assets/app-icon.png> |
 | GSD Core | `skill:gsd` | <https://raw.githubusercontent.com/open-gsd/gsd-core/HEAD/assets/gsd-logo-2000-transparent.svg> |
 | Skills for Real Engineers | `skill:mattpocock` | <https://www.aihero.dev/favicon.svg> |

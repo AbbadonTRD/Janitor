@@ -151,6 +151,19 @@ fn windows_knows_what_a_program_is() {
     assert!(RealFiles.runs(std::env::current_exe().unwrap().to_str().unwrap()));
     // The ones for 32 bits run as well.
     assert!(RealFiles.runs(r"C:\Windows\SysWOW64\cmd.exe"));
+    // One for ARM, as on a PC with such a processor. A translated Janitor hears there that it is no program.
+    let mut arm = vec![0; 0x200];
+    arm[..2].copy_from_slice(b"MZ");
+    arm[0x3C] = 0x80;
+    arm[0x80..0x86].copy_from_slice(b"PE\0\0\x64\xAA");
+    std::fs::write(&text, &arm).unwrap();
+    assert!(RealFiles.runs(text.to_str().unwrap()));
+    // Cut off in the middle, or a place far outside of the file.
+    std::fs::write(&text, &arm[..0x82]).unwrap();
+    assert!(!RealFiles.runs(text.to_str().unwrap()));
+    arm[0x3C..0x40].fill(0xFF);
+    std::fs::write(&text, &arm).unwrap();
+    assert!(!RealFiles.runs(text.to_str().unwrap()));
 }
 
 #[test]

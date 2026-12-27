@@ -62,9 +62,11 @@ export const marketDe = {
   ownInstallerText: 'Klick dich dort durch. Still kann dieser Installer nicht.',
   fromGithub: '{L} kommt direkt von GitHub',
   fromGithubText: 'Microsoft hat es nicht geprüft. Janitor schaut nur, ob die Datei unverändert ankommt.',
+  fromMaker: '{L} kommt direkt vom Hersteller',
+  fromMakerText: 'winget hat es nicht. Janitor installiert es nur mit gültiger Unterschrift des Herstellers.',
   skillRuns: 'Skills dürfen alles, was Claude Code darf',
   skillRunsText: 'Niemand prüft sie. Schau dir das Projekt auf GitHub zuerst an.',
-  noteGithub: 'Das hat nicht geklappt. Auf der Seite bei GitHub steht, wie es von Hand geht.',
+  noteGithub: 'Das hat nicht geklappt. Auf der Seite der App steht, wie es von Hand geht.',
 };
 type Texts = { [K in keyof typeof marketDe]: (typeof marketDe)[K] extends string ? string : { one: string; other: string } };
 
@@ -131,9 +133,11 @@ export const marketEn: Texts = {
   ownInstallerText: 'Click through it. This installer cannot work silently.',
   fromGithub: '{L} comes straight from GitHub',
   fromGithubText: 'Microsoft has not checked it. Janitor only makes sure that the file arrives unchanged.',
+  fromMaker: '{L} comes straight from its maker',
+  fromMakerText: 'It is not in winget. Janitor only installs it with a valid signature of the maker.',
   skillRuns: 'Skills may do whatever Claude Code may do',
   skillRunsText: 'Nobody checks them. Look at the project on GitHub first.',
-  noteGithub: 'This did not work. The page on GitHub says how to do it by hand.',
+  noteGithub: 'This did not work. The page of the app says how to do it by hand.',
 };
 
 export const marketFr: Texts = {
@@ -199,9 +203,11 @@ export const marketFr: Texts = {
   ownInstallerText: "Clique jusqu'au bout. Cet installeur ne sait pas être silencieux.",
   fromGithub: '{L} vient directement de GitHub',
   fromGithubText: "Microsoft ne l'a pas vérifié. Janitor s'assure seulement que le fichier arrive intact.",
+  fromMaker: "{L} vient directement de l'éditeur",
+  fromMakerText: "winget ne l'a pas. Janitor ne l'installe qu'avec une signature valide de l'éditeur.",
   skillRuns: 'Les skills peuvent tout ce que peut Claude Code',
   skillRunsText: "Personne ne les vérifie. Regarde d'abord le projet sur GitHub.",
-  noteGithub: "Ça n'a pas marché. La page sur GitHub explique comment faire à la main.",
+  noteGithub: "Ça n'a pas marché. La page de l'app explique comment faire à la main.",
 };
 
 export const marketIt: Texts = {
@@ -267,7 +273,9 @@ export const marketIt: Texts = {
   ownInstallerText: 'Fai clic fino alla fine. Questo installer non sa lavorare in silenzio.',
   fromGithub: '{L} arriva direttamente da GitHub',
   fromGithubText: "Microsoft non l'ha controllato. Janitor guarda solo che il file arrivi intatto.",
+  fromMaker: '{L} arriva direttamente dal produttore',
+  fromMakerText: "winget non ce l'ha. Janitor lo installa solo con una firma valida del produttore.",
   skillRuns: 'Le skill possono fare tutto ciò che può Claude Code',
   skillRunsText: 'Nessuno le controlla. Guarda prima il progetto su GitHub.',
-  noteGithub: 'Non ha funzionato. La pagina su GitHub spiega come farlo a mano.',
+  noteGithub: "Non ha funzionato. La pagina dell'app spiega come farlo a mano.",
 };

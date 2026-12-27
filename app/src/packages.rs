@@ -153,7 +153,7 @@ pub struct ShownExtra {
     commands: Vec<String>,
 }
 
-/// The apps and skills that come straight from GitHub.
+/// The apps and skills that do not come through winget.
 fn with_extras(mut apps: Vec<ShownEntry>, programs: &[Program]) -> Vec<ShownEntry> {
     let places = Places::system();
     apps.extend(extras::all().iter().map(|e| ShownEntry {
@@ -268,6 +268,12 @@ pub fn search_catalog(app: State<App>, known: State<Known>, rights: State<Rights
     let apps = catalog::search(&query).map_err(|e| e.to_string())?;
     remember(&known, &apps);
     Ok(Found { total: apps.len(), apps: offer(apps, &rights) })
+}
+
+/// How many apps there are in all, or 0 if winget has no list yet.
+#[tauri::command(async)]
+pub fn catalog_size(known: State<Known>) -> usize {
+    known.index().map_or(0, |i| i.len())
 }
 
 /// A part of the whole list, by name.

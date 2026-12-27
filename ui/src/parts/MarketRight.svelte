@@ -2,7 +2,7 @@
   import { bridge } from '../bridge/index.ts';
   import { join } from '../lib/format.ts';
   import { glass } from '../lib/glass.ts';
-  import { command, SETS } from '../lib/market.ts';
+  import { command, onGithub, SETS } from '../lib/market.ts';
   import { market } from '../lib/market.svelte.ts';
   import { startNote } from '../lib/removal.ts';
   import { app } from '../lib/state.svelte.ts';
@@ -21,7 +21,9 @@
 
   const fromWinget = $derived(chosen.filter((c) => !c.extra).length);
   const skills = $derived(chosen.filter((c) => c.group === 'skills'));
-  const fromGithub = $derived(chosen.filter((c) => c.extra && c.group !== 'skills'));
+  const direct = $derived(chosen.filter((c) => c.extra && c.group !== 'skills'));
+  const fromGithub = $derived(direct.filter(onGithub));
+  const signed = $derived(direct.filter((c) => !onGithub(c)));
 
   /** Through the helper: then it is known for sure. */
   const once = $derived(chosen.filter((c) => c.asksOnce).length);
@@ -78,8 +80,9 @@
             : fromWinget
               ? [{ glyph: 'ask' as const, title: t('mayAskTitle'), text: t(fromWinget > 1 ? 'mayAskEach' : 'mayAskOnce'), yours: true }]
               : []),
-          ...fromGithub.filter((c) => c.extra?.window).map(({ name }) => ({ glyph: 'window' as const, title: t('ownInstaller', { x: name }), text: t('ownInstallerText'), yours: true })),
+          ...direct.filter((c) => c.extra?.window).map(({ name }) => ({ glyph: 'window' as const, title: t('ownInstaller', { x: name }), text: t('ownInstallerText'), yours: true })),
           ...(fromGithub.length ? [{ glyph: 'install' as const, title: t('fromGithub', { L: join(fromGithub.map((c) => c.name)) }), text: t('fromGithubText') }] : []),
+          ...(signed.length ? [{ glyph: 'install' as const, title: t('fromMaker', { L: join(signed.map((c) => c.name)) }), text: t('fromMakerText') }] : []),
           ...(skills.length ? [{ glyph: 'ask' as const, title: t('skillRuns'), text: t('skillRunsText') }] : []),
         ]}
       />
@@ -87,7 +90,7 @@
       {#if text}<p>{text}</p>{/if}
       {#if only}
         <p class="small">{[only.publisher, only.version, about?.license && t('licenseIs', { x: about.license })].filter(Boolean).join(', ')}</p>
-        {#if about?.homepage || only.extra}<div><button class="link" onclick={() => bridge.openHomepage(only.id).catch(console.error)}>{t(only.extra ? 'onGithub' : 'homepage')}</button></div>{/if}
+        {#if about?.homepage || only.extra}<div><button class="link" onclick={() => bridge.openHomepage(only.id).catch(console.error)}>{t(onGithub(only) ? 'onGithub' : 'homepage')}</button></div>{/if}
       {/if}
       {#if !only}
         <ul class="picks">

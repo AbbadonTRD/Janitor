@@ -86,9 +86,19 @@ impl Files for RealFiles {
             // Without a head of its own it counts as one for DOS.
             Ok(()) => [SCS_32BIT_BINARY, SCS_64BIT_BINARY].contains(&kind),
             // Anything else, a missing right for example, says nothing about the file.
-            Err(e) => e.code() != ERROR_BAD_EXE_FORMAT.to_hresult(),
+            Err(e) => e.code() != ERROR_BAD_EXE_FORMAT.to_hresult() || is_for_arm(path),
         }
     }
+}
+
+/// On a PC with an ARM processor Windows translates Janitor, and then tells it that programs made for ARM are none.
+fn is_for_arm(path: &str) -> bool {
+    let mut head = Vec::new();
+    if File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head)).is_err() || !head.starts_with(b"MZ") {
+        return false;
+    }
+    let at = head.get(0x3C..0x40).and_then(|b| b.try_into().ok()).map_or(0, u32::from_le_bytes) as usize;
+    head.get(at..).is_some_and(|rest| rest.starts_with(b"PE\0\0\x64\xAA"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -210,7 +210,7 @@ impl Flow<'_> {
         let failed = |note: String| (ItemState::Failed, Some(note));
         // Every way out has an end, so all of them together have one too.
         let (mut busy, mut again, mut fresh, mut freed, mut exact) = (0, 0, false, false, true);
-        // Straight from GitHub, winget and the helper know nothing about it.
+        // Straight from its maker, winget and the helper know nothing about it.
         let extra = kind == RunKind::Install && extras::find(&package.id).is_some();
         let helper = self.world.has_helper() && !package.shown && !extra;
         let mut administrator = helper && for_helper(package);

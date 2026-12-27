@@ -6,6 +6,7 @@ pub mod codes;
 pub mod extras;
 pub mod index;
 pub mod run;
+pub mod signature;
 pub mod version;
 pub mod window;
 

@@ -10,6 +10,8 @@ const PAUSE = 120;
 class Market {
   apps = $state.raw<CatalogApp[] | null>(null);
   failed = $state(false);
+  /** How many apps the whole catalog has, 0 as long as nobody knows. */
+  size = $state(0);
   group = $state<AppGroup | 'all' | 'choice' | 'whole'>('all');
   query = $state('');
   /** From the whole catalog, without the picked ones. */
@@ -41,12 +43,16 @@ class Market {
     if (this.#loading) return void (this.#again = true);
     this.#loading = true;
     this.failed = false;
+    // Before the first use of winget there is no list yet, so it is asked once more after that.
+    const count = () => bridge.catalogSize().then((n) => (this.size = n), console.error);
     try {
       if (!this.apps) {
+        void count();
         const now = await bridge.catalogAtOnce().catch((e) => (console.error(e), []));
         if (now.length) this.apps = now;
       }
       this.apps = await bridge.catalog();
+      void count();
       // What a search found is as old as the list. It stays until the new answer is there.
       if (this.found.length) await this.#find(this.query.trim(), this.#asked);
       if (this.whole) await this.#readAgain(this.whole.apps.length);

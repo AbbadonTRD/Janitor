@@ -1,6 +1,7 @@
-//! What winget does not have: apps their makers only put on GitHub, and skills for Claude Code.
+//! What winget does not have: apps their makers only put on GitHub or on their own page, and skills for Claude Code.
 //! Which ones and from where is fixed in `rules/extras.json`. Nothing from the network decides what runs.
 
+use crate::signature;
 use crate::window::NOTHING_YET;
 use janitor_core::http;
 use janitor_core::run::{Live, Step};
@@ -34,6 +35,9 @@ pub enum Way {
     Setup { repo: String, file: String, r#match: String },
     /// A packed folder. Janitor unpacks it and gives it an entry in Windows, so that it can be removed again.
     Folder { repo: String, file: String, program: String, r#match: String },
+    /// An installer made with electron-builder, from the page of its maker. Nobody names a checksum for it, so the
+    /// signature decides. `key` is where it keeps its folder in the registry.
+    Signed { url: String, key: String, r#match: String },
     /// A plugin of Claude Code.
     Plugin { market: String, plugin: String },
     /// Comes through Node and leaves `there` in the folder of Claude Code.
@@ -109,7 +113,7 @@ impl Extra {
     /// Whether this PC has what it takes. If not, only its page is left.
     pub fn can(&self, places: &Places) -> bool {
         match &self.way {
-            Way::Setup { .. } | Way::Folder { .. } => true,
+            Way::Setup { .. } | Way::Folder { .. } | Way::Signed { .. } => true,
             // Claude Code gets the projects with Git.
             Way::Plugin { .. } => ["claude", "git"].iter().all(|c| places.command(c).is_some()),
             Way::Node { .. } => ["claude", "npx"].iter().all(|c| places.command(c).is_some()),
@@ -120,7 +124,7 @@ impl Extra {
     /// Already here, by the names in the program list or by the files of Claude Code.
     pub fn is_there<'a>(&self, places: &Places, mut names: impl Iterator<Item = &'a str>) -> bool {
         match &self.way {
-            Way::Setup { r#match, .. } | Way::Folder { r#match, .. } => {
+            Way::Setup { r#match, .. } | Way::Folder { r#match, .. } | Way::Signed { r#match, .. } => {
                 let rule = RegexBuilder::new(r#match).case_insensitive(true).build().expect("the extras are tested");
                 names.any(|name| rule.is_match(name))
             }
@@ -133,6 +137,7 @@ impl Extra {
     pub fn commands(&self) -> Vec<String> {
         match &self.way {
             Way::Setup { repo, .. } | Way::Folder { repo, .. } => vec![format!("# https://github.com/{repo}/releases/latest")],
+            Way::Signed { url, .. } => vec![format!("# {url}")],
             Way::Plugin { market, plugin } => {
                 vec![format!("claude plugin marketplace add {market}"), format!("claude plugin install {plugin}")]
             }
@@ -247,6 +252,10 @@ fn newest(answer: &[u8], repo: &str, file: &str) -> Option<Newest> {
     })
 }
 
+/// Without this, git waits for a connection that stands still until Claude Code ends it after two minutes.
+const GIT: &str = "set \"GIT_HTTP_LOW_SPEED_LIMIT=1\"& set \"GIT_HTTP_LOW_SPEED_TIME=30\"& ";
+const TRIES: u32 = 3;
+
 struct Work {
     inner: Arc<Mutex<Inner>>,
     stop: Arc<AtomicBool>,
@@ -278,17 +287,32 @@ impl Work {
                 self.tell(Step::Installing);
                 self.unpack(extra, &packed, program)
             }
+            Way::Signed { url, key, .. } => {
+                self.tell(Step::Downloading);
+                let (setup, _) = self.fetch(url, "setup.exe")?;
+                if !signature::is_from(&setup, &extra.maker) {
+                    return Err(HASH);
+                }
+                self.tell(Step::Installing);
+                let new = name_folder(key, &self.places.programs.join(&extra.name));
+                let done = self.wait(&setup, "/S").and_then(|()| if there() { Ok(()) } else { Err(FAILED) });
+                if done.is_err() && new {
+                    let _ = windows_registry::CURRENT_USER.remove_tree(key);
+                }
+                done
+            }
             Way::Plugin { market, plugin } => {
                 let claude = self.places.command("claude").ok_or(FAILED)?;
                 let claude = claude.to_string_lossy();
                 self.tell(Step::Installing);
                 // The market may be known already. Only the plugin decides.
-                self.commands(&format!("\"{claude}\" plugin marketplace add {market} & \"{claude}\" plugin install {plugin}"))
+                let line = format!("\"{claude}\" plugin marketplace add {market} & \"{claude}\" plugin install {plugin}");
+                self.persistently(&line, there)
             }
             Way::Node { package, arguments, .. } => {
                 let npx = self.places.command("npx").ok_or(FAILED)?;
                 self.tell(Step::Installing);
-                self.commands(&format!("\"{}\" --yes {package} {arguments}", npx.to_string_lossy()))
+                self.persistently(&format!("\"{}\" --yes {package} {arguments}", npx.to_string_lossy()), there)
             }
             Way::Page { .. } => Err(FAILED),
         }
@@ -306,10 +330,16 @@ impl Work {
         let newest = newest(&answer.body, repo, file).ok_or(HASH)?;
         self.tell(Step::Downloading);
         // The name comes from the network but has passed the rule, which allows no folder in it.
-        let path = self.folder.join(&newest.name);
+        let (path, own) = self.fetch(&newest.url, &newest.name)?;
+        if own != newest.hash { Err(HASH) } else { Ok(path) }
+    }
+
+    /// Returns the file and its checksum.
+    fn fetch(&self, url: &str, name: &str) -> Result<(PathBuf, String), u32> {
+        let path = self.folder.join(name);
         let mut to = File::create(&path).map_err(|_| FAILED)?;
         let (mut hash, mut full) = (Sha256::new(), false);
-        let status = http::download(&newest.url, &mut |part, done, total| {
+        let status = http::download(url, &mut |part, done, total| {
             hash.update(part);
             full = to.write_all(part).is_err();
             let mut inner = lock(&self.inner);
@@ -323,8 +353,7 @@ impl Work {
         if !matches!(status, Ok(200)) || to.sync_all().is_err() {
             return Err(OFFLINE);
         }
-        let own: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if own != newest.hash { Err(HASH) } else { Ok(path) }
+        Ok((path, hash.finalize().iter().map(|b| format!("{b:02x}")).collect()))
     }
 
     fn run(&self, file: &Path, arguments: &str, hidden: bool) -> Result<(), u32> {
@@ -361,8 +390,20 @@ impl Work {
         }
     }
 
+    /// The connection to GitHub or npm sometimes stands still or breaks off. Whoever tries again gets through, and
+    /// what is there already does no harm.
+    fn persistently(&self, line: &str, there: &dyn Fn() -> bool) -> Result<(), u32> {
+        for _ in 1..TRIES {
+            let done = self.commands(line);
+            if done.is_ok() || there() || self.stop.load(Ordering::Relaxed) {
+                return done;
+            }
+        }
+        self.commands(line)
+    }
+
     fn commands(&self, line: &str) -> Result<(), u32> {
-        self.wait(&system("cmd.exe"), &format!("/d /s /c \"{line}\""))
+        self.wait(&system("cmd.exe"), &format!("/d /s /c \"{GIT}{line}\""))
     }
 
     /// Next to where it belongs and then all at once, so nothing half is ever left there.
@@ -387,6 +428,19 @@ impl Work {
         let _ = janitor_core::shortcut::create(&link, &place.join(program));
         entry(extra, &place, program, &link).map_err(|e| e.code().0 as u32)
     }
+}
+
+/// Writes down in advance what the installer writes down at its end. If it finds no folder there, it asks Windows
+/// for the usual one and reads far beyond the answer, which often crashes it (electron-builder issue 10296).
+/// True if the whole key is new and can go again. A folder that is there already stays.
+fn name_folder(key: &str, place: &Path) -> bool {
+    const NAME: &str = "InstallLocation";
+    let there = windows_registry::CURRENT_USER.open(key);
+    if there.as_ref().is_ok_and(|k| k.get_string(NAME).is_ok_and(|folder| !folder.is_empty())) {
+        return false;
+    }
+    let made = windows_registry::CURRENT_USER.create(key).and_then(|k| k.set_string(NAME, place.to_string_lossy()));
+    there.is_err() && made.is_ok()
 }
 
 fn system(file: &str) -> PathBuf {
@@ -440,9 +494,20 @@ mod tests {
         for e in all() {
             // winget must never get one of them.
             assert!(!is_id(&e.id), "{}", e.id);
-            assert!(e.page.starts_with("https://github.com/") && plain(&e.page, &[':', '/', '.', '-', '_']), "{}", e.page);
-            assert!(plain(&e.name, &[' ']) && plain(&e.maker, &['-']), "{}", e.name);
+            let signed = matches!(e.way, Way::Signed { .. });
+            assert!(e.page.starts_with(if signed { "https://" } else { "https://github.com/" }), "{}", e.page);
+            assert!(plain(&e.page, &[':', '/', '.', '-', '_']) && plain(&e.name, &[' ']), "{}", e.name);
+            // With a signature the maker is spelled as in the certificate.
+            assert!(plain(&e.maker, if signed { &[' ', ',', '.'] } else { &['-'] }), "{}", e.maker);
             match &e.way {
+                Way::Signed { url, key, .. } => {
+                    // Only a key of its own, because it goes again if nothing comes of it.
+                    let own = key.strip_prefix(r"Software\").unwrap();
+                    assert!(own.len() == 36 && plain(own, &['-']), "{key}");
+                    // The download belongs to the page.
+                    let host = e.page.strip_prefix("https://").unwrap();
+                    assert!(url.starts_with(&format!("https://download.{host}/")) && plain(url, &[':', '/', '.', '-']), "{url}");
+                }
                 Way::Setup { repo, file, .. } | Way::Folder { repo, file, .. } => {
                     assert_eq!(e.page, format!("https://github.com/{repo}"));
                     let rule = regex::Regex::new(file).unwrap();
@@ -506,6 +571,9 @@ mod tests {
         assert!(node.is_there(&places, [].into_iter()));
         let app = find("github:Davidonchik/rustify").unwrap();
         assert!(app.is_there(&places, ["Uncrustify", "Rustify"].into_iter()) && !app.is_there(&places, ["Uncrustify"].into_iter()));
+        let paper = find("web:paper.design").unwrap();
+        assert!(["Paper", "Paper 0.5.20"].iter().all(|n| paper.is_there(&places, [*n].into_iter())));
+        assert!(!paper.is_there(&places, ["Paperpile", "Papers", "Papers 4.37", "PaperCut NG 21.0.3", "Paper Mario", "Wallpaper 2.1"].into_iter()));
     }
 
     #[test]
@@ -523,6 +591,47 @@ mod tests {
         }
         std::fs::create_dir_all(places.claude.join(r"skills\gstack")).unwrap();
         assert!(find("skill:gstack").unwrap().is_there(&places, [].into_iter()));
+    }
+
+    #[test]
+    fn a_folder_is_named_only_if_there_is_none() {
+        let key = format!(r"Software\JanitorTest\folder-{}", std::process::id());
+        let read = || windows_registry::CURRENT_USER.open(&key).and_then(|k| k.get_string("InstallLocation")).unwrap();
+        assert!(name_folder(&key, Path::new(r"C:\First")) && read() == r"C:\First");
+        assert!(!name_folder(&key, Path::new(r"C:\Second")) && read() == r"C:\First");
+        // Something else is in there, so it must not go again.
+        windows_registry::CURRENT_USER.create(&key).unwrap().set_string("InstallLocation", "").unwrap();
+        assert!(!name_folder(&key, Path::new(r"C:\Third")) && read() == r"C:\Third");
+        windows_registry::CURRENT_USER.remove_tree(&key).unwrap();
+    }
+
+    /// Every try writes one letter, and what the commands get to know.
+    #[test]
+    fn what_comes_from_the_network_is_tried_again() {
+        let tries = |good: u32, there: bool, stopped: bool| {
+            let folder = tempfile::tempdir().unwrap();
+            let (count, known) = (folder.path().join("a b.txt"), folder.path().join("known.txt"));
+            let inner = Arc::new(Mutex::new(Inner { live: NOTHING_YET, moved: Instant::now(), tree: None, code: None }));
+            let work = Work { inner, stop: Arc::default(), places: places(folder.path()), folder: folder.path().into() };
+            let look = || {
+                work.stop.store(stopped, Ordering::Relaxed);
+                there
+            };
+            // Good as soon as there are that many letters, each with the end of its line.
+            let line = format!(
+                "(echo x)>>\"{0}\" & cmd /c set GIT_HTTP>\"{1}\" & for %f in (\"{0}\") do @if %~zf LSS {2} exit 1",
+                count.display(), known.display(), good * 3
+            );
+            let done = work.persistently(&line, &look).is_ok();
+            let known = std::fs::read_to_string(known).unwrap();
+            assert_eq!(known.split_whitespace().collect::<Vec<_>>(), ["GIT_HTTP_LOW_SPEED_LIMIT=1", "GIT_HTTP_LOW_SPEED_TIME=30"]);
+            (done, std::fs::read_to_string(count).unwrap().matches('x').count())
+        };
+        assert_eq!(tries(1, false, false), (true, 1));
+        assert_eq!(tries(3, false, false), (true, 3));
+        assert_eq!(tries(9, false, false), (false, 3));
+        assert_eq!(tries(9, true, false), (false, 1));
+        assert_eq!(tries(9, false, true), (false, 1));
     }
 
     /// Really runs the commands of Windows, but only in a folder of its own and on a key that does not exist.

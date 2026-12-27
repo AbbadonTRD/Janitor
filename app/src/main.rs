@@ -46,6 +46,7 @@ fn main() {
             packages::updates,
             packages::catalog,
             packages::catalog_at_once,
+            packages::catalog_size,
             packages::search_catalog,
             packages::browse_catalog,
             packages::catalog_details,

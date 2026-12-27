@@ -28,7 +28,7 @@ export const fromGithub: CatalogApp[] = extras.extras.map((a) => ({
   installed: null,
   scope: 'user',
   asksOnce: false,
-  extra: { page: a.page, can: a.way !== 'page', window: a.way === 'setup', commands: a.way === 'page' ? [] : a.plugin ? [`claude plugin marketplace add ${a.market}`, `claude plugin install ${a.plugin}`] : [`# ${a.page}/releases/latest`] },
+  extra: { page: a.page, can: a.way !== 'page', window: a.way === 'setup', commands: a.way === 'page' ? [] : a.plugin ? [`claude plugin marketplace add ${a.market}`, `claude plugin install ${a.plugin}`] : [a.url ? `# ${a.url}` : `# ${a.page}/releases/latest`] },
   program: null,
 }));
 const fromWinget: CatalogApp[] = rules.apps.map((a) => ({

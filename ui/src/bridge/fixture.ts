@@ -62,6 +62,8 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   found?: CatalogApp[];
   /** How many there really are, if not all are in `found`. */
   total?: number;
+  /** How many apps there are in all. */
+  size?: number;
   /** The whole catalog by name, given out in parts of 120. */
   whole?: CatalogApp[];
   /** What winget says about single apps. */
@@ -181,7 +183,7 @@ export function createFixture(): Bridge {
   return {
     start: async () => {
       call('start');
-      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, holdClose: _hc, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, total: _tt, whole: _w, details: _dt, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
+      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, holdClose: _hc, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, total: _tt, whole: _w, size: _sz, details: _dt, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
       return checkStartData({
         programs: [],
         icons: [],
@@ -249,6 +251,7 @@ export function createFixture(): Bridge {
       call('catalogAtOnce');
       return checkCatalog(window.__FIXTURE__.atOnce ?? []);
     },
+    catalogSize: async () => window.__FIXTURE__.size ?? 17_671,
     catalog: async () => {
       await asked('catalog');
       while (window.__FIXTURE__.thinking) await new Promise((done) => setTimeout(done, 20));

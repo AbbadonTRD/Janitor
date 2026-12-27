@@ -20,7 +20,7 @@ export const GROUP_TEXT: Record<AppGroup, Key> = {
 export const SHELVES = APP_GROUPS.filter((g) => g !== 'skills');
 
 /** Developer's Choice: picked by the maker of Janitor, who also chose the skills that follow them. */
-export const CHOICE = ['ZedIndustries.Zed', 'Anthropic.Claude', 'Anthropic.ClaudeCode', 'github:Davidonchik/rustify', 'github:isaac-btw/AmericasLauncher'];
+export const CHOICE = ['ZedIndustries.Zed', 'Anthropic.Claude', 'Anthropic.ClaudeCode', 'web:paper.design', 'github:Davidonchik/rustify', 'github:isaac-btw/AmericasLauncher'];
 
 /** So many of a group next to the others. Fills one, two, three and four columns without a gap. */
 export const FIRST = 12;
@@ -35,7 +35,10 @@ export const SETS: { name: Key; ids: string[] }[] = [
   { name: 'setNetwork', ids: ['WiresharkFoundation.Wireshark', 'PuTTY.PuTTY', 'WinSCP.WinSCP', 'Insecure.Nmap', 'Postman.Postman'] },
 ];
 
-/** Whether a click can choose it. Of some that come from GitHub only the page is left. */
+/** Its page is on GitHub. The others have one of their own. */
+export const onGithub = (a: Pick<CatalogApp, 'extra'>): boolean => a.extra?.page.startsWith('https://github.com/') ?? false;
+
+/** Whether a click can choose it. Of some that do not come from winget only the page is left. */
 export const free = (a: CatalogApp): boolean => a.installed === null && a.extra?.can !== false;
 
 /** What runs, word for word as in `packages/src/run.rs` and `extras.rs`. */

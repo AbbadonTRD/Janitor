@@ -237,6 +237,7 @@ export const fr = {
   checkUpdates: 'Chercher des mises à jour',
 
   appsHint: 'Chercher une app, par exemple Firefox',
+  appsOver: 'Chercher parmi plus de {x} apps',
   appsLabel: 'Chercher des apps',
   catalogLoading: 'Janitor lit les apps.',
   catalogFailed: "Les apps n'ont pas pu être lues.",

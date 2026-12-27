@@ -162,7 +162,7 @@ test("Developer's Choice stands above the groups, with the skills under it", asy
   await shop(page);
   await expect(page.locator('.market h2')).toHaveText(['Collections', "Developer's Choice", 'Browsers', 'Communication', 'Media', 'Design', 'Games', 'Office and notes', 'AI', 'Programming', 'Network and IT', 'Tools']);
   const first = page.locator('.tiles').first();
-  await expect(first.locator('b')).toHaveText([/^Zed/, 'Claude', 'Claude Code', 'Rustify', 'Americas Launcher', 'Superpowers', ...Array(6).fill(/./)]);
+  await expect(first.locator('b')).toHaveText([/^Zed/, 'Claude', 'Claude Code', 'Paper', 'Rustify', 'Americas Launcher', 'Superpowers', ...Array(5).fill(/./)]);
   await expect(first.locator('[data-id="skill:superpowers"]')).toContainText('Skill: Plan first');
   // Zed is on the page a second time. Both are the same app, and a range counts from the one that was clicked.
   const zed = page.locator('.tiles [data-id="ZedIndustries.Zed"]');
@@ -171,7 +171,7 @@ test("Developer's Choice stands above the groups, with the skills under it", asy
   const next = page.locator('li:has(> [data-id="ZedIndustries.Zed"]) + li > button').last();
   await next.click({ modifiers: ['Shift'] });
   await expect(page.locator('#right h2')).toHaveText('2 apps selected');
-  await page.getByRole('button', { name: 'Show all 20' }).first().click();
+  await page.getByRole('button', { name: 'Show all 21' }).first().click();
   await expect(page.locator('.market h2')).toHaveText(["Developer's Choice", 'Skills for Claude']);
   await expect(page.locator('.tiles').last().locator('li')).toHaveCount(15);
   await expect(page.locator('.tiles').last()).not.toContainText('Skill:');
@@ -219,6 +219,24 @@ test('a collection shows in full what it had to cut off', async ({ page }) => {
   expect(await names.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
   await names.hover();
   await expect(page.getByRole('tooltip')).toHaveText('Epic Games Launcher, GOG Galaxy, Discord, OBS Studio');
+});
+
+test('what comes from the page of its maker says so, and nothing about GitHub', async ({ page }) => {
+  await shop(page);
+  await page.getByRole('button', { name: "Developer's Choice" }).click();
+  await tile(page, /^Paper/).first().click();
+  const right = page.locator('#right');
+  await expect(right).toContainText('Paper comes straight from its maker');
+  await expect(right).not.toContainText('GitHub');
+  await right.getByRole('button', { name: 'Open website' }).click();
+  expect(await given(page, 'openHomepage')).toEqual(['web:paper.design']);
+});
+
+test('the search says how many apps there are, once that is known', async ({ page }) => {
+  await shop(page);
+  await expect(page.getByPlaceholder(/^Search more than 17\D000 apps$/)).toBeVisible();
+  await shop(page, { size: 0 });
+  await expect(page.getByPlaceholder('Search apps, for example Firefox')).toBeVisible();
 });
 
 test('what comes from GitHub says so, and opens its page', async ({ page }) => {
