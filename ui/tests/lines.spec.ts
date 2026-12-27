@@ -126,10 +126,11 @@ test('the switch for the columns is small, ends on the line and glides', async (
   const text = page.locator('.rows .line').first().locator('> :nth-child(3) > *');
   const x = async () => (await text.boundingBox())!.x;
   const from = await x();
-  await page.locator('.switch [role=radio]').last().click();
-  const way = await page.evaluate(async () => {
+  // Clicked in the page itself. From outside, a slow PC starts to look when it is over.
+  const way = await page.locator('.switch [role=radio]').last().evaluate(async (button: HTMLElement) => {
     const e = document.querySelector('.rows .line > :nth-child(3) > *')!;
     const out: number[] = [];
+    button.click();
     for (let i = 0; i < 40; i++) {
       await new Promise(requestAnimationFrame);
       out.push(e.getBoundingClientRect().x);
