@@ -60,6 +60,8 @@ struct Member {
 
 pub struct Tree {
     first: Owned<HANDLE>,
+    /// When the first one was created. Nothing older belongs to it.
+    began: u64,
     job: Option<Owned<HANDLE>>,
     members: HashMap<u32, Member>,
     work: Work,
@@ -141,9 +143,10 @@ impl Tree {
             me, *first, me, &mut own, access, false, Default::default(),
         );
         let handle = copied.ok().map(|()| Owned::new(own));
-        let member = Member { handle, created: created(*first), parent: 0, name: String::new(), gone: None };
+        let began = created(*first);
+        let member = Member { handle, created: began, parent: 0, name: String::new(), gone: None };
         let now = Instant::now();
-        Self { first, job, members: HashMap::from([(id, member)]), work: Work::default(), checked: now, active: now }
+        Self { first, began, job, members: HashMap::from([(id, member)]), work: Work::default(), checked: now, active: now }
     }
 
     /// Finds new members and looks what they do. Call it several times per second.
@@ -194,7 +197,7 @@ impl Tree {
                 // A number is used again after a while. A child is never older than its parent, and it was not
                 // started after its end.
                 let (from, to) = self.members.get(&p.parent).map_or((0, None), |m| (m.created, m.gone));
-                let fits = created == 0 || created >= from && to.is_none_or(|to| created <= to);
+                let fits = created == 0 || created >= from.max(self.began) && to.is_none_or(|to| created <= to);
                 if !fits && !in_job.contains(&p.id) {
                     continue;
                 }
@@ -737,17 +740,21 @@ mod tests {
             ids.sort();
             ids
         };
+        // Somebody who had that number long before may have left a child, too.
+        let older = waiting();
+        std::thread::sleep(Duration::from_millis(50));
         let mut tree = Tree::start(r"C:\Windows\System32\cmd.exe", "/d /c pause", true).unwrap();
         let first = tree.id();
         let mut child = waiting();
         std::thread::sleep(Duration::from_millis(50));
         tree.adopt(&[process(ENDED, first, "git.exe")]);
         std::thread::sleep(Duration::from_millis(50));
-        let mut stranger = waiting();
+        let stranger = waiting();
         // The same number is a service now, which has just started something.
         let list = [
             process(first, 1, "cmd.exe"),
             process(ENDED, 1, "svchost.exe"),
+            process(older.id(), ENDED, "cmd.exe"),
             process(child.id(), ENDED, "cmd.exe"),
             process(stranger.id(), ENDED, "cmd.exe"),
         ];
@@ -757,9 +764,11 @@ mod tests {
         assert_eq!(running(&tree, &list), own);
         tree.end();
         assert!(child.wait().is_ok_and(|code| !code.success()));
-        assert!(stranger.try_wait().unwrap().is_none(), "a stranger is never ended");
-        stranger.kill().unwrap();
-        stranger.wait().unwrap();
+        for mut stranger in [older, stranger] {
+            assert!(stranger.try_wait().unwrap().is_none(), "a stranger is never ended");
+            stranger.kill().unwrap();
+            stranger.wait().unwrap();
+        }
     }
 
     /// The same way Windows marks that it installs something. A thread has it, so another one has to look.
