@@ -376,9 +376,10 @@ pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
 /// Only to find out what winget knows. Goes away again.
 pub fn trace(id: &str) -> String {
     let (source, id) = source_of(id);
-    let what = || -> Result<String, Error> {
+    let what = |filters: bool, option| -> Result<String, Error> {
         let options: FindPackagesOptions = create(&FIND)?;
-        options.Selectors()?.Append(&filter(PackageMatchField::Id, PackageFieldMatchOption::EqualsCaseInsensitive, id)?)?;
+        let one = filter(PackageMatchField::Id, option, id)?;
+        if filters { options.Filters()?.Append(&one)? } else { options.Selectors()?.Append(&one)? }
         let found = find(&connect_to(source, CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?, &options)?;
         let of = |v: windows_core::Result<PackageVersionInfo>| match v {
             Ok(v) => format!("{:?} {:?}", v.Version().map(|v| v.to_string()), v.PackageFamilyNames().and_then(|l| (0..l.Size()?).map(|i| l.GetAt(i).map(|f| f.to_string())).collect::<Result<Vec<_>, _>>())),
@@ -386,10 +387,16 @@ pub fn trace(id: &str) -> String {
         };
         Ok(found.iter().map(|p| format!("[{:?} installed: {} | newest: {}]", p.Id(), of(p.InstalledVersion()), of(p.DefaultInstallVersion()))).collect::<Vec<_>>().join(", "))
     };
-    match what() {
-        Ok(s) => format!("found {s}"),
-        Err(e) => format!("error {e:?}"),
-    }
+    let ways = [
+        ("selector, any case", false, PackageFieldMatchOption::EqualsCaseInsensitive),
+        ("selector, equal", false, PackageFieldMatchOption::Equals),
+        ("filter, any case", true, PackageFieldMatchOption::EqualsCaseInsensitive),
+        ("filter, equal", true, PackageFieldMatchOption::Equals),
+    ];
+    ways.map(|(name, filters, option)| match what(filters, option) {
+        Ok(s) => format!("{name}: found {s}"),
+        Err(e) => format!("{name}: error {e:?}"),
+    }).join("\n  ")
 }
 
 /// The version Windows has of a packaged app. winget remembers what is installed and does not always hear that an app

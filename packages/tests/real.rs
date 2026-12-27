@@ -199,7 +199,7 @@ fn an_app_of_the_store_is_known_as_soon_as_it_is_there() {
     let done = std::process::Command::new(winget().unwrap()).args(line.split(' ').skip(1)).status().unwrap();
     println!("winget {:?} after {:?}", done.code(), start.elapsed());
     let mut known = None;
-    for _ in 0..30 {
+    for _ in 0..4 {
         let (says, has) = (look(id), janitor_core::store::version(family));
         println!("{:?}: {says:?}, Windows {has:?}\n  {}", start.elapsed(), janitor_packages::catalog::trace(id));
         if says.is_ok_and(|s| s.0.is_some()) && has.is_some() {
