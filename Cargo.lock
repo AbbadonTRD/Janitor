@@ -1655,7 +1655,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "janitor-ai"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "janitor-core",
  "regex",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-app"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "janitor-ai",
  "janitor-core",
@@ -1689,7 +1689,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-check"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "janitor-core",
  "serde",
@@ -1698,7 +1698,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "percent-encoding",
  "png",
@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-devices"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "janitor-core",
  "regex",
@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-helper"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "janitor-core",
  "janitor-packages",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-packages"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "janitor-core",
  "janitor-removal",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-removal"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "janitor-core",
  "regex",
@@ -1776,7 +1776,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-safety"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "janitor-core",
  "serde",
@@ -1790,7 +1790,7 @@ dependencies = [
 
 [[package]]
 name = "janitor-setup"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "brotli",
  "janitor-ai",

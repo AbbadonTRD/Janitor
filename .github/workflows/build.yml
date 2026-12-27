@@ -48,28 +48,39 @@ jobs:
         with: { name: setup, path: out, if-no-files-found: error }
 
   # Installs what was just built and opens every page once, on a PC that is thrown away afterwards.
+  # Once on a fresh PC, and once over the version before, which is still open.
   open:
     needs: setup
     runs-on: windows-2025
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { over: ['', 'the version before'] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: setup, path: out }
+      - if: matrix.over
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          now=v$(node -p "require('./ui/package.json').version")
+          before=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --json tagName -q "[.[].tagName | select(. != \"$now\")][0]")
+          echo "$before, then $now" && gh release download "$before" -R "$GITHUB_REPOSITORY" -p '*.exe' -O out/before.exe
       - run: npm ci --no-audit --no-fund --ignore-scripts
         working-directory: ui
       - shell: powershell
+        env: { BEFORE: "${{ matrix.over && 'out/before.exe' || '' }}" }
         run: |
           Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
           # Lets the script see the pages. Only on this PC.
           $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $key -Force | Out-Null; Set-ItemProperty $key '*' '--remote-debugging-port=9222'
-          node .github/open.mjs 'out/Janitor Setup.exe'
+          node .github/open.mjs 'out/Janitor Setup.exe' $env:BEFORE
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: pictures, path: pictures }
+        with: { name: "pictures${{ matrix.over && '-over' || '' }}", path: pictures }
 
   # Installs an app of the Microsoft Store and asks winget about it the way Janitor does.
   store:

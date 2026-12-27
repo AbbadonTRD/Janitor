@@ -3,7 +3,7 @@ name: managers
 on:
   workflow_dispatch:
     inputs:
-      release: { description: 'the release to try, such as v0.5.0', default: v0.5.0 }
+      release: { description: 'the release to try, such as v0.5.1', default: v0.5.1 }
       run: { description: 'or the number of a build run, to try the setup it made', default: '' }
       parts: { description: 'which of them', default: '["node", "python", "build", "windows", "linux"]' }
 permissions: { contents: read, actions: read }

@@ -2,7 +2,9 @@
 
 What changed in each version of Janitor, the newest first. What has been tried and what has not is in the [README](README.md#where-it-stands).
 
-## Not released yet
+## 0.5.1, 27 December 2026
+
+Every package manager has now been worked with for real, through the installed Janitor on a fresh Windows Server 2025. This version fixes what came to light there. It is still a test version.
 
 - Skills for Claude Code: gstack and Skills for Real Engineers are gone.
 - A [privacy policy](PRIVACY.md) and a [code signing policy](README.md#code-signing-policy).
