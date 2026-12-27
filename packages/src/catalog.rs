@@ -373,6 +373,25 @@ pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
     Ok((packaged(package).or(entry.installed), entry.version.filter(|_| newer)))
 }
 
+/// Only to find out what winget knows. Goes away again.
+pub fn trace(id: &str) -> String {
+    let (source, id) = source_of(id);
+    let what = || -> Result<String, Error> {
+        let options: FindPackagesOptions = create(&FIND)?;
+        options.Selectors()?.Append(&filter(PackageMatchField::Id, PackageFieldMatchOption::EqualsCaseInsensitive, id)?)?;
+        let found = find(&connect_to(source, CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?, &options)?;
+        let of = |v: windows_core::Result<PackageVersionInfo>| match v {
+            Ok(v) => format!("{:?} {:?}", v.Version().map(|v| v.to_string()), v.PackageFamilyNames().and_then(|l| (0..l.Size()?).map(|i| l.GetAt(i).map(|f| f.to_string())).collect::<Result<Vec<_>, _>>())),
+            Err(e) => format!("{e:?}"),
+        };
+        Ok(found.iter().map(|p| format!("[{:?} installed: {} | newest: {}]", p.Id(), of(p.InstalledVersion()), of(p.DefaultInstallVersion()))).collect::<Vec<_>>().join(", "))
+    };
+    match what() {
+        Ok(s) => format!("found {s}"),
+        Err(e) => format!("error {e:?}"),
+    }
+}
+
 /// The version Windows has of a packaged app. winget remembers what is installed and does not always hear that an app
 /// has come or changed, so right after installing one from the Store it still says that it is not there.
 fn packaged(package: &CatalogPackage) -> Option<String> {

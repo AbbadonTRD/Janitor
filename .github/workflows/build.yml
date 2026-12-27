@@ -3,7 +3,7 @@ name: build
 on:
   workflow_dispatch:
     inputs:
-      what: { description: 'all, tests, setup (builds it and opens it once) or skills', required: true, default: all }
+      what: { description: 'all, tests, setup (builds it and opens it once), skills or store', required: true, default: all }
 permissions: { contents: read }
 env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: '0', RUST: 1.100.1 }
 defaults: { run: { shell: bash } }
@@ -66,6 +66,24 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: pictures, path: pictures }
+
+  # Installs an app of the Microsoft Store and watches when winget and Windows know about it.
+  store:
+    if: inputs.what == 'all' || inputs.what == 'store'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
+        shell: powershell
+      - run: cargo test -p janitor-packages --locked --test real an_app_of_the_store -- --ignored --nocapture
+      - shell: powershell
+        if: always()
+        run: |
+          Get-AppxPackage *Sysinternals* | Format-List Name, Version, Status
+          Get-WinEvent Microsoft-Windows-AppXDeploymentServer/Operational -MaxEvents 400 | Where-Object Message -like '*Sysinternals*' | Sort-Object TimeCreated | ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss.fff')) $($_.Id) $($_.Message.Split([char]10)[0])" }
 
   # Installs every skill of the install page with the code of Janitor, on a PC that is thrown away afterwards.
   skills:
