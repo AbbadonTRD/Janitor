@@ -151,10 +151,26 @@ impl Tree {
 
     /// Finds new members and looks what they do. Call it several times per second.
     pub fn look(&mut self) -> Look {
-        let processes = processes();
-        let alive: HashMap<u32, &Process> = processes.iter().map(|p| (p.id, p)).collect();
-        let mut changed = self.adopt(&processes);
-        let running: Vec<u32> = self.running(&alive);
+        self.look_at(processes)
+    }
+
+    fn look_at(&mut self, mut list: impl FnMut() -> Vec<Process>) -> Look {
+        let mut find = |tree: &mut Self| {
+            let processes = list();
+            let found = tree.adopt(&processes);
+            (found, tree.running(&processes.iter().map(|p| (p.id, p)).collect()))
+        };
+        let (mut changed, mut running) = find(self);
+        // The list is a moment older than the answer who still runs. In between one may have started its copy and
+        // ended. Only a list from after the end shows that nobody took over.
+        while running.is_empty() {
+            let (found, now) = find(self);
+            changed |= found;
+            running = now;
+            if !found {
+                break;
+            }
+        }
         let mut work = Work::default();
         for id in &running {
             if let Some(handle) = self.members.get(id).and_then(|m| m.handle.as_ref()) {
@@ -799,5 +815,24 @@ mod tests {
         end.send(()).unwrap();
         other.join().unwrap();
         assert_eq!((during, after), (true, [false, false]));
+    }
+
+    /// The list that `look` takes first is the one from before the copy started.
+    #[test]
+    fn who_hands_over_in_the_middle_of_a_look_is_not_done() {
+        let cmd = format!(r"{}\cmd.exe", crate::system::system_folder());
+        let mut tree = Tree::start(&cmd, r#"/d /c start /b "" ping -n 4 127.0.0.1"#, true).unwrap();
+        let first = Process { id: tree.id(), parent: 0, name: "cmd.exe".into() };
+        let started = Instant::now();
+        while tree.exit_code().is_none() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut old = Some(vec![first]);
+        assert!(tree.look_at(|| old.take().unwrap_or_else(processes)).running, "the copy still runs");
+        while tree.look().running {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
