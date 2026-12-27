@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       what: { description: 'all, tests, setup (builds it and opens it once), skills or store', required: true, default: all }
+      repeat: { description: 'how often each test of the pages runs, to find those that depend on luck', default: '1' }
 permissions: { contents: read }
 env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: '0', RUST: 1.100.1 }
 defaults: { run: { shell: bash } }
@@ -35,9 +36,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - run: npm ci --no-audit --no-fund && npm run build:fixture && npx playwright test --shard=${{ matrix.part }}/4
+      - run: npm ci --no-audit --no-fund && npm run build:fixture && npx playwright test --shard=${{ matrix.part }}/4 --repeat-each="$REPEAT"
         working-directory: ui
-        env: { WORKERS: '2' }
+        env: { WORKERS: '2', REPEAT: '${{ inputs.repeat }}' }
 
   setup:
     if: inputs.what == 'all' || inputs.what == 'setup'

@@ -53,7 +53,7 @@ test('every filter is there in full, however many there are', async ({ page }) =
     for (const language of ['de', 'en', 'fr', 'it'] as const) {
       await page.setViewportSize({ width, height: 700 });
       await page.evaluate((l) => window.__SPEAK__(l), language);
-      const cut = await page.evaluate(() => {
+      const cut = () => page.evaluate(() => {
         const box = document.querySelector('.filters')!.getBoundingClientRect();
         const end = Math.min(box.right, document.querySelector('.switch')!.getBoundingClientRect().left);
         const below = document.querySelector('.titles')!.getBoundingClientRect().top;
@@ -62,7 +62,8 @@ test('every filter is there in full, however many there are', async ({ page }) =
           return left < box.left || right > end || top < box.top || bottom > below;
         }).map((b) => b.textContent);
       });
-      expect(cut, `${language} ${width}`).toEqual([]);
+      // Asked until it is so. Right after a window has changed its size, a busy PC may not have placed everything yet.
+      await expect.poll(cut, `${language} ${width}`).toEqual([]);
       // A second line of filters takes the titles and the rows down with it.
       await expect
         .poll(() => page.evaluate(() => document.querySelector('.rows .line')!.getBoundingClientRect().top - document.querySelector('.titles')!.getBoundingClientRect().bottom), `${language} ${width}`)
