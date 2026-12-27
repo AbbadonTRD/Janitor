@@ -337,6 +337,15 @@ fn what_the_tool_said_is_the_reason() {
     assert_eq!(result(&go(&world, &one, |_| None)), (ItemState::Failed, Some("tool")));
 }
 
+/// PowerShell protects against a module that somebody took over. What it says about that is far too long to read.
+#[test]
+fn another_signature_than_before_has_its_own_words() {
+    let one = [package("ps5:PSWriteColor", Scope::Unknown)];
+    let said = "Authenticode issuer 'CN=New' of the new module 'PSWriteColor' with version '1.0.7' from root certificate authority 'CN=Root' is not matching";
+    let world = Other { before: Some("1"), after: Some("1"), ends: RefCell::new(vec![(1603, Some(said))]), ..Default::default() };
+    assert_eq!(result(&go(&world, &one, |_| None)), (ItemState::Failed, Some("signer")));
+}
+
 #[test]
 fn a_lost_connection_is_tried_again() {
     let one = [package("npm:cowsay", Scope::Unknown)];

@@ -274,6 +274,8 @@ impl Flow<'_> {
                 }
                 Outcome::Offline => return failed("offline".into()),
                 Outcome::Lost => return failed("helperLost".into()),
+                // PowerShell does not replace a module with one that somebody else has signed.
+                _ if said.as_deref().is_some_and(|line| line.starts_with("Authenticode issuer")) => return failed("signer".into()),
                 _ => return failed(said.map_or("tool".into(), |line| format!("said:{line}"))),
             }
         }

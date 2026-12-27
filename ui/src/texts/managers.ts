@@ -64,6 +64,7 @@ export const managersDe = {
 
   noteSaid: 'Die Antwort war: {x}',
   noteTool: 'Der Paketmanager hat abgebrochen und nennt keinen Grund.',
+  noteSigner: 'Die neue Version hat jemand anderes unterschrieben als die alte. Zur Sicherheit ersetzt PowerShell sie nicht. Wenn du dem Hersteller traust, entferne das Paket und installiere es neu.',
   noteSlow: 'Er hat zu lange nicht geantwortet.',
   noteMissing: 'Der Paketmanager ist nicht mehr auf diesem PC.',
   noteTooBig: 'Die Datei ist zu gross für eine App Liste.',
@@ -187,6 +188,7 @@ export const managersEn: Texts = {
 
   noteSaid: 'The answer was: {x}',
   noteTool: 'The package manager stopped and gives no reason.',
+  noteSigner: 'Somebody else has signed the new version than the old one. To be safe, PowerShell does not replace it. If you trust the maker, remove the package and install it again.',
   noteSlow: 'It took too long to answer.',
   noteMissing: 'The package manager is no longer on this PC.',
   noteTooBig: 'The file is too large for a list of apps.',
@@ -309,6 +311,7 @@ export const managersFr: Texts = {
 
   noteSaid: 'La réponse était : {x}',
   noteTool: "Le gestionnaire de paquets s'est arrêté sans donner de raison.",
+  noteSigner: "La nouvelle version n'est pas signée par la même personne que l'ancienne. Par sécurité, PowerShell ne la remplace pas. Si tu fais confiance à l'éditeur, supprime le paquet et installe-le à nouveau.",
   noteSlow: 'Il a mis trop de temps à répondre.',
   noteMissing: "Le gestionnaire de paquets n'est plus sur ce PC.",
   noteTooBig: "Le fichier est trop gros pour une liste d'apps.",
@@ -431,6 +434,7 @@ export const managersIt: Texts = {
 
   noteSaid: 'La risposta è stata: {x}',
   noteTool: 'Il gestore di pacchetti si è fermato senza dare un motivo.',
+  noteSigner: 'La nuova versione è firmata da qualcun altro rispetto a quella vecchia. Per sicurezza PowerShell non la sostituisce. Se ti fidi del produttore, rimuovi il pacchetto e installalo di nuovo.',
   noteSlow: 'Ci ha messo troppo a rispondere.',
   noteMissing: "Il gestore di pacchetti non c'è più su questo PC.",
   noteTooBig: 'Il file è troppo grande per una lista di app.',

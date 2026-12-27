@@ -105,6 +105,7 @@ const NOTES: Record<string, { key: Key; bare?: true; valued?: Key }> = {
   // What the other package managers say, and why one gives no answer.
   said: { key: 'noteSaid', bare: true },
   tool: { key: 'noteTool' },
+  signer: { key: 'noteSigner' },
   needsHelper: { key: 'noteSetup' },
   slow: { key: 'noteSlow' },
   missing: { key: 'noteMissing' },

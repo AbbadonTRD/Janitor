@@ -250,7 +250,7 @@ test('a package of another manager has no installer to show, an app of the Store
 });
 
 test('every word of a package manager has a sentence', () => {
-  for (const code of ['tool', 'said:x', 'offline', 'needsHelper', 'slow', 'missing', 'tooBig', 'notAList']) expect(note(code)[0], code).not.toBe('noteUnknown');
+  for (const code of ['tool', 'said:x', 'offline', 'needsHelper', 'slow', 'missing', 'tooBig', 'notAList', 'signer']) expect(note(code)[0], code).not.toBe('noteUnknown');
 });
 
 test('a file the maker took away is not tried again, and a folder is named', () => {

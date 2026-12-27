@@ -45,7 +45,7 @@ const SCOOP = join(HOME, 'scoop');
 
 /**
  * `key` is the row of the manager, `id` the package, `chip` where it stands in a search and `from` which manager of
- * several gets it. `asks` and `says` are how the manager tells the version, `seed` brings an old one, `tidy` takes it
+ * several gets it, and `row` is its name in the list if that is a longer one. `asks` and `says` are how the manager tells the version, `seed` brings an old one, `tidy` takes it
  * away where the next manager uses the same package, and `why` helps to understand what went wrong.
  */
 const TRIALS = [
@@ -57,12 +57,17 @@ const TRIALS = [
   {
     part: 'node', key: 'pnpm', id: 'pnpm:cowsay', chip: /^npm/, from: 'pnpm', brings: 'pnpm',
     asks: 'pnpm ls -g --json --depth=0', says: inJson((j) => j[0]?.dependencies?.cowsay?.version),
-    seed: () => ok('pnpm add -g cowsay@1.5.0'), tidy: 'pnpm remove -g cowsay',
+    // Without its own folder it installs nothing for the whole PC. Janitor does this by itself.
+    seed: async () => {
+      await ok('pnpm setup');
+      await ok('pnpm add -g cowsay@1.5.0');
+    },
+    tidy: 'pnpm remove -g cowsay',
   },
   {
     part: 'node', key: 'bun', id: 'bun:cowsay', chip: /^npm/, from: 'Bun', brings: 'bun',
     asks: 'bun pm ls -g', says: found(/cowsay@(\d[\w.-]*)/),
-    seed: () => ok('bun add -g cowsay@1.5.0'),
+    seed: () => ok('bun add -g cowsay@1.5.0'), tidy: 'bun remove -g cowsay',
   },
   {
     part: 'python', key: 'pip', id: 'pip:cowsay', chip: /^(pip|uv)/, from: 'pip',
@@ -82,7 +87,7 @@ const TRIALS = [
   {
     part: 'build', key: 'dotnet', id: 'dotnet:dotnetsay', chip: /^\.NET/,
     asks: 'dotnet tool list -g', says: found(/^dotnetsay\s+(\S+)/m),
-    seed: () => ok('dotnet tool install -g dotnetsay --version 2.1.4'),
+    seed: () => ok('dotnet tool install -g dotnetsay --version 2.1.4'), tidy: 'dotnet tool uninstall -g dotnetsay',
   },
   {
     part: 'build', key: 'powershell', id: 'ps7:PSWriteColor', chip: /^PowerShell/, from: 'PowerShell 7',
@@ -91,12 +96,14 @@ const TRIALS = [
     tidy: 'pwsh -NoProfile -Command "Uninstall-PSResource PSWriteColor -Version * -Scope CurrentUser"',
   },
   {
-    part: 'build', key: 'powershell', id: 'ps5:PSWriteColor', chip: /^PowerShell/, from: 'Windows PowerShell',
-    asks: 'powershell -NoProfile -Command "\'v=\' + (Get-InstalledModule PSWriteColor -ErrorAction Ignore).Version"', says: found(/^v=(\d\S*)/m),
-    seed: () => ok('powershell -NoProfile -ExecutionPolicy Bypass -Command "Install-Module PSWriteColor -RequiredVersion 1.0.0 -Scope CurrentUser -Force"'),
+    // Not the same as above: its versions are signed by two different people, and then Windows PowerShell refuses.
+    part: 'build', key: 'powershell', id: 'ps5:powershell-yaml', chip: /^PowerShell/, from: 'Windows PowerShell',
+    asks: 'powershell -NoProfile -Command "\'v=\' + (Get-InstalledModule powershell-yaml -ErrorAction Ignore).Version"', says: found(/^v=(\d\S*)/m),
+    seed: () => ok('powershell -NoProfile -ExecutionPolicy Bypass -Command "Install-Module powershell-yaml -RequiredVersion 0.4.7 -Scope CurrentUser -Force"'),
+    tidy: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Uninstall-Module powershell-yaml -AllVersions -Force"',
   },
   {
-    part: 'build', key: 'vcpkg', id: 'vcpkg:zlib', chip: /^vcpkg/, minutes: 14,
+    part: 'build', key: 'vcpkg', id: 'vcpkg:zlib', row: 'vcpkg:zlib:x64-windows', chip: /^vcpkg/, minutes: 14,
     asks: '"%VCPKG_INSTALLATION_ROOT%\\vcpkg.exe" list', says: found(/^zlib:\S+\s+(\S+)/m),
   },
   {
@@ -126,12 +133,17 @@ const TRIALS = [
       await ok(`${git} checkout -q HEAD -- bucket/hexyl.json`);
     },
     tidy: 'scoop uninstall hexyl',
-    why: ['dir "%USERPROFILE%\\scoop\\apps\\hexyl"', 'type "%USERPROFILE%\\scoop\\apps\\hexyl\\current\\install.json"'],
+    why: ['dir "%USERPROFILE%\\scoop\\apps\\hexyl\\current\\"'],
   },
   {
     part: 'windows', key: 'store', id: 'store:9P7KNL5RWT25', words: 'sysinternals', chip: /^Microsoft Store/, only: 'install',
     asks: 'powershell -NoProfile -Command "\'v=\' + (Get-AppxPackage *Sysinternals*).Version"', says: found(/^v=(\d\S*)/m),
-    why: ['winget install --id 9P7KNL5RWT25 --exact --source msstore --silent --disable-interactivity --accept-source-agreements --accept-package-agreements'],
+    why: [
+      'powershell -NoProfile -Command "Get-AppxPackage *Sysinternals* | Format-List Name, Version, Status, PackageFamilyName, SignatureKind"',
+      'winget list --id 9P7KNL5RWT25 --exact --source msstore --accept-source-agreements --disable-interactivity',
+      'winget list Sysinternals --accept-source-agreements --disable-interactivity',
+      'winget install --id 9P7KNL5RWT25 --exact --source msstore --silent --disable-interactivity --accept-source-agreements --accept-package-agreements',
+    ],
   },
   {
     part: 'linux', key: 'apt', id: 'apt:cowsay', chip: /^APT/, minutes: 15,
@@ -319,7 +331,7 @@ async function add(t) {
   await tiles.first().click();
   const places = right().getByRole('radio');
   if (t.from && (await places.count())) await places.filter({ hasText: new RegExp(`^${t.from}$`) }).click();
-  await until('it is not chosen', async () => (await page.locator(`button.tile.chosen${css(t.id)}`).count()) > 0, 10);
+  await until('it is not chosen', async () => (await page.locator(`button.tile.chosen[data-id$=":${name}"]`).count()) > 0, 10);
   const { items } = await run(() => main().first().click(), t.minutes);
   must(items.length === 1 && items[0].id === t.id, `it installed ${items.map((i) => i.id).join()}`);
   const version = await truth(t);
@@ -330,7 +342,7 @@ async function add(t) {
 /** The list of Janitor and the manager agree on the version. */
 async function listed(t, version) {
   await go(/^Packages/);
-  const line = page.locator(`.rows .line${css(t.id)}`);
+  const line = page.locator(`.rows .line${css(t.row ?? t.id)}`);
   await until('it is not in the list', async () => (await line.count()) > 0, 30);
   // A line outside of the window has no text that is drawn.
   const shown = (await line.locator('.num').textContent()).trim();
@@ -348,7 +360,7 @@ async function remove(t) {
   const left = await truth(t);
   must(!left, `Janitor says it is gone, but the manager still has ${left}`);
   await go(/^Package managers/);
-  await until('the list still shows it', async () => (await page.locator(`.rows .line${css(t.id)}`).count()) === 0, 90);
+  await until('the list still shows it', async () => (await page.locator(`.rows .line${css(t.row ?? t.id)}`).count()) === 0, 90);
   return `${version} is gone`;
 }
 
@@ -419,8 +431,11 @@ for (const t of TRIALS.filter((t) => t.part === part)) {
   const added = await step(t, 'search and install', () => add(t));
   if (t.only === 'install') continue;
   if (added) await step(t, 'remove', () => remove(t));
+  const tidy = () => (t.tidy ? plain(t.tidy).catch((e) => console.log(e.message)) : null);
+  // What could not be removed is in the way of an old one.
+  if (!added || results.at(-1).verdict !== 'ok') await tidy();
   if (t.seed || t.old) await step(t, 'find and make an update', () => update(t));
-  if (t.tidy) await plain(t.tidy).catch((e) => console.log(e.message));
+  await tidy();
   if (t.brings) await step(t, 'remove the manager', () => giveBack(t));
 }
 await picture(page, 'end').catch(() => {});
