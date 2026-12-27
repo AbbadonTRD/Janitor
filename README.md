@@ -219,7 +219,7 @@ As of 27 December 2026 and version 0.5.0, everything planned for version 1 is bu
 |---|---|---|
 | Program list, search, settings | on both | |
 | Installing, updating and removing | on both, up to five programs in one run. 83 well known apps with builds of 0.4.0 on a fresh Windows Server 2025. What failed there was fixed, and most of it was tried again | very large programs, dozens at once, and removing Logitech G HUB and Windows Terminal to the end |
-| Package managers | npm, pnpm, Bun, pip, uv, .NET Tool, both kinds of PowerShell, Cargo and Chocolatey answered on a fresh Windows Server 2025, and installed and removed a package there. vcpkg, APT and Snap answered | all of it through Janitor itself, Scoop, the search in the Microsoft Store, Homebrew, and setting up Linux |
+| Package managers | npm, pnpm, Bun, pip, uv, .NET Tool, both kinds of PowerShell, Cargo and Chocolatey answered on a fresh Windows Server 2025, and installed and removed a package there. vcpkg, APT and Snap answered. There, version 0.5.0 found npm, pip and .NET Tool by itself, with their packages and updates | installing, updating and removing with them through Janitor itself, Scoop, the search in the Microsoft Store, Homebrew, and setting up Linux |
 | App list | written and read again in tests | a real move to another PC, and a file from a real UniGetUI |
 | Searching the whole catalog | 21 names on a fresh Windows Server 2025, the right app came first every time | |
 | Apps from outside winget | Paper, Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. All 15 collections of skills installed there by the code of Janitor, each at the first try, and Claude Code lists them | working with the skills. In an earlier run, fetching two collections from GitHub got stuck. Janitor tries again by itself now, but the last run did not need it. On a PC with an ARM processor, Janitor took the uninstaller of Americas Launcher for a broken one, and removing Paper left its program file behind. The first is fixed and not tried again, the second has no known cause yet. For ECC and Understand Anything, Claude Code says that it left out extra packages |
@@ -319,6 +319,8 @@ npm run app
 ```
 
 This checks the interface and builds `target\release\janitor.exe`. `npm run setup` builds the installer, `target\release\Janitor Setup.exe`. Without an installation the helper stays off, because any ordinary program could replace its file. Windows then asks for each program.
+
+The installer of each release is built on GitHub with the [same commands](.github/workflows/build.yml). Before a release, it is installed on a fresh Windows Server 2025 there, and every page of Janitor is opened once.
 
 The tests in `removal` build a pretend uninstaller, `fake-uninstaller.exe`. Windows Defender may take it for malware and delete it, and those tests then fail.
 
