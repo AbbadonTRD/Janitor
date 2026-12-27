@@ -11,6 +11,7 @@
   const pages = $derived([
     { id: 'updates', count: app.updates.known.length },
     { id: 'install', count: 0 },
+    { id: 'managers', count: 0 },
     { id: 'space', count: 0 },
     { id: 'devices', count: app.devices.fresh },
     { id: 'history', count: 0 },
@@ -29,10 +30,17 @@
       <span>{group === 'all' ? app.programs.length : (count.get(group)?.length ?? 0)}</span>
     </button>
   {/each}
+  <!-- Not a group of programs, but what people look for in the same place. Most have none of these. -->
+  {#if app.managers.packages.length}
+    <button aria-pressed={app.section === 'packages'} onclick={() => app.open('packages')}>
+      <span class="clip">{t('packages')}</span>
+      <span>{app.managers.packages.length}</span>
+    </button>
+  {/if}
   <div class="pages">
     {#each pages as { id, count } (id)}
       <button aria-pressed={app.section === id} onclick={() => app.open(id)}>
-        <span class="clip">{t(id)}</span>
+        <span class="clip">{t(narrow && id === 'managers' ? 'managersShort' : id)}</span>
         {#if count}<span>{count}</span>{/if}
       </button>
     {/each}

@@ -2,7 +2,7 @@
 
 use janitor_core::run::{Answer, ItemState, Live, Run, RunKind, Step};
 use janitor_packages::catalog::Scope;
-use janitor_packages::run::{also_gone, arguments, for_helper, is_id, new_run, Attempt, Flow, Package, World};
+use janitor_packages::run::{also_gone, arguments, for_helper, is_id, new_run, own_folder, Attempt, Flow, Package, World};
 use janitor_removal::flow::{Job, Timing};
 use janitor_removal::process::{Look, StartError};
 use std::cell::RefCell;
@@ -23,6 +23,62 @@ fn package(id: &str, scope: Scope) -> Package {
 
 /// The code, whether Janitor ended it, and how far it is.
 struct Ended(Option<u32>, bool, Option<Live>);
+
+/// What a tool of another manager returned and said.
+struct Spoke(u32, Option<String>);
+
+impl Job for Spoke {
+    fn look(&mut self) -> Look {
+        Look { running: false, idle: Duration::ZERO, window: false }
+    }
+    fn exit_code(&self) -> Option<u32> {
+        Some(self.0)
+    }
+    fn show(&self) -> bool {
+        false
+    }
+    fn end(&mut self) {}
+    fn said(&self) -> Option<String> {
+        self.1.clone()
+    }
+}
+
+/// What is installed before and after, for packages of other managers.
+#[derive(Default)]
+struct Other {
+    ends: RefCell<Vec<(u32, Option<&'static str>)>>,
+    before: Option<&'static str>,
+    after: Option<&'static str>,
+    helper: bool,
+    lines: RefCell<Vec<(String, bool)>>,
+}
+
+impl World for Other {
+    fn start(&self, attempt: &Attempt) -> Result<Box<dyn Job>, StartError> {
+        self.lines.borrow_mut().push((attempt.arguments.into(), attempt.administrator));
+        let (code, said) = self.ends.borrow_mut().remove(0);
+        Ok(Box::new(Spoke(code, said.map(str::to_string))))
+    }
+    fn has_helper(&self) -> bool {
+        self.helper
+    }
+    fn holders(&self, _: &Package) -> Vec<String> {
+        panic!("nothing of a package is in the way of others")
+    }
+    fn free(&self, _: &Package, _: bool) -> bool {
+        panic!("nothing of a package is moved aside")
+    }
+    fn refresh(&self) -> Option<Box<dyn Job>> {
+        panic!("the list of winget has nothing to do with it")
+    }
+    fn look(&self, _: &str) -> Result<(Option<String>, Option<String>), String> {
+        let there = if self.lines.borrow().is_empty() { self.before } else { self.after };
+        Ok((there.map(str::to_string), None))
+    }
+    fn everything(&self) -> Vec<(String, String)> {
+        vec![]
+    }
+}
 
 impl Job for Ended {
     fn look(&mut self) -> Look {
@@ -71,6 +127,11 @@ struct Fake {
     loses: bool,
     /// It never says which version it is.
     silent: bool,
+    /// Nothing in Windows says that it is there.
+    nowhere: bool,
+    /// The list of Windows has this one afterwards.
+    arrives: Option<&'static str>,
+    folder: Option<std::path::PathBuf>,
     live: Option<Live>,
 }
 
@@ -94,6 +155,9 @@ impl World for Fake {
     fn runs(&self, _: &Package) -> bool {
         self.open || self.opens && !self.lines.borrow().is_empty()
     }
+    fn folder(&self, _: RunKind, _: &Package) -> Option<std::path::PathBuf> {
+        self.folder.clone()
+    }
     fn gone(&self, _: &Package) -> bool {
         self.loses
     }
@@ -102,7 +166,9 @@ impl World for Fake {
         self.refreshes.then(|| Box::new(Ended(Some(0), false, None)) as Box<dyn Job>)
     }
     fn look(&self, _: &str) -> Result<(Option<String>, Option<String>), String> {
-        Ok(if self.silent {
+        Ok(if self.nowhere {
+            (None, None)
+        } else if self.silent {
             (Some("Unknown".into()), Some("2".into()))
         } else if self.lies {
             (Some("1".into()), Some("2".into()))
@@ -114,16 +180,18 @@ impl World for Fake {
         let mut list = vec![("a".to_string(), "Stays".to_string())];
         if self.lines.borrow().is_empty() {
             list.push(("b".into(), "Old runtime".into()));
+        } else if let Some(name) = self.arrives {
+            list.push(("c".into(), name.into()));
         }
         list
     }
 }
 
-fn go(world: &Fake, packages: &[Package], each: impl FnMut(&Run) -> Option<Answer>) -> Run {
+fn go(world: &dyn World, packages: &[Package], each: impl FnMut(&Run) -> Option<Answer>) -> Run {
     go_as(RunKind::Update, world, packages, each)
 }
 
-fn go_as(kind: RunKind, world: &Fake, packages: &[Package], mut each: impl FnMut(&Run) -> Option<Answer>) -> Run {
+fn go_as(kind: RunKind, world: &dyn World, packages: &[Package], mut each: impl FnMut(&Run) -> Option<Answer>) -> Run {
     let (send, answers) = channel();
     let ms = Duration::from_millis;
     let flow = Flow {
@@ -149,6 +217,13 @@ fn go_as(kind: RunKind, world: &Fake, packages: &[Package], mut each: impl FnMut
 
 fn result(run: &Run) -> (ItemState, Option<&str>) {
     (run.items[0].state, run.items[0].note.as_deref())
+}
+
+#[test]
+fn winget_removes_nothing_this_way() {
+    for kind in [RunKind::Remove, RunKind::Restore, RunKind::Uninstall] {
+        assert_eq!(arguments(kind, &package("7zip.7zip", Scope::User), true), None, "{kind:?}");
+    }
 }
 
 /// Moving its files aside would leave half of it old. What helps is to close it.
@@ -211,6 +286,98 @@ fn what_comes_from_github_never_reaches_winget_or_the_helper() {
     assert!(world.lines.borrow().is_empty());
 }
 
+#[test]
+fn a_package_of_another_manager_never_goes_to_winget() {
+    let one = [package("npm:cowsay", Scope::Unknown)];
+    for (kind, before, after, line) in [
+        (RunKind::Install, None, Some("2"), "npm install -g cowsay@latest"),
+        (RunKind::Update, Some("1"), Some("2"), "npm install -g cowsay@latest"),
+        (RunKind::Uninstall, Some("1"), None, "npm uninstall -g cowsay"),
+    ] {
+        let world = Other { before, after, helper: true, ends: RefCell::new(vec![(0, None)]), ..Default::default() };
+        assert_eq!(result(&go_as(kind, &world, &one, |_| None)), (ItemState::Done, None), "{kind:?}");
+        assert_eq!(*world.lines.borrow(), [(line.to_string(), false)]);
+    }
+    // One that Janitor cannot name, or that this manager does not do.
+    for (id, kind) in [("npm:-g", RunKind::Install), ("npm:npm", RunKind::Uninstall), ("vcpkg:zlib", RunKind::Update), ("7zip.7zip", RunKind::Uninstall)] {
+        let world = Other::default();
+        assert_eq!(result(&go_as(kind, &world, &[package(id, Scope::Unknown)], |_| None)), (ItemState::Failed, Some("noCommand")), "{id}");
+        assert!(world.lines.borrow().is_empty());
+    }
+}
+
+#[test]
+fn a_package_is_done_when_it_can_be_seen() {
+    let one = [package("pip:cowsay", Scope::Unknown)];
+    let end = |kind, after| {
+        let world = Other { before: Some("1"), after, ends: RefCell::new(vec![(0, Some("all fine"))]), ..Default::default() };
+        let run = go_as(kind, &world, &one, |_| None);
+        (run.items[0].state, run.items[0].note.clone())
+    };
+    let no = (ItemState::Failed, Some("noEffect".to_string()));
+    assert_eq!(end(RunKind::Uninstall, None), (ItemState::Done, None));
+    assert_eq!(end(RunKind::Uninstall, Some("1")), no);
+    assert_eq!(end(RunKind::Update, Some("1")), no);
+    assert_eq!(end(RunKind::Update, None), no);
+    assert_eq!(end(RunKind::Update, Some("3")), (ItemState::Done, None));
+    assert_eq!(end(RunKind::Install, None), no);
+    // Somebody was faster.
+    let world = Other { after: Some("2"), ends: RefCell::new(vec![(0, None)]), ..Default::default() };
+    let was = Package { from: Some("2.0".into()), to: Some("2".into()), ..package("pip:cowsay", Scope::Unknown) };
+    assert_eq!(result(&go(&world, &[was], |_| None)), (ItemState::Done, None));
+}
+
+/// The code says nothing here, and it must not lead to what helps an installer.
+#[test]
+fn what_the_tool_said_is_the_reason() {
+    let one = [package("npm:cowsay", Scope::Unknown)];
+    let world = Other { before: Some("1"), after: Some("1"), helper: true, ends: RefCell::new(vec![(1603, Some("404 Not Found"))]), ..Default::default() };
+    assert_eq!(result(&go(&world, &one, |_| None)), (ItemState::Failed, Some("said:404 Not Found")));
+    let world = Other { ends: RefCell::new(vec![(1603, None)]), ..Default::default() };
+    assert_eq!(result(&go(&world, &one, |_| None)), (ItemState::Failed, Some("tool")));
+}
+
+#[test]
+fn a_lost_connection_is_tried_again() {
+    let one = [package("npm:cowsay", Scope::Unknown)];
+    let lost = (0x8A15_0008, Some("ENOTFOUND"));
+    let world = Other { after: Some("2"), ends: RefCell::new(vec![lost, lost, (0, None)]), ..Default::default() };
+    assert_eq!(result(&go_as(RunKind::Install, &world, &one, |_| None)), (ItemState::Done, None));
+    let world = Other { ends: RefCell::new(vec![lost; 9]), ..Default::default() };
+    assert_eq!(result(&go_as(RunKind::Install, &world, &one, |_| None)), (ItemState::Failed, Some("offline")));
+    assert_eq!(world.lines.borrow().len(), 4);
+}
+
+/// Its folder belongs to administrators, so it only works through the helper.
+#[test]
+fn chocolatey_goes_through_the_helper_or_not_at_all() {
+    let one = [package("choco:hexyl", Scope::Unknown)];
+    let world = Other { after: Some("2"), helper: true, ends: RefCell::new(vec![(3010, None)]), ..Default::default() };
+    assert_eq!(result(&go_as(RunKind::Install, &world, &one, |_| None)), (ItemState::Restart, None));
+    assert!(world.lines.borrow()[0].1);
+    let world = Other::default();
+    assert_eq!(result(&go_as(RunKind::Install, &world, &one, |_| None)), (ItemState::Failed, Some("needsHelper")));
+}
+
+#[test]
+fn two_managers_with_the_same_name_are_two_things() {
+    let two = [package("npm:cowsay", Scope::Unknown), package("pip:cowsay", Scope::Unknown)];
+    let world = Other { after: None, before: Some("1"), ends: RefCell::new(vec![(0, None), (0, None)]), ..Default::default() };
+    let run = go_as(RunKind::Uninstall, &world, &two, |_| None);
+    assert!(run.items.iter().all(|i| i.state == ItemState::Done));
+    let lines = world.lines.borrow();
+    assert!(lines[0].0.starts_with("npm ") && lines[1].0.starts_with("python "), "{lines:?}");
+}
+
+/// The Store is a second source of winget, so everything else stays as it is there.
+#[test]
+fn an_app_of_the_store_comes_through_winget() {
+    let line = arguments(RunKind::Install, &package("store:9NBLGGH4NNS1", Scope::Unknown), true).unwrap();
+    assert!(line.starts_with("install --id 9NBLGGH4NNS1 --exact --source msstore "), "{line}");
+    assert_eq!(arguments(RunKind::Update, &package("store:9NBLGGH4NNS1", Scope::Unknown), true), None);
+    assert_eq!(arguments(RunKind::Install, &package("npm:cowsay", Scope::Unknown), true), None);
+}
+
 fn fake(codes: &[u32]) -> Fake {
     Fake {
         codes: RefCell::new(codes.iter().map(|c| Some(*c)).collect()),
@@ -243,12 +410,23 @@ fn the_command_names_exactly_one_package() {
 #[test]
 fn an_id_can_never_become_a_switch() {
     assert!(is_id("Notepad++.Notepad++"));
-    for bad in ["", "--all", "A B", "A\"B", "A&B", "A/B"] {
+    // What winget itself forbids in names, and what nobody would see.
+    for bad in ["", "--all", "A B", "A\"B", "A/B", "A\\B", "A:B", "A*", "A?", "A<B", "A>B", "A|B", "A\tB", "A\u{202e}B", "A\u{200b}B", "A\u{a0}B"] {
         assert!(!is_id(bad), "{bad}");
         assert_eq!(
             arguments(RunKind::Update, &package(bad, Scope::User), true),
             None
         );
+    }
+}
+
+/// Real ones from December 2026. 39 of the 17 671 apps have such a name.
+#[test]
+fn every_name_that_winget_allows_can_be_installed() {
+    for id in ["Allen&Heath.SQMixPad", "IDMComputerSolutions,Inc.UltraEdit", "NHNCorporation.Dooray!Drive", "nitichote@dev.thaikeyfix", "BRÖTJE.ProfiTool", "PicoTechnology.Picoscope.T&M"] {
+        assert!(is_id(id), "{id}");
+        let line = arguments(RunKind::Install, &package(id, Scope::Unknown), true).unwrap();
+        assert!(line.starts_with(&format!("install --id {id} --exact ")), "{line}");
     }
 }
 
@@ -757,4 +935,77 @@ fn a_new_version_in_the_name_is_no_loss() {
     // Another version that was there before does not stand in for the one that went.
     assert_eq!(gone(&[("1", "Runtime 8.0"), ("2", "Runtime 9.0")], &[("2", "Runtime 9.0")]), ["Runtime 8.0"]);
     assert_eq!(gone(&[("1", "Runtime 8.0 (x86)")], &[("2", "Runtime 8.1 (x64)")]), ["Runtime 8.0 (x86)"]);
+}
+
+/// 23 of 1000 addresses in the list of winget lead to nothing (December 2026). Waiting does not bring them back.
+#[test]
+fn a_file_that_the_maker_took_away_is_not_a_bad_connection() {
+    let p = [package("A.A", Scope::User)];
+    for code in [0x8019_0194, 0x8019_019A] {
+        let world = Fake { refreshes: true, ..fake(&[code, code]) };
+        let mut waited = false;
+        let run = go_as(RunKind::Install, &world, &p, |run| {
+            waited |= run.items[0].note.as_deref() == Some("again");
+            None
+        });
+        assert_eq!(result(&run), (ItemState::Failed, Some("fileGone")), "{code:X}");
+        assert!(!waited);
+        // A newer list may know the new address.
+        assert_eq!(world.lines.borrow().len(), 3);
+        assert_eq!(world.lines.borrow()[1], "refresh");
+    }
+    let world = Fake { refreshes: true, ..fake(&[0x8019_0194, 0]) };
+    assert_eq!(result(&go_as(RunKind::Install, &world, &p, |_| None)), (ItemState::Done, None));
+}
+
+/// Battle.net is one of five.
+#[test]
+fn an_app_that_wants_to_know_its_folder_gets_one() {
+    let home = tempfile::tempdir().unwrap();
+    let own = home.path().join("A");
+    let p = [Package { from: None, ..package("A.A", Scope::Machine) }];
+    let world = Fake { helper: true, folder: Some(own.clone()), ..fake(&[0x8A15_005F, 0]) };
+    let run = go_as(RunKind::Install, &world, &p, |_| None);
+    assert_eq!(result(&run), (ItemState::Done, None));
+    assert!(!world.lines.borrow()[0].contains("--location"));
+    assert!(world.lines.borrow()[1].ends_with(&format!("--location \"{}\"", own.display())), "{:?}", world.lines);
+    // A path never travels to the helper.
+    assert_eq!(*world.sides.borrow(), [true, false]);
+    // Without a second question about the same thing.
+    let world = Fake { folder: Some(own.clone()), ..fake(&[0x8A15_005F, 0x8A15_005F]) };
+    assert_eq!(result(&go_as(RunKind::Install, &world, &p, |_| None)).0, ItemState::Failed);
+    // Some only unpack themselves there, and then nothing in Windows says that they are installed.
+    let world = Fake { folder: Some(own.clone()), nowhere: true, ..fake(&[0x8A15_005F, 0]) };
+    assert_eq!(result(&go_as(RunKind::Install, &world, &p, |_| None)), (ItemState::Failed, Some("noEffect")));
+    std::fs::create_dir(&own).unwrap();
+    std::fs::write(own.join("a.exe"), "").unwrap();
+    let world = Fake { folder: Some(own.clone()), nowhere: true, ..fake(&[0x8A15_005F, 0]) };
+    let run = go_as(RunKind::Install, &world, &p, |_| None);
+    assert_eq!(result(&run), (ItemState::Done, Some(&*format!("inFolder:{}", own.display()))));
+}
+
+#[test]
+fn a_folder_of_its_own_is_named_like_the_app() {
+    let at = |name: &str, scope| own_folder(name, scope).unwrap().to_string_lossy().into_owned();
+    assert!(at("Battle.net", Scope::Machine).ends_with(r"Program Files\Battle.net"));
+    assert!(at("MAME", Scope::Unknown).ends_with(r"AppData\Local\Programs\MAME"));
+    assert!(at("A: \"B\" / C?. ", Scope::User).ends_with(r"Programs\A B C"));
+    for nothing in ["", "..", " . ", "???"] {
+        assert_eq!(own_folder(nothing, Scope::User), None, "{nothing}");
+    }
+}
+
+#[test]
+fn a_new_program_with_its_name_counts_even_if_winget_does_not_know_it_again() {
+    let p = [Package { name: "Sync Tool".into(), ..package("A.SyncTool", Scope::User) }];
+    let ends = |arrives| {
+        let world = Fake { nowhere: true, arrives, ..fake(&[0]) };
+        let run = go_as(RunKind::Install, &world, &p, |_| None);
+        (run.items[0].state, run.items[0].note.clone())
+    };
+    assert_eq!(ends(Some("SyncTool 3.1 (x64)")), (ItemState::Done, None));
+    // Something it brought along does not mean that the app itself is there.
+    for other in [Some("Microsoft Visual C++ 2015-2022"), Some("Sync"), Some("Stays"), None] {
+        assert_eq!(ends(other), (ItemState::Failed, Some("noEffect".into())), "{other:?}");
+    }
 }

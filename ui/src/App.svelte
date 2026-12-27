@@ -3,6 +3,7 @@
   import { innerWidth } from 'svelte/reactivity/window';
   import { bridge } from './bridge/index.ts';
   import type { Panes } from './bridge/types.ts';
+  import { bundle } from './lib/bundle.svelte.ts';
   import { paint } from './lib/color.ts';
   import { market } from './lib/market.svelte.ts';
   import { isGone, screen } from './lib/removal.ts';
@@ -12,10 +13,14 @@
   import Devices from './parts/Devices.svelte';
   import History from './parts/History.svelte';
   import Intro from './parts/Intro.svelte';
+  import Managers from './parts/Managers.svelte';
+  import AppList from './parts/AppList.svelte';
+  import AppListRight from './parts/AppListRight.svelte';
   import Market from './parts/Market.svelte';
   import Menu from './parts/Menu.svelte';
   import MarketRight from './parts/MarketRight.svelte';
   import NotStarted from './parts/NotStarted.svelte';
+  import Packages from './parts/Packages.svelte';
   import Programs from './parts/Programs.svelte';
   import ReportPage from './parts/ReportPage.svelte';
   import Right from './parts/Right.svelte';
@@ -57,7 +62,7 @@
     const target = e.target as Element;
     if (target.closest?.('#right, .bottom, .title, .separator, #grip')) return;
     // Looking around leaves the run in view, choosing something needs the column.
-    app.goOn(e.type === 'click' && !!target.closest?.('#middle :is(.line, .tile, .sets button, .entry, .bar .button, .link, .report *):not(.locked, [aria-disabled])'));
+    app.goOn(e.type === 'click' && !!target.closest?.('#middle :is(.line, .tile, .sets button, .entry, .choose, .toggle, .bar .button, .link, .report *):not(.locked, [aria-disabled])'));
   }
 
   /** The person has to do something. That must never go unseen. */
@@ -124,11 +129,15 @@
         {:else if app.section === 'space'}<Space />
         {:else if app.section === 'devices'}<Devices />
         {:else if app.section === 'history'}<History />
+        {:else if app.section === 'install' && bundle.opened}<AppList />
         {:else if app.section === 'install'}<Market />
+        {:else if app.section === 'managers'}<Managers />
+        {:else if app.section === 'packages'}<Packages />
         {:else if app.section === 'report'}<ReportPage />
         {:else}<Settings />{/if}
       </main>
-      {#if app.section === 'install' && !app.shown}<MarketRight narrow={panes.narrow} />{:else if column}<Right narrow={panes.narrow} />{/if}
+      {#if app.section === 'install' && !app.shown && (bundle.opened || bundle.speaks)}<AppListRight narrow={panes.narrow} />
+      {:else if app.section === 'install' && !app.shown}<MarketRight narrow={panes.narrow} />{:else if column}<Right narrow={panes.narrow} />{/if}
       {#if app.report.aiming}<Aim />{:else if app.run && !app.shown}<Strip run={app.run} />{/if}
       {#if !panes.narrow}
         {#each sides as side (side)}
@@ -148,6 +157,6 @@
   {:else if app.failed}<NotStarted />{/if}
 </div>
 {#if app.menu && entries.length}
-  {#key app.menu}<Menu label={app.menu.label} items={entries} x={app.menu.x} y={app.menu.y} keys={app.menu.keys} close={closeMenu} />{/key}
+  {#key app.menu}<Menu label={app.menu.label} items={entries} x={app.menu.x} y={app.menu.y} ends={app.menu.ends} keys={app.menu.keys} close={closeMenu} />{/key}
 {/if}
 {#if app.ready}<Tip /><Scroll />{/if}

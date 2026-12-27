@@ -1,0 +1,11 @@
+{
+ "info": {
+  "author": "Vaasudevan Srinivasan",
+  "license": "GNU-GPL",
+  "name": "cowsay",
+  "package_url": "https://pypi.org/project/cowsay/",
+  "summary": "The famous cowsay for GNU/Linux is now available for python",
+  "version": "6.1",
+  "yanked": false
+ }
+}

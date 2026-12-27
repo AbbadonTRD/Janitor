@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<feed xml:base="https://community.chocolatey.org/api/v2/" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns="http://www.w3.org/2005/Atom">
+  <title type="text">Search</title>
+  <id>https://community.chocolatey.org/api/v2/Search</id>
+  <updated>2026-12-27T01:12:47Z</updated>
+  <link rel="self" title="Search" href="Search" />
+  <entry>
+    <id>https://community.chocolatey.org/api/v2/Packages(Id='hexyl',Version='0.17.0')</id>
+    <title type="text">hexyl</title>
+    <summary type="text">hexyl is a simple hex viewer for the terminal. It uses a colored output to distinguish different categories of bytes.</summary>
+    <updated>2026-02-15T04:06:12Z</updated>
+    <author>
+      <name>David Peter</name>
+    </author>
+    <link rel="edit-media" title="V2FeedPackage" href="Packages(Id='hexyl',Version='0.17.0')/$value" />
+    <link rel="edit" title="V2FeedPackage" href="Packages(Id='hexyl',Version='0.17.0')" />
+    <category term="CCR.Website.V2FeedPackage" scheme="http://schemas.microsoft.com/ado/2007/08/dataservices/scheme" />
+    <content type="application/zip" src="https://community.chocolatey.org/api/v2/package/hexyl/0.17.0" />
+    <m:properties xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices">
+      <d:Version>0.17.0</d:Version>
+      <d:Title>hexyl</d:Title>
+      <d:Description>![](https://cdn.jsdelivr.net/gh/jakublevy/chocopkgs/icons/hexyl.png)
+
+`hexyl` is a simple hex viewer for the terminal. It uses a colored output to distinguish different categories of bytes (NULL bytes, printable ASCII characters, ASCII whitespace characters, other ASCII characters and non-ASCII).
+
+## Preview
+
+![](https://cdn.jsdelivr.net/gh/jakublevy/chocopkgs/hexyl/preview1.png)
+
+![](https://cdn.jsdelivr.net/gh/jakublevy/chocopkgs/hexyl/preview2.png)
+
+![](https://cdn.jsdelivr.net/gh/jakublevy/chocopkgs/hexyl/preview3.png)
+
+![](https://cdn.jsdelivr.net/gh/jakublevy/chocopkgs/hexyl/preview4.png)</d:Description>
+      <d:Tags></d:Tags>
+      <d:Copyright></d:Copyright>
+      <d:Created m:type="Edm.DateTime">2026-02-14T15:02:07.993</d:Created>
+      <d:Dependencies></d:Dependencies>
+      <d:DownloadCount m:type="Edm.Int32">1384</d:DownloadCount>
+      <d:VersionDownloadCount m:type="Edm.Int32">6</d:VersionDownloadCount>
+      <d:GalleryDetailsUrl>https://community.chocolatey.org/packages/hexyl/0.17.0</d:GalleryDetailsUrl>
+      <d:ReportAbuseUrl>https://community.chocolatey.org/package/ReportAbuse/hexyl/0.17.0</d:ReportAbuseUrl>
+      <d:IconUrl>https://cdn.jsdelivr.net/gh/jakublevy/chocopkgs/icons/hexyl.png</d:IconUrl>
+      <d:IsLatestVersion m:type="Edm.Boolean">true</d:IsLatestVersion>
+      <d:IsAbsoluteLatestVersion m:type="Edm.Boolean">true</d:IsAbsoluteLatestVersion>
+      <d:IsPrerelease m:type="Edm.Boolean">false</d:IsPrerelease>
+      <d:Language></d:Language>
+      <d:Published m:type="Edm.DateTime">2026-02-14T15:02:07.993</d:Published>
+      <d:LicenseUrl>https://github.com/sharkdp/hexyl#license</d:LicenseUrl>
+      <d:RequireLicenseAcceptance m:type="Edm.Boolean">true</d:RequireLicenseAcceptance>
+      <d:PackageHash></d:PackageHash>
+      <d:PackageHashAlgorithm>SHA512</d:PackageHashAlgorithm>
+      <d:PackageSize m:type="Edm.Int64">838032</d:PackageSize>
+      <d:ProjectUrl>https://github.com/sharkdp/hexyl</d:ProjectUrl>
+      <d:ReleaseNotes></d:ReleaseNotes>
+      <d:ProjectSourceUrl>https://github.com/sharkdp/hexyl</d:ProjectSourceUrl>
+      <d:PackageSourceUrl>https://github.com/jakublevy/chocopkgs/tree/master/hexyl</d:PackageSourceUrl>
+      <d:DocsUrl>https://github.com/sharkdp/hexyl/blob/master/doc/hexyl.1.md</d:DocsUrl>
+      <d:MailingListUrl></d:MailingListUrl>
+      <d:BugTrackerUrl>https://github.com/sharkdp/hexyl/issues</d:BugTrackerUrl>
+      <d:IsApproved m:type="Edm.Boolean">true</d:IsApproved>
+      <d:PackageStatus>Approved</d:PackageStatus>
+      <d:PackageSubmittedStatus>Ready</d:PackageSubmittedStatus>
+      <d:PackageTestResultUrl>https://gist.github.com/choco-bot/b673597a0c2d1bac27ad185f1e37e249</d:PackageTestResultUrl>
+      <d:PackageTestResultStatus>Passing</d:PackageTestResultStatus>
+      <d:PackageTestResultStatusDate m:type="Edm.DateTime">2026-02-15T02:12:59.57</d:PackageTestResultStatusDate>
+      <d:PackageValidationResultStatus>Passing</d:PackageValidationResultStatus>
+      <d:PackageValidationResultDate m:type="Edm.DateTime">2026-02-14T15:36:10.697</d:PackageValidationResultDate>
+      <d:PackageCleanupResultDate m:type="Edm.DateTime" m:null="true"></d:PackageCleanupResultDate>
+      <d:PackageReviewedDate m:type="Edm.DateTime">2026-02-15T03:47:17.29</d:PackageReviewedDate>
+      <d:PackageApprovedDate m:type="Edm.DateTime">2026-02-15T03:47:17.29</d:PackageApprovedDate>
+      <d:PackageReviewer></d:PackageReviewer>
+      <d:IsDownloadCacheAvailable m:type="Edm.Boolean">false</d:IsDownloadCacheAvailable>
+      <d:DownloadCacheStatus>Checked</d:DownloadCacheStatus>
+      <d:DownloadCacheDate m:type="Edm.DateTime">2026-02-15T04:51:16.69</d:DownloadCacheDate>
+      <d:DownloadCache></d:DownloadCache>
+      <d:PackageScanStatus>Flagged</d:PackageScanStatus>
+      <d:PackageScanResultDate m:type="Edm.DateTime">2026-02-15T03:47:17.29</d:PackageScanResultDate>
+      <d:PackageScanFlagResult>Note</d:PackageScanFlagResult>
+    </m:properties>
+  </entry>
+  <link rel="next" href="https://community.chocolatey.org/api/v2/Search?searchTerm='hexyl'&amp;targetFramework=''&amp;includePrerelease=false&amp;$filter=IsLatestVersion&amp;$top=3&amp;$skiptoken='8518.368','hexyl'" />
+</feed>

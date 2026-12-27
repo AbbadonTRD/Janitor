@@ -1,4 +1,4 @@
-import type { Backup, BackupProgram, Device, Leftover, Program, Junk, Run, RunItem, Update } from '../src/bridge/types.ts';
+import type { Backup, BackupProgram, Device, Hit, Leftover, ManagerPackage, PackageManager, Program, Junk, Run, RunItem, Update } from '../src/bridge/types.ts';
 
 /** An invented program for the tests. */
 export const sample = (id: string, more: Partial<Program> = {}): Program => ({
@@ -73,3 +73,8 @@ export const sampleBackup = (more: Partial<Backup> = {}): Backup => ({ id: 1, at
 export const sampleFind = (path: string, more: Partial<Leftover> = {}): Leftover => ({ mark: path.toLowerCase(), program: 'Alpha', kind: 'folder', path, kb: 2048, group: 'sure', why: 'home', but: null, machine: false, ...more });
 
 export const sampleDevice = (name: string, more: Partial<Device> = {}): Device => ({ id: name, kind: 'graphics', name, vendor: 'Sample', version: '25.9.1', date: '2026-09-02', state: 'current', latest: null, checked: '2026-12-24T09:10:00', opens: 'adrenalin', ...more });
+
+/** A package manager that is not on the PC, unless `more` says so. */
+export const sampleManager = (key: string, more: Partial<PackageManager> = {}): PackageManager => ({ key, there: false, on: false, parts: more.there ? [key] : [], gets: [], commands: [], folder: null, needs: null, ...more });
+export const samplePackage = (id: string, more: Partial<ManagerPackage> = {}): ManagerPackage => ({ id, name: id.slice(id.indexOf(':') + 1), version: '1.0.0', foreign: false, canGo: true, ...more });
+export const sampleHit = (id: string, more: Partial<Hit> = {}): Hit => ({ id, name: id.slice(id.indexOf(':') + 1), version: '1.2.3', text: 'Does something useful', maker: 'somebody', loads: 1200, asksOnce: false, ...more });

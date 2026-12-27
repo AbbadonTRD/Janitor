@@ -1,10 +1,12 @@
 import type { Texts } from './index.svelte.ts';
 import { leftoversIt } from './leftovers.ts';
+import { managersIt } from './managers.ts';
 import { marketIt } from './market.ts';
 
 export const it = {
   ...marketIt,
   ...leftoversIt,
+  ...managersIt,
   settings: 'Impostazioni',
   all: 'Tutti i programmi',
   games: 'Giochi',
@@ -243,7 +245,6 @@ export const it = {
   catalogFailed: 'Non è stato possibile leggere le app.',
   searchingAll: 'Ricerca di «{x}» in tutto il catalogo.',
   searchFailed: 'Il catalogo non risponde.',
-  searchAll: 'Cerca in tutto il catalogo',
   wholeCatalog: 'Da tutto il catalogo',
   groupBrowsers: 'Browser',
   groupCommunication: 'Comunicazione',
@@ -253,7 +254,6 @@ export const it = {
   groupTools: 'Strumenti',
   groupCode: 'Programmazione',
   appsSelected: { one: '{n} app selezionata', other: '{n} app selezionate' },
-  installHint: 'Fai clic su ciò che vuoi. Tutto arriva da winget, il servizio pacchetti di Microsoft.',
   installSome: { one: 'Installa {n} app', other: 'Installa {n} app' },
   terms: 'Installando accetti le condizioni dei produttori.',
 
@@ -328,10 +328,13 @@ export const it = {
   noteRefuses: 'Non si installa con i diritti di amministratore.',
   noteCancelled: 'Hai chiuso la finestra o annullato.',
   noteOffline: 'Il download non è riuscito. Controlla la connessione a Internet o riprova più tardi.',
+  noteFileGone: "Il produttore non ha più questo file all'indirizzo che winget conosce. Forse sul suo sito ce n'è uno nuovo.",
+  noteInFolder: 'Si trova in {x}.',
+  makerPage: 'Sito del produttore',
   noteRestartFirst: 'Windows deve prima riavviarsi.',
   noteNotChecked: 'Janitor non ha potuto verificare se è riuscito.',
   noteWinget: 'winget si è fermato e non dà un motivo che Janitor conosce. Codice {x}.',
-  noteStillOld: 'Winget è andato avanti, ma non è cambiato nulla.',
+  noteStillOld: 'È andato avanti, ma non è cambiato nulla.',
   noteOpen: "È ancora aperto. Una volta chiuso, l'aggiornamento può passare.",
   noteReopened: "Janitor l'ha chiuso, ma è di nuovo in esecuzione. Forse aiuta il suo programma di installazione.",
   noteOldGone: "La vecchia versione non c'è più e quella nuova non si è potuta installare.",

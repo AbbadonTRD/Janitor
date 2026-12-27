@@ -11,6 +11,8 @@ pub enum RunKind {
     Update,
     Install,
     Restore,
+    /// Takes away packages of other package managers. They belong to nobody else, so there is no backup.
+    Uninstall,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

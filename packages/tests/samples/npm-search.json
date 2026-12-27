@@ -1,0 +1,48 @@
+{
+ "objects": [
+  {
+   "downloads": {
+    "monthly": 148837,
+    "weekly": 28811
+   },
+   "package": {
+    "name": "ripgrep",
+    "version": "0.3.1",
+    "description": "[ripgrep](https://github.com/BurntSushi/ripgrep) in a compact and cross-platform npm package. Works with Node.js, Bun, and Deno without native binaries. Bundler-friendly, with the WASM embedded as z85+brotli.",
+    "license": "MIT",
+    "links": {
+     "homepage": "https://github.com/pithings/ripgrep-node#readme",
+     "repository": "git+https://github.com/pithings/ripgrep-node.git",
+     "bugs": "https://github.com/pithings/ripgrep-node/issues",
+     "npm": "https://www.npmjs.com/package/ripgrep"
+    },
+    "publisher": {
+     "username": "GitHub Actions"
+    }
+   }
+  },
+  {
+   "downloads": {
+    "monthly": 9630531,
+    "weekly": 2231636
+   },
+   "package": {
+    "name": "@vscode/ripgrep-linux-x64",
+    "version": "1.18.0",
+    "description": "ripgrep binary for linux-x64. Used by @vscode/ripgrep.",
+    "license": "MIT",
+    "links": {
+     "homepage": "https://github.com/microsoft/vscode-ripgrep#readme",
+     "repository": "git+https://github.com/microsoft/vscode-ripgrep.git",
+     "bugs": "https://github.com/microsoft/vscode-ripgrep/issues",
+     "npm": "https://www.npmjs.com/package/@vscode/ripgrep-linux-x64"
+    },
+    "publisher": {
+     "username": "microsoft1es"
+    }
+   }
+  }
+ ],
+ "total": 1179,
+ "time": "2026-12-27T01:12:46.430Z"
+}

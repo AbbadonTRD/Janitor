@@ -1,15 +1,19 @@
 <script lang="ts">
   import { bridge } from '../bridge/index.ts';
-  import { join } from '../lib/format.ts';
+  import { count, join } from '../lib/format.ts';
   import { glass } from '../lib/glass.ts';
-  import { command, onGithub, SETS } from '../lib/market.ts';
+  import { managerOf, nameOf } from '../lib/managers.ts';
+  import { command, isSkill, onGithub, SETS } from '../lib/market.ts';
   import { market } from '../lib/market.svelte.ts';
   import { startNote } from '../lib/removal.ts';
   import { app } from '../lib/state.svelte.ts';
+  import { installSteps } from '../lib/steps.ts';
   import { describe } from '../texts/apps.ts';
   import { t } from '../texts/index.svelte.ts';
+  import Commands from './Commands.svelte';
   import Glyph from './Glyph.svelte';
   import Mark from './Mark.svelte';
+  import Options from './Options.svelte';
   import Steps from './Steps.svelte';
 
   let { narrow }: { narrow: boolean } = $props();
@@ -17,37 +21,33 @@
   const chosen = $derived(market.chosen);
   const only = $derived(chosen.length === 1 ? chosen[0]! : null);
   const about = $derived(only && market.about?.id === only.id ? market.about.is : null);
-  const text = $derived(only ? (about?.text ?? describe(only.id)) : null);
+  const text = $derived(only ? (only.hit?.text || (about?.text ?? describe(only.id))) : null);
+  /** Nothing in them can be started, so there is nothing to install. */
+  const usable = $derived(market.usable);
+  const parts = $derived(chosen.filter((c) => !usable.includes(c)));
 
-  const fromWinget = $derived(chosen.filter((c) => !c.extra).length);
-  const skills = $derived(chosen.filter((c) => c.group === 'skills'));
-  const direct = $derived(chosen.filter((c) => c.extra && c.group !== 'skills'));
-  const fromGithub = $derived(direct.filter(onGithub));
-  const signed = $derived(direct.filter((c) => !onGithub(c)));
+  /** Where the one that is chosen can come from, always in the same order. */
+  const ORDER = ['winget', 'scoop', 'choco', 'npm', 'pnpm', 'bun', 'uv', 'pip', 'ps7', 'ps5'];
+  const spots = $derived(
+    [only, ...(only?.others ?? [])]
+      .flatMap((o) => (o ? { value: o.id, key: managerOf(o.id) ? o.id.split(':')[0]! : 'winget' } : []))
+      .toSorted((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key))
+      .map(({ value, key }) => ({ value, label: nameOf(key) })),
+  );
+  const skills = $derived(chosen.filter(isSkill));
+  /** Two or more skills stand there as the collection they are. */
+  const singles = $derived(skills.length > 1 ? chosen.filter((c) => !isSkill(c)) : chosen);
+  const onlySkills = $derived(skills.length === chosen.length);
 
-  /** Through the helper: then it is known for sure. */
-  const once = $derived(chosen.filter((c) => c.asksOnce).length);
-
-  let copy = $state<'copy' | 'copied' | 'copyFailed'>('copy');
   $effect(() => {
-    if (only) void market.ask(only.id);
+    market.look(chosen);
+    if (only && !only.hit) void market.ask(only.id);
   });
-  $effect(() => {
-    void chosen;
-    copy = 'copy';
-  });
-
-  async function copyCommands() {
-    copy = await navigator.clipboard.writeText(chosen.map(command).join('\r\n')).then(
-      () => 'copied' as const,
-      () => 'copyFailed' as const,
-    );
-  }
   /** Parts of a chosen collection that need no installation. */
   const there = $derived([
     ...new Set(
       SETS.map(({ ids }) => ids.flatMap((id) => market.apps?.find((a) => a.id === id) ?? []))
-        .filter((all) => all.some((a) => a.installed === null) && all.every((a) => a.installed !== null || market.has(a.id)))
+        .filter((all) => all.some((a) => a.installed === null) && all.every((a) => a.installed !== null || market.takes(a)))
         .flatMap((all) => all.filter((a) => a.installed !== null).map((a) => a.name)),
     ),
   ]);
@@ -61,53 +61,51 @@
 <aside id="right" class={['shop', { quiet: !chosen.length && !app.settings.installHelp }]} aria-label={t('whatToDo')} {@attach narrow && glass}>
   {#if chosen.length}
     <div class="about">
-      <h2 tabindex="-1">{only ? only.name : t('appsSelected', { n: chosen.length })}</h2>
+      <h2 tabindex="-1">{only ? only.name : t(onlySkills ? 'skillsSelected' : 'appsSelected', { n: chosen.length })}</h2>
       {#if there.length}<p>{t('alreadyHere', { L: join(there) })}</p>{/if}
     </div>
     <div class="do">
       {#if app.startError !== null}<p class="notice" role="alert">{app.startError === 'noWinget' ? t('noWinget') : t(...startNote(app.startError))}</p>{/if}
+      {#if parts.length}<p class="notice" role="status">{only ? t('noProgram') : t('partsLeft', { L: join(parts.map((c) => c.name)) })}</p>{/if}
       <div class="buttons">
-        <button class="button main" aria-disabled={app.starting || undefined} onclick={() => market.install()}>{t('installSome', { n: chosen.length })}</button>
+        {#if usable.length}<button class="button main" aria-disabled={app.starting || undefined} onclick={() => app.starting || market.install()}>{t(onlySkills ? 'installSkills' : 'installSome', { n: usable.length })}</button>{/if}
         <button class="button" onclick={() => (market.wanted = [])}>{t('clearSelection')}</button>
       </div>
-      {#if app.running && !app.starting}<p class="small">{t('startsAfter')}</p>{/if}
+      {#if app.running && !app.starting && usable.length}<p class="small">{t('startsAfter')}</p>{/if}
     </div>
     <div class="body">
-      <Steps
-        steps={[
-          ...(once
-            ? [{ glyph: 'ask' as const, title: t('asksOnce'), text: t(once === fromWinget ? 'asksOnceText' : 'asksOnceSome'), yours: true }]
-            : fromWinget
-              ? [{ glyph: 'ask' as const, title: t('mayAskTitle'), text: t(fromWinget > 1 ? 'mayAskEach' : 'mayAskOnce'), yours: true }]
-              : []),
-          ...direct.filter((c) => c.extra?.window).map(({ name }) => ({ glyph: 'window' as const, title: t('ownInstaller', { x: name }), text: t('ownInstallerText'), yours: true })),
-          ...(fromGithub.length ? [{ glyph: 'install' as const, title: t('fromGithub', { L: join(fromGithub.map((c) => c.name)) }), text: t('fromGithubText') }] : []),
-          ...(signed.length ? [{ glyph: 'install' as const, title: t('fromMaker', { L: join(signed.map((c) => c.name)) }), text: t('fromMakerText') }] : []),
-          ...(skills.length ? [{ glyph: 'ask' as const, title: t('skillRuns'), text: t('skillRunsText') }] : []),
-        ]}
-      />
+      {#if only && spots.length > 1}
+        <div class="from">
+          <h3>{t('whereFrom')}</h3>
+          <Options label={t('whereFrom')} value={only.id} options={spots} pick={(id) => market.from(only, id)} />
+        </div>
+      {/if}
+      <Steps steps={installSteps(usable)} />
       <!-- Arrives later than the rest, so it stands where it moves no button. -->
       {#if text}<p>{text}</p>{/if}
       {#if only}
-        <p class="small">{[only.publisher, only.version, about?.license && t('licenseIs', { x: about.license })].filter(Boolean).join(', ')}</p>
-        {#if about?.homepage || only.extra}<div><button class="link" onclick={() => bridge.openHomepage(only.id).catch(console.error)}>{t(onGithub(only) ? 'onGithub' : 'homepage')}</button></div>{/if}
+        {const by = $derived(only.hit && only.publisher ? t('madeBy', { x: only.publisher }) : only.publisher)}
+        <p class="small">{[by, only.version, only.hit?.loads && t('loadedTimes', { x: count(only.hit.loads) }), about?.license && t('licenseIs', { x: about.license })].filter(Boolean).join(', ')}</p>
+        {#if about?.homepage || only.extra || only.hit}<div><button class="link" onclick={() => bridge.openHomepage(only.id).catch(console.error)}>{t(onGithub(only) ? 'onGithub' : 'homepage')}</button></div>{/if}
       {/if}
       {#if !only}
         <ul class="picks">
-          {#each chosen as c (c.id)}
+          {#each singles as c (c.id)}
             <li class="pick">
               <Mark id={c.id} name={c.name} size={20} /><span class="clip">{c.name}</span>
               <button class="drop" aria-label={t('deselect', { x: c.name })} onclick={() => market.toggle(c)}><Glyph name="clear" /></button>
             </li>
           {/each}
+          {#if skills.length > 1}
+            <li class="pick">
+              <Mark id="Anthropic.ClaudeCode" name="Claude Code" size={20} /><span class="clip">{t('groupSkills')}</span><span class="small">{skills.length}</span>
+              <button class="drop" aria-label={t('deselect', { x: t('groupSkills') })} onclick={() => market.set(skills, false)}><Glyph name="clear" /></button>
+            </li>
+          {/if}
         </ul>
       {/if}
       <p class="small">{t('terms')}</p>
-      <details ontoggle={show}>
-        <summary>{t('seeCommands', { n: chosen.length })}<Glyph name="down" /></summary>
-        <pre>{chosen.map(command).join('\n')}</pre>
-        <button class="button" aria-live="polite" onclick={copyCommands}>{t(copy)}</button>
-      </details>
+      <Commands count={usable.length} read={async () => (await Promise.all(usable.map((c) => (managerOf(c.id) ? bridge.packageCommand('install', c.id) : command(c))))).filter((line) => line !== null)} />
     </div>
   {:else}
     <div class="about">

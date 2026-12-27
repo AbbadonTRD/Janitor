@@ -1,8 +1,9 @@
 //! Answers one order after the other. Whoever is on the other end, it only does what stands here.
 
-use crate::order::{is_keeping, program_id, read, write, Answer, Keeping, Order, Refusal};
+use crate::order::{is_keeping, program_id, read, write, Answer, Chore, Keeping, Order, Refusal};
 use janitor_core::model::ProgramId;
 use janitor_core::run::RestorePoint;
+use janitor_packages::managers::Manager;
 use janitor_packages::run::is_id;
 use janitor_removal::flow::Job;
 use std::io::{self, Read, Write};
@@ -15,6 +16,7 @@ pub trait Work {
     fn window(&self, id: &ProgramId) -> Result<Box<dyn Job>, Refusal>;
     fn update(&self, id: &str) -> Result<Box<dyn Job>, Refusal>;
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal>;
+    fn choco(&self, what: Chore, name: &str) -> Result<Box<dyn Job>, Refusal>;
     /// Whether something was in the way of its installer and is not any more.
     fn free(&self, id: &ProgramId) -> bool;
     /// Says with a code why something stays where it is.
@@ -166,6 +168,16 @@ fn obey(order: Order, jobs: &mut Jobs, work: &dyn Work, life: &Life) -> Result<A
             life.set_leaves(true);
             Ok(Answer::Done)
         }
+        Order::Choco { what, name } => {
+            free()?;
+            // Also says no to Chocolatey itself, which would leave its packages behind.
+            if Manager::Choco.command(what.kind(), &name).is_none() {
+                return Err(Refusal::Invalid);
+            }
+            *job = Some(work.choco(what, &name)?);
+            life.set_leaves(true);
+            Ok(Answer::Done)
+        }
         Order::Free { id } => {
             free()?;
             let id = program_id(&id).ok_or(Refusal::Invalid)?;
@@ -197,6 +209,8 @@ fn obey(order: Order, jobs: &mut Jobs, work: &dyn Work, life: &Life) -> Result<A
                 window: look.window,
                 code: job.exit_code(),
                 live: job.live(),
+                // Never longer than one line, see `managers::act::reason`.
+                said: job.exit_code().and_then(|_| job.said()),
             })
         }
         Order::Show => Ok(Answer::Shown { yes: job.as_ref().ok_or(Refusal::Gone)?.show() }),

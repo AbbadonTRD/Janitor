@@ -1,5 +1,6 @@
 import type { Answer, ItemState, Live, Outside, PreviewItem, RemovePreview, Run, RunItem, RunKind, RunPhase } from '../bridge/types.ts';
 import type { Key } from '../texts/index.svelte.ts';
+import { managerOf } from './managers.ts';
 
 /** A sentence that still has to be put into the language of the person. */
 export type Said = [key: Key, values?: Record<string, string | number>];
@@ -76,6 +77,8 @@ const NOTES: Record<string, { key: Key; bare?: true; valued?: Key }> = {
   refusesAdministrator: { key: 'noteRefuses' },
   cancelled: { key: 'noteCancelled' },
   offline: { key: 'noteOffline' },
+  fileGone: { key: 'noteFileGone' },
+  inFolder: { key: 'noteInFolder', bare: true },
   restartFirst: { key: 'noteRestartFirst' },
   notChecked: { key: 'noteNotChecked' },
   gone: { key: 'noteGone' },
@@ -99,6 +102,14 @@ const NOTES: Record<string, { key: Key; bare?: true; valued?: Key }> = {
   open: { key: 'noteOpen', bare: true },
   oldGone: { key: 'noteOldGone' },
   github: { key: 'noteGithub' },
+  // What the other package managers say, and why one gives no answer.
+  said: { key: 'noteSaid', bare: true },
+  tool: { key: 'noteTool' },
+  needsHelper: { key: 'noteSetup' },
+  slow: { key: 'noteSlow' },
+  missing: { key: 'noteMissing' },
+  tooBig: { key: 'noteTooBig' },
+  notAList: { key: 'noteNotAList' },
 };
 /** What Janitor does between two tries. Only the line that moves says so. */
 const WAYS: Record<string, Key> = { again: 'liveAgain', refresh: 'liveRefresh', freeing: 'liveFreeing', instead: 'liveInstead' };
@@ -109,7 +120,7 @@ const OLD: Record<string, string> = { 'winget:8A150104': 'needsOther', 'winget:8
 /** The sentence for a code. A code nobody knows is shown as it is. */
 export function note(given: string, kind: RunKind = 'remove'): Said {
   const code = Object.hasOwn(OLD, given) ? OLD[given]! : given;
-  if (code === 'noEffect' && isPackage(kind)) return ['noteStillOld'];
+  if (code === 'noEffect' && brings(kind)) return ['noteStillOld'];
   const colon = code.indexOf(':');
   const [word, x] = colon < 0 ? [code, ''] : [code.slice(0, colon), code.slice(colon + 1)];
   const known = Object.hasOwn(NOTES, word) ? NOTES[word]! : null;
@@ -176,8 +187,11 @@ const WORDS: Record<RunKind, Words> = {
     restart: 'restartToFinish',
     states: { done: 'itemInstalled', restart: 'itemAfterRestart' },
   },
+  uninstall: { ...REMOVE, done: 'packagesGone', past: 'didUninstall' },
 };
-export const isPackage = (kind: RunKind) => kind === 'update' || kind === 'install';
+/** Not a program in the list of Windows, so there is no backup of it. */
+export const isPackage = (kind: RunKind) => brings(kind) || kind === 'uninstall';
+const brings = (kind: RunKind) => kind === 'update' || kind === 'install';
 
 const ENDED: Record<RunPhase, boolean> = { consent: false, backup: false, askNoPoint: false, working: false, done: true, denied: true, nothingSaved: true };
 /** Nothing happens any more, only the result is left to read. */
@@ -214,7 +228,7 @@ const LIVE: Record<Live['step'], Key> = { preparing: 'livePreparing', downloadin
 
 /** Another installation is in the way. Once ours has begun to do something, that is over. */
 const blocked = (run: Run, { others }: Outside): boolean =>
-  isPackage(run.kind) && run.phase === 'working' && ((others && (!run.live || run.live.step === 'preparing')) || (run.current !== null && run.items[run.current]?.note === 'busy'));
+  brings(run.kind) && run.phase === 'working' && ((others && (!run.live || run.live.step === 'preparing')) || (run.current !== null && run.items[run.current]?.note === 'busy'));
 
 export interface Progress {
   says: Said;
@@ -230,20 +244,26 @@ export function progress(run: Run, size: (kb: number) => string, outside: Outsid
   // The other ways are short. A whole installation shows how far it is.
   const seen = between === 'liveInstead' && live && live.step !== 'preparing';
   if (between && !seen) return plain(between);
-  if (!live) return plain(phase === 'backup' ? 'liveBackup' : isPackage(kind) ? 'liveStart' : 'liveRemoving');
+  if (phase === 'working' && (!live || live.step === 'installing') && kind === 'uninstall') return plain('liveRemoving');
+  // Only winget has to start first.
+  if (!live) return plain(phase === 'backup' ? 'liveBackup' : !brings(kind) ? 'liveRemoving' : managerOf(run.items[run.current ?? -1]?.id ?? '') ? 'livePreparing' : 'liveStart');
   const loading = (live.step === 'downloading' || live.step === 'saving') && live.totalKb > 0;
   return { says: [LIVE[live.step]], amount: loading ? ['liveSize', { x: size(live.doneKb), y: size(live.totalKb) }] : live.step === 'downloading' && live.doneKb > 0 ? ['liveLoaded', { x: size(live.doneKb) }] : null };
 }
 
 /** Cancelling is always possible. While something is being changed it asks back. */
-const cancel = ({ kind, live }: Run, sure = !isPackage(kind) || live?.step === 'installing'): Action => ({ answer: 'cancel', label: 'cancel', ...(sure && { sure }) });
+const cancel = ({ kind, live }: Run, sure = !brings(kind) || live?.step === 'installing'): Action => ({ answer: 'cancel', label: 'cancel', ...(sure && { sure }) });
 
 const after = (run: Run, which: (item: RunItem) => boolean): string[] => (isPackage(run.kind) && isOver(run) ? run.items.filter(which).map((i) => i.id) : []);
 const missed = (i: RunItem) => i.state === 'failed' || i.state === 'skipped';
 /** The ids of what can be tried again after a run. */
-export const again = (run: Run): string[] => after(run, (i) => run.phase === 'denied' || (missed(i) && i.note !== 'goesOn' && i.note !== 'reinstall'));
+export const again = (run: Run): string[] => after(run, (i) => run.phase === 'denied' || (missed(i) && i.note !== 'goesOn' && i.note !== 'reinstall' && i.note !== 'fileGone'));
+/** Those whose file is gone. The page of the maker may have a new one. */
+export const withoutFile = (run: Run): string[] => after(run, (i) => i.state === 'failed' && i.note === 'fileGone');
+/** The other package managers have none of their own, only the Store. */
+const hasInstaller = (id: string) => (managerOf(id) ?? 'store') === 'store';
 /** Those with an installer that failed by itself. Its own window says more than Janitor can. */
-export const showable = (run: Run): string[] => after(run, (i) => i.state === 'failed' && /^(installer|winget|inUse|noEffect|open)(:|$)/.test(i.note ?? ''));
+export const showable = (run: Run): string[] => after(run, (i) => hasInstaller(i.id) && i.state === 'failed' && /^(installer|winget|inUse|noEffect|open)(:|$)/.test(i.note ?? ''));
 /** Those that only work without the old version. */
 export const needsRemoval = (run: Run): string[] => after(run, (i) => i.state === 'failed' && i.note === 'reinstall');
 /** Those that only have to be closed. */
@@ -251,10 +271,10 @@ export const stillOpen = (run: Run): string[] => after(run, (i) => i.state === '
 /** Those that an update cannot find any more. They have to be installed again. */
 const lost = (run: Run): string[] => after(run, (i) => i.note === 'oldGone');
 /** What a new try starts with, and what comes as a run of its own after that. */
-export const tries = (run: Run): { kind: 'update' | 'install'; ids: string[] }[] => {
+export const tries = (run: Run): { kind: 'update' | 'install' | 'uninstall'; ids: string[] }[] => {
   const install = lost(run);
   const same = again(run).filter((id) => !install.includes(id));
-  return [{ kind: run.kind === 'install' ? 'install' : 'update', ids: same } as const, { kind: 'install', ids: install } as const].filter((t) => t.ids.length);
+  return [{ kind: run.kind === 'install' || run.kind === 'uninstall' ? run.kind : 'update', ids: same } as const, { kind: 'install', ids: install } as const].filter((t) => t.ids.length);
 };
 
 /** What the right column says about a run. */
@@ -294,7 +314,7 @@ const SCREENS: Record<Exclude<RunPhase, 'working'>, (run: Run, join: Join, yes: 
     const gone = items.filter(isGone).length;
     const texts: Said[] = [];
     const failed = items.filter((i) => i.state === 'failed').length;
-    if (isPackage(kind)) {
+    if (brings(kind)) {
       if (failed) texts.push(['notDone', { n: failed }]);
     } else if (gone && gone < items.length) texts.push(['stayed', { n: items.length - gone }]);
     if (!gone && !alsoGone.length && items.every(untouched)) texts.push(['nothingChanged']);

@@ -4,7 +4,7 @@ The logos of the apps and skills Janitor offers on its install page, so that peo
 
 Every file is 64 by 64 pixels and named after the id of the app. `.ink` in the name means the logo is black and turns white on a dark ground. Nothing is loaded from the internet while Janitor runs.
 
-Changed for this page: cut to the same size, corners rounded where the maker does so, and a plain ground behind Advanced IP Scanner, Americas Launcher and GSD Core.
+Changed for this page: cut to the same size, corners rounded where the maker does so and on Raylight, the name below the brain of I have ADHD left away, and a plain ground behind Advanced IP Scanner, Americas Launcher, GSD Core and the Microsoft Store.
 
 | App | Id | Taken from |
 | --- | --- | --- |
@@ -228,6 +228,7 @@ Changed for this page: cut to the same size, corners rounded where the maker doe
 | Rustify | `github:Davidonchik/rustify` | <https://raw.githubusercontent.com/Davidonchik/rustify/HEAD/assets/rustify_logo_512.png> |
 | Americas Launcher | `github:isaac-btw/AmericasLauncher` | <https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/HEAD/src/AmericasLauncher/assets/logo.png> |
 | Paper | `web:paper.design` | <https://paper.design/apple-touch-icon.png> |
+| Raylight | `web:raylight.app` | <https://www.raylight.app/favicon.ico> |
 | Superpowers | `skill:superpowers` | <https://raw.githubusercontent.com/obra/superpowers/HEAD/assets/app-icon.png> |
 | GSD Core | `skill:gsd` | <https://raw.githubusercontent.com/open-gsd/gsd-core/HEAD/assets/gsd-logo-2000-transparent.svg> |
 | Skills for Real Engineers | `skill:mattpocock` | <https://www.aihero.dev/favicon.svg> |
@@ -237,9 +238,29 @@ Changed for this page: cut to the same size, corners rounded where the maker doe
 | Skill Creator | `skill:skill-creator` | <https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-png/light/claude-color.png> |
 | Taste Skill | `skill:taste` | <https://tasteskill.dev/icon.png> |
 | Impeccable | `skill:impeccable` | <https://raw.githubusercontent.com/pbakaus/impeccable/HEAD/scripts/lib/assets/plugin-icon.png> |
-| Caveman | `skill:caveman` | <https://raw.githubusercontent.com/JuliusBrussee/caveman/HEAD/extension/icons/icon128.png> |
+| I have ADHD | `skill:adhd` | <https://raw.githubusercontent.com/ayghri/i-have-adhd/HEAD/logo.png> |
+| Elephant Goldfish Model | `skill:egm` | <https://raw.githubusercontent.com/google/elephant-goldfish-model/HEAD/.claude-plugin/icon.png> |
 | Understand Anything | `skill:understand-anything` | <https://raw.githubusercontent.com/KnowifyLab/Understand-Anything/HEAD/homepage/public/icon-512.png> |
-| Last 30 Days | `skill:last30days` | <https://raw.githubusercontent.com/mvanhorn/last30days-skill/HEAD/assets/icon.svg> |
+| Security Audit | `skill:security-audit` | <https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/png/cloudflare.png> |
+| Emil Kowalski Motion | `skill:emil` | <https://aiforui.dev/favicon.ico> |
 | Context7 | `skill:context7` | <https://raw.githubusercontent.com/upstash/context7/HEAD/packages/admin-mcp/public/context7-icon.svg> |
 | gstack | `skill:gstack` | <https://raw.githubusercontent.com/garrytan/gstack/HEAD/extension/icons/icon-128.png> |
 | Claude Mem | `skill:claude-mem` | <https://raw.githubusercontent.com/thedotmack/claude-mem/HEAD/docs/public/claude-mem-logo-mark.svg> |
+
+## Package managers
+
+| Package manager | File | Taken from |
+| --- | --- | --- |
+| winget | `manager-winget` | <https://raw.githubusercontent.com/microsoft/winget-cli/master/.github/images/WindowsPackageManager_Assets/ICO/PNG/_256.png> |
+| Microsoft Store | `manager-store` | <https://commons.wikimedia.org/wiki/Special:FilePath/Microsoft_Store.svg> |
+| Scoop | `manager-scoop` | <https://github.com/ScoopInstaller.png> |
+| Chocolatey | `manager-choco` | <https://github.com/chocolatey.png> |
+| npm | `manager-npm` | <https://github.com/npm.png> |
+| pnpm | `manager-pnpm` | <https://github.com/pnpm.png> |
+| .NET Tool | `manager-dotnet` | <https://github.com/dotnet.png> |
+| vcpkg | `manager-vcpkg` | <https://raw.githubusercontent.com/Devolutions/UniGetUI/main/src/SharedAssets/Assets/Images/vcpkg_color.png> |
+| Homebrew | `manager-brew` | <https://github.com/Homebrew.png> |
+| Snap | `manager-snap` | <https://github.com/snapcore.png> |
+| APT | `manager-apt` | <https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/png/debian-linux.png> |
+
+Bun, pip, uv, Cargo and the PowerShell Gallery show the logo of their app from the list above.

@@ -1,0 +1,16 @@
+{
+  "@bazel/bazelisk": {
+    "current": "v1.28.1",
+    "wanted": "1.28.1",
+    "latest": "1.28.1",
+    "dependent": "global",
+    "location": "C:\\npm\\prefix\\node_modules\\@bazel\\bazelisk"
+  },
+  "cowsay": {
+    "current": "1.5.0",
+    "wanted": "1.6.0",
+    "latest": "1.6.0",
+    "dependent": "global",
+    "location": "C:\\npm\\prefix\\node_modules\\cowsay"
+  }
+}

@@ -19,8 +19,8 @@ export const GROUP_TEXT: Record<AppGroup, Key> = {
 /** The groups with a page of their own. The skills stand under Developer's Choice. */
 export const SHELVES = APP_GROUPS.filter((g) => g !== 'skills');
 
-/** Developer's Choice: picked by the maker of Janitor, who also chose the skills that follow them. */
-export const CHOICE = ['ZedIndustries.Zed', 'Anthropic.Claude', 'Anthropic.ClaudeCode', 'web:paper.design', 'github:Davidonchik/rustify', 'github:isaac-btw/AmericasLauncher'];
+/** Developer's Choice: picked by the maker of Janitor. The skills follow as one collection. */
+export const CHOICE = ['ZedIndustries.Zed', 'Anthropic.Claude', 'Anthropic.ClaudeCode', 'web:raylight.app', 'github:Davidonchik/rustify', 'github:isaac-btw/AmericasLauncher'];
 
 /** So many of a group next to the others. Fills one, two, three and four columns without a gap. */
 export const FIRST = 12;
@@ -41,10 +41,15 @@ export const onGithub = (a: Pick<CatalogApp, 'extra'>): boolean => a.extra?.page
 /** Whether a click can choose it. Of some that do not come from winget only the page is left. */
 export const free = (a: CatalogApp): boolean => a.installed === null && a.extra?.can !== false;
 
-/** What runs, word for word as in `packages/src/run.rs` and `extras.rs`. */
+export const isSkill = (a: Pick<CatalogApp, 'group'>): boolean => a.group === 'skills';
+
+/** Skills that Janitor can install by itself, also if this PC still lacks what they need. Some have a setup of their own. */
+export const installable = (skills: CatalogApp[]): CatalogApp[] => skills.filter((a) => a.installed !== null || a.extra?.commands.length);
+
+/** What runs, word for word as in `packages/src/run.rs` and `extras.rs`. Only with quotes where PowerShell needs them. */
 export const command = ({ id, scope, extra }: Pick<CatalogApp, 'id' | 'scope' | 'extra'>): string =>
   extra?.commands.join('\n') ??
-  `winget install --id ${id} --exact --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements${scope === 'machine' ? ' --scope machine' : ''}`;
+  `winget install --id ${/[^\w.+-]/.test(id) ? `"${id}"` : id} --exact --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements${scope === 'machine' ? ' --scope machine' : ''}`;
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 

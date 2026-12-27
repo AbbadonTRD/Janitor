@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerWith, given, open, savedValue, send } from './helpers';
-import { runItem, sampleRun, sampleUpdate } from './samples';
+import { runItem, sampleManager, sampleRun, sampleUpdate } from './samples';
 import { programs } from './states';
 
 const DONE = { stage: 'done', done: 0, total: 0, milliseconds: 900 } as const;
@@ -115,4 +115,84 @@ test('select all takes as many as the left column counts, unknown versions have 
   await own.getByRole('button', { name: 'Select all' }).click();
   await top.getByRole('button', { name: 'Deselect all' }).click();
   await expect(right(page).getByRole('heading')).toHaveText('Nothing selected');
+});
+
+const others = {
+  managers: ['npm', 'pip', 'uv'].map((key) => sampleManager(key, { there: true, on: true })),
+  managerUpdates: {
+    npm: [sampleUpdate('eslint', { id: 'npm:eslint', source: 'npm', program: null, scope: 'user' })],
+    pip: ['numpy', 'requests'].map((name) => sampleUpdate(name, { id: `pip:${name}`, source: 'pip', program: null, scope: 'user' })),
+  },
+};
+const line = (page: Page, id: string) => page.locator(`.line[data-id="${id}"]`);
+
+test('all package managers share one list, and each line says where it comes from', async ({ page }) => {
+  await open(page, { programs, updates, ...others, settings: { language: 'en' } });
+  await send(page, 'reading', DONE);
+  await expect(entry(page)).toHaveText('Updates 3');
+  await entry(page).click();
+  await expect(line(page, 'Sample.Alpha')).toContainText('winget');
+  await expect(line(page, 'npm:eslint')).toContainText('npm');
+  await expect(right(page).getByRole('heading')).toHaveText('3 updates selected');
+  const from = page.getByRole('group', { name: 'Source' });
+  await expect(from.getByRole('button')).toHaveText(['All 6', 'winget 3', 'npm 1', 'pip 2']);
+  await from.getByRole('button', { name: 'npm' }).click();
+  await expect(page.locator('.rows .line')).toHaveCount(1);
+  // What is not in sight is chosen all the same, the right column says so.
+  await expect(right(page).getByRole('heading')).toHaveText('3 updates selected');
+  await right(page).getByRole('button', { name: 'Update 3 apps' }).click();
+  expect(await given(page, 'startUpdate')).toEqual([['Sample.Alpha', 'Sample.Beta', 'npm:eslint']]);
+});
+
+test('updates of pip are never chosen by themselves, and the page says why', async ({ page }) => {
+  await open(page, { programs, updates: [], ...others, settings: { language: 'en' } });
+  await send(page, 'reading', DONE);
+  await entry(page).click();
+  const own = page.locator('.rows .part');
+  await expect(own).toContainText('With pip, programs share their parts.');
+  await expect(line(page, 'pip:numpy').getByRole('checkbox')).not.toBeChecked();
+  await page.getByRole('main').locator('.bar').getByRole('button', { name: 'Deselect all' }).click();
+  await page.getByRole('main').locator('.bar').getByRole('button', { name: 'Select all' }).click();
+  await expect(right(page).getByRole('heading')).toHaveText('1 update selected');
+  await line(page, 'pip:numpy').click();
+  await expect(right(page).getByRole('heading')).toHaveText('2 updates selected');
+  expect(await savedValue(page, 'offUpdates')).toEqual([]);
+  // Nobody has to be asked for these.
+  await expect(right(page)).not.toContainText('Windows');
+});
+
+test('those that answer do not wait for the others, and those that do not are named', async ({ page }) => {
+  await open(page, { programs, stuck: ['updates'], ...others, settings: { language: 'en' } });
+  await send(page, 'reading', DONE);
+  await entry(page).click();
+  await expect(line(page, 'npm:eslint')).toBeVisible();
+  await expect(page.locator('.bar')).toContainText('Janitor is looking for updates');
+});
+
+test('up to date is only said of those that answered', async ({ page }) => {
+  await open(page, { programs, updates: [], managers: others.managers, silent: { uv: 'slow' }, settings: { language: 'en' } });
+  await send(page, 'reading', DONE);
+  await entry(page).click();
+  await expect(page.locator('.rows')).toContainText('No answer from uv. Everything else is up to date.');
+  await answerWith(page, { silent: {} });
+  await page.getByRole('main').getByRole('button', { name: 'Check again' }).click();
+  await expect(page.locator('.rows')).toHaveText('Everything is up to date.');
+});
+
+test('Deselect all is only there if it does something', async ({ page }) => {
+  await open(page, { settings: { language: 'en' }, updates: [sampleUpdate('Alpha')], managers: [sampleManager('pip', { there: true, on: true })], managerUpdates: { pip: [sampleUpdate('numpy', { id: 'pip:numpy', source: 'pip', program: null })] } });
+  await send(page, 'reading', DONE);
+  await entry(page).click();
+  const none = page.locator('.bar').getByRole('button', { name: 'Deselect all' });
+  await expect(none).toBeVisible();
+  await page.getByRole('group', { name: 'Source' }).getByRole('button', { name: /^pip/ }).click();
+  await expect(none).toHaveCount(0);
+});
+
+test('nobody says that there is nothing to do while one is still thinking', async ({ page }) => {
+  await open(page, { settings: { language: 'en' }, updates: [], managers: [sampleManager('npm', { there: true, on: true })], stuck: ['managerUpdates npm'] });
+  await send(page, 'reading', DONE);
+  await entry(page).click();
+  await page.waitForTimeout(300);
+  await expect(right(page)).not.toContainText('nothing to do');
 });

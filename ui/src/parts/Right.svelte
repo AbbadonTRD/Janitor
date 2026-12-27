@@ -8,6 +8,8 @@
   import Glyph from './Glyph.svelte';
   import DevicesRight from './DevicesRight.svelte';
   import HistoryRight from './HistoryRight.svelte';
+  import ManagersRight from './ManagersRight.svelte';
+  import PackagesRight from './PackagesRight.svelte';
   import Picture from './Picture.svelte';
   import Preview from './Preview.svelte';
   import Reading from './Reading.svelte';
@@ -20,7 +22,7 @@
 
   const picked = $derived.by(() => {
     const byId = new Map(app.programs.map((p) => [p.id, p]));
-    return app.selection.list.flatMap((id) => (app.taken.has(id) ? [] : (byId.get(id) ?? [])));
+    return app.selection.list.flatMap((id) => (app.changing.has(id) ? [] : (byId.get(id) ?? [])));
   });
 
   const ORIGIN = { replaced: 'dataReplaced', newerVersion: 'dataNewer', locked: 'dataLocked' } as const;
@@ -58,7 +60,7 @@
   });
 </script>
 
-<aside id="right" aria-label={t('whatToDo')} bind:this={aside} {@attach narrow && glass}>
+<aside id="right" class={{ shop: app.section === 'managers' || app.section === 'packages' }} aria-label={t('whatToDo')} bind:this={aside} {@attach narrow && glass}>
   {#if app.shown}
     <RunView run={app.shown} />
   {:else if app.section === 'updates'}
@@ -69,6 +71,10 @@
     <DevicesRight />
   {:else if app.section === 'history'}
     <HistoryRight />
+  {:else if app.section === 'managers'}
+    <ManagersRight />
+  {:else if app.section === 'packages'}
+    <PackagesRight />
   {:else if app.section === 'report'}
     <ReportRight />
   {:else if picked.length}

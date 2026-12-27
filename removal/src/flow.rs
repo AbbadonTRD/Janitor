@@ -27,6 +27,10 @@ pub trait Job {
     fn live(&self) -> Option<Live> {
         None
     }
+    /// What it said last, once it failed. In its own words, without anything about the person.
+    fn said(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

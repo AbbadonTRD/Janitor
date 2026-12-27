@@ -1,0 +1,13 @@
+[
+  {
+    "path": "C:\\Users\\runneradmin\\AppData\\Local\\pnpm\\global\\v11",
+    "private": true,
+    "dependencies": {
+      "cowsay": {
+        "from": "cowsay",
+        "version": "1.5.0",
+        "path": "\\\\?\\C:\\Users\\runneradmin\\AppData\\Local\\pnpm\\global\\v11\\14e0-18f4f504e36fa9b0-0\\node_modules\\cowsay"
+      }
+    }
+  }
+]

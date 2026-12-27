@@ -1,6 +1,8 @@
 import { bridge } from '../bridge/index.ts';
 import type { About, AppGroup, CatalogApp, Found } from '../bridge/types.ts';
+import { elsewhere } from './elsewhere.svelte.ts';
 import { free } from './market.ts';
+import { join, same, withOthers, type Offer } from './places.ts';
 import { app } from './state.svelte.ts';
 
 /** The search itself takes a few milliseconds, but not every letter needs its own list. */
@@ -24,12 +26,20 @@ class Market {
   whole = $state.raw<Found | null>(null);
   wholeFailed = $state(false);
   /** Everything the person clicked and that is not installed yet. */
-  wanted = $state.raw<CatalogApp[]>([]);
-  /** Without what is there by now. winget can lag behind, so its answer only hides a click and never loses it. */
-  chosen = $derived(this.wanted.filter((c) => !this.apps?.some((a) => a.id === c.id && a.installed !== null)).map((c) => ({ ...c, ...this.details[c.id] })));
+  wanted = $state.raw<Offer[]>([]);
+  /** Without what is there by now or on its way. winget can lag behind, so its answer only hides a click and never loses it. */
+  chosen = $derived(this.wanted.filter((c) => !app.changing.has(c.id) && !this.apps?.some((a) => a.id === c.id && a.installed !== null)).map((c) => {
+    const now = { ...c, ...this.details[c.id] };
+    // Another place for it may have been found after the click.
+    return now.others || now.hit ? now : withOthers(now, elsewhere.found);
+  }));
   /** What only winget itself knows, and only for what was chosen: each needs the network. */
   details = $state.raw<Record<string, Pick<CatalogApp, 'scope' | 'asksOnce'>>>({});
   about = $state.raw<{ id: string; is: About | null } | null>(null);
+  /** Packages that turned out to be only a part for developers. */
+  parts = $state.raw<string[]>([]);
+  /** What is left to install. */
+  usable = $derived(this.chosen.filter((c) => !this.parts.includes(c.id)));
 
   #timer = 0;
   #asked = 0;
@@ -69,6 +79,7 @@ class Market {
 
   search(query: string): void {
     this.query = query;
+    elsewhere.search(query.trim());
     this.found = [];
     this.searchFailed = false;
     clearTimeout(this.#timer);
@@ -133,19 +144,25 @@ class Market {
     this.details = { ...this.details, ...Object.fromEntries(said.map(({ id, scope, asksOnce }) => [id, { scope, asksOnce }])) };
   }
 
-  has(id: string): boolean {
-    return this.chosen.some((c) => c.id === id);
+  /** It, or the same thing from another place. */
+  takes(offer: Offer): boolean {
+    return this.chosen.some((c) => same(c, offer));
   }
 
   /** What is installed already is left out. */
-  set(apps: CatalogApp[], on: boolean): void {
-    if (!on) return void (this.wanted = this.wanted.filter((c) => !apps.some((a) => a.id === c.id)));
-    const added = apps.filter((a) => free(a) && !this.wanted.some((c) => c.id === a.id));
+  set(apps: Offer[], on: boolean): void {
+    if (!on) return void (this.wanted = this.wanted.filter((c) => !apps.some((a) => same(a, c))));
+    const added = apps.filter((a) => free(a) && !this.takes(a) && !this.wanted.some((c) => c.id === a.id));
     this.wanted = [...this.wanted, ...added];
     void this.#ask(added.filter((a) => a.scope === null && !(a.id in this.details)).map((a) => a.id));
   }
-  toggle(app: CatalogApp): void {
-    this.set([app], !this.has(app.id));
+  toggle(app: Offer): void {
+    this.set([app], !this.takes(app));
+  }
+  /** The same, but from there. */
+  from(chosen: Offer, id: string): void {
+    const to = chosen.others?.find((o) => o.id === id);
+    if (to) this.wanted = this.wanted.map((c) => (c.id === chosen.id ? join(chosen, to) : c));
   }
 
   /** They got what they wanted. winget may need another half a minute to know it. */
@@ -160,8 +177,24 @@ class Market {
     if (this.chosen.length === 1 && this.chosen[0]?.id === id) this.about = { id, is };
   }
 
+  #looked = new Set<string>();
+  #looks = Promise.resolve();
+  /** Only Cargo says whether there is a program in it, and only for one at a time. */
+  look(offers: Offer[]): void {
+    for (const { id, version } of offers) {
+      if (!id.startsWith('cargo:') || !version || this.#looked.has(id)) continue;
+      this.#looked.add(id);
+      this.#looks = this.#looks.then(async () => {
+        const program = await bridge.packageHasProgram(id, version).catch((e) => (console.error(e), null));
+        if (program === false) this.parts = [...this.parts, id];
+        // Without an answer it is asked again the next time.
+        if (program === null) this.#looked.delete(id);
+      });
+    }
+  }
+
   async install(): Promise<void> {
-    const ids = this.chosen.map((c) => c.id);
+    const ids = this.usable.map((c) => c.id);
     const waits = app.running;
     await app.launch('install', ids, this.begin);
     // Those that wait are told at the bottom, so the column is free for the next choice.

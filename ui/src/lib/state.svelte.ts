@@ -7,13 +7,14 @@ import type { Filter } from './filters.ts';
 import { setRegion } from './format.ts';
 import { History } from './history.svelte.ts';
 import { Leftovers } from './leftovers.svelte.ts';
+import { Managers } from './managers.svelte.ts';
 import type { MenuItem } from './menu.ts';
 import { Progress } from './reading.svelte.ts';
 import { isGone, isOver, needsRemoval, stillOpen, tries } from './removal.ts';
 import { Report } from './report.svelte.ts';
 import { Selection } from './selection.svelte.ts';
 import { Space } from './space.svelte.ts';
-import { Updates } from './updates.svelte.ts';
+import { careful, Updates } from './updates.svelte.ts';
 import { START } from './widths.ts';
 
 /** The language of Windows if the app speaks it, otherwise English. */
@@ -29,6 +30,8 @@ export interface OpenMenu {
   items: () => MenuItem[];
   x: number;
   y: number;
+  /** `x` is where it ends and not where it begins. */
+  ends?: boolean;
   /** Gets the focus back. */
   from: () => HTMLElement | null;
   /** Opened with the keyboard. */
@@ -37,12 +40,15 @@ export interface OpenMenu {
 
 /** Something the person started while a run was going on. */
 export interface Queued {
-  kind: 'remove' | 'update' | 'install';
+  kind: 'remove' | 'update' | 'install' | 'uninstall';
   ids: string[];
+  /** Where it was clicked. If it cannot begin, the reason stands there. */
+  page: Section;
   start(): Promise<void>;
 }
 
-const PAGE = { remove: 'programs', update: 'updates', install: 'install' } as const satisfies Record<Queued['kind'], string>;
+export type Section = 'programs' | 'packages' | 'install' | 'managers' | 'updates' | 'space' | 'devices' | 'history' | 'report' | 'settings';
+const PAGE: Record<Queued['kind'], Section> = { remove: 'programs', update: 'updates', install: 'install', uninstall: 'packages' };
 
 class App {
   /** Everything from Rust has arrived. */
@@ -55,7 +61,7 @@ class App {
   icons = new SvelteMap<string, { plate: Plate; revision: number }>();
   origin = $state<Origin>('existing');
   unreadable = $state.raw<Root[]>([]);
-  section = $state<'programs' | 'install' | 'updates' | 'space' | 'devices' | 'history' | 'report' | 'settings'>('programs');
+  section = $state<Section>('programs');
   group = $state<Group | 'all'>('all');
   query = $state('');
   /** Quick filters that are on. */
@@ -64,7 +70,8 @@ class App {
   memory = $state.raw<Memory>({});
   traits = $state.raw<Traits>({ autostart: [], browsers: [] });
   reading = new Progress();
-  updates = new Updates();
+  managers = new Managers();
+  updates = new Updates(this.managers);
   space = new Space();
   devices = new Devices();
   history = new History();
@@ -86,6 +93,8 @@ class App {
   queue = $state.raw<Queued[]>([]);
   /** The start was clicked, the run has not arrived yet. */
   starting = $state(false);
+  /** What that start is about. */
+  #begins = $state.raw<string[]>([]);
   /** Code why a run did not start. */
   startError = $state<string | null>(null);
   /** An answer is on its way. */
@@ -101,12 +110,9 @@ class App {
   toMain = $state(false);
   running = $derived((this.run !== null && !isOver(this.run)) || this.starting);
   /** Programs and packages that are being changed or wait for it. Everything else stays free. */
-  taken = $derived.by(() => {
-    const ids = new Set([...(this.running && this.run ? this.run.items : []).map((i) => i.id), ...this.queue.flatMap((q) => q.ids)]);
-    for (const { id, program } of this.updates.list ?? [])
-      if (program && (ids.has(id) || ids.has(program))) ids.add(id).add(program);
-    return ids;
-  });
+  changing = $derived(this.#both([...(this.run && !isOver(this.run) ? this.run.items : []).map((i) => i.id), ...this.queue.flatMap((q) => q.ids)]));
+  /** From the click on, also before the run is there. What was chosen stays in view until then. */
+  taken = $derived(this.#both([...this.changing, ...this.#begins]));
   /** Color the pointer rests on. It shows but is not chosen yet. */
   preview = $state.raw<{ color: ColorName; customColor?: string } | null>(null);
 
@@ -116,6 +122,14 @@ class App {
   #display = $state(navigator.language);
   /** The label of the button in the question of Windows, which speaks its own language. */
   yes = $derived({ de: 'Ja', en: 'Yes', fr: 'Oui', it: 'Sì' }[spoken(this.#display)]);
+
+  /** An update and its program are the same thing. */
+  #both(some: string[]): Set<string> {
+    const ids = new Set(some);
+    for (const { id, program } of this.updates.list ?? [])
+      if (program && (ids.has(id) || ids.has(program))) ids.add(id).add(program);
+    return ids;
+  }
 
   async start(): Promise<void> {
     try {
@@ -158,7 +172,7 @@ class App {
         if (reading.stage !== 'sizes' && reading.stage !== 'done') looked = false;
         else if (!looked) {
           looked = true;
-          void this.updates.check();
+          this.lookAround();
         }
       },
       traits: (traits) => (this.traits = traits),
@@ -174,8 +188,23 @@ class App {
     this.origin = data.origin;
     this.#addIcons(data.icons);
     setRegion(data.region);
-    setInterval(() => this.running || void this.updates.check(), CHECK_EVERY);
+    setInterval(() => this.running || this.lookAround(), CHECK_EVERY);
     this.#speak();
+  }
+
+  /** winget and all other package managers, each on its own. */
+  lookAround(): void {
+    void this.updates.check();
+    void this.managers.check();
+  }
+
+  /** If it is not there, Janitor gets it, and then it is on. */
+  switchManager(key: string, on: boolean): void {
+    this.managers.asks = null;
+    this.set('managers', { ...this.settings.managers, [key]: on });
+    const row = this.managers.row(key);
+    if (row && on && !row.there) return void this.launch('install', row.gets, (ids) => bridge.startInstall(ids), 'managers');
+    void this.managers.turn(key, on);
   }
 
   set<K extends keyof Settings>(key: K, value: Settings[K]): void {
@@ -210,13 +239,13 @@ class App {
     this.section = section;
   }
 
-  wantsUpdate({ id, unknownVersion }: Update): boolean {
-    return unknownVersion ? this.updates.extra.has(id) : !this.settings.offUpdates.includes(id);
+  wantsUpdate(update: Update): boolean {
+    return careful(update) ? this.updates.extra.has(update.id) : !this.settings.offUpdates.includes(update.id);
   }
   setUpdates(updates: Update[], on: boolean): void {
     const { extra } = this.updates;
-    for (const { id } of updates.filter((u) => u.unknownVersion)) on ? extra.add(id) : extra.delete(id);
-    const known = updates.filter((u) => !u.unknownVersion).map((u) => u.id);
+    for (const { id } of updates.filter(careful)) on ? extra.add(id) : extra.delete(id);
+    const known = updates.filter((u) => !careful(u)).map((u) => u.id);
     if (!known.length) return;
     const rest = this.settings.offUpdates.filter((o) => !known.includes(o));
     this.set('offUpdates', on ? rest : [...rest, ...known]);
@@ -261,11 +290,16 @@ class App {
     return this.launch('update', ids, bridge.startUpdate);
   }
 
+  /** Packages of the other managers. */
+  uninstall(ids: string[]): Promise<void> {
+    return this.launch('uninstall', ids, bridge.startUninstall);
+  }
+
   /** Starts it, or puts it behind the run that goes on. */
-  async launch(kind: Queued['kind'], all: string[], start: (ids: string[]) => Promise<void>): Promise<void> {
+  async launch(kind: Queued['kind'], all: string[], start: (ids: string[]) => Promise<void>, page = PAGE[kind]): Promise<void> {
     const ids = all.filter((id) => !this.taken.has(id));
     if (!ids.length) return;
-    const wanted: Queued = { kind, ids, start: () => start(ids) };
+    const wanted: Queued = { kind, ids, page, start: () => start(ids) };
     this.shut = [];
     if (!this.running) return this.#begin(wanted, true);
     this.queue = [...this.queue, wanted];
@@ -274,12 +308,13 @@ class App {
     if (kind === 'remove') this.selection.set(ids, false);
   }
 
-  async #begin({ kind, start }: Queued, watching: boolean): Promise<void> {
+  async #begin({ page, start, ids }: Queued, watching: boolean): Promise<void> {
     this.space.cleaned = null;
     // The old result stays in view until the new run is there, winget sometimes thinks for a while.
     const old = this.run;
     this.watching = watching;
     this.starting = true;
+    this.#begins = ids;
     this.startError = null;
     try {
       await start();
@@ -288,12 +323,13 @@ class App {
     } catch (e) {
       this.#putAway();
       // The reason stands on the page it belongs to, and nothing waits for a run that never came.
-      this.section = PAGE[kind];
+      this.section = page;
       this.queue = [];
       this.startError = String(e);
       this.watching = true;
     } finally {
       this.starting = false;
+      this.#begins = [];
     }
   }
 
@@ -323,7 +359,7 @@ class App {
     if (!first) return;
     this.#once(first.kind, first.ids, false);
     // Only now, or it would count as something that happens to these programs already.
-    this.queue = [...rest.map(({ kind, ids }): Queued => ({ kind, ids, start: () => bridge.startInstall(ids, false) })), ...this.queue];
+    this.queue = [...rest.map(({ kind, ids }): Queued => ({ kind, ids, page: PAGE[kind], start: () => bridge.startInstall(ids, false) })), ...this.queue];
   }
   /** Once more, with the window of its installer. */
   showInstaller(id: string): void {
@@ -331,6 +367,7 @@ class App {
   }
   #once(kind: RunKind, ids: string[], shown: boolean): void {
     if (kind === 'install') void this.launch(kind, ids, (all) => bridge.startInstall(all, shown));
+    else if (kind === 'uninstall') void this.launch(kind, ids, bridge.startUninstall);
     else void this.launch('update', ids, (all) => bridge.startUpdate(all, shown));
   }
 
@@ -368,7 +405,7 @@ class App {
     if (this.running) return;
     void this.remove(ids.map((id) => this.#program(id)!));
     // Only now, or it would count as something that happens to these programs already.
-    this.queue = [{ kind: 'install', ids, start: () => bridge.startInstall(ids) }, ...this.queue];
+    this.queue = [{ kind: 'install', ids, page: PAGE.install, start: () => bridge.startInstall(ids) }, ...this.queue];
   }
 
   async leave(): Promise<void> {

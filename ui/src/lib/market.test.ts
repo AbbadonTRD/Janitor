@@ -14,10 +14,20 @@ test('sets only name apps that exist', () => {
 test("Developer's Choice only names what the page has", () => {
   const ids = [...rules.apps, ...extras.extras].map((a) => a.id);
   for (const id of CHOICE) expect(ids).toContain(id);
+  // Six fill one, two and three columns without a gap.
+  expect(CHOICE).toHaveLength(6);
+  expect(CHOICE).toContain('web:raylight.app');
+});
+
+test('the skills are the ones that were picked', () => {
+  const skills = extras.extras.filter((e) => e.group === 'skills').map((e) => e.name);
+  expect(skills).toHaveLength(17);
+  expect(skills.slice(0, 7)).toEqual(['Superpowers', 'GSD Core', 'Taste Skill', 'I have ADHD', 'Elephant Goldfish Model', 'Security Audit', 'Emil Kowalski Motion']);
+  for (const gone of ['Caveman', 'Last 30 Days']) expect(skills).not.toContain(gone);
 });
 
 test('what GitHub offers is only a choice if this PC can do it', () => {
-  const extra = { page: 'https://github.com/a/b', can: true, window: false, commands: ['one', 'two'] };
+  const extra = { page: 'https://github.com/a/b', can: true, needs: [], window: false, commands: ['one', 'two'] };
   expect(free({ ...apps[0]!, extra })).toBe(true);
   expect(free({ ...apps[0]!, extra: { ...extra, can: false } })).toBe(false);
   expect(free({ ...apps[0]!, installed: '' })).toBe(false);
@@ -36,6 +46,8 @@ test('a search finds names before descriptions', () => {
 });
 
 test('the shown command is the one that runs', () => {
+  // Somebody may copy it, and in PowerShell a few signs in names would mean something else.
+  expect(command({ id: 'Allen&Heath.SQMixPad', scope: 'unknown', extra: null })).toContain('--id "Allen&Heath.SQMixPad" --exact');
   const line = 'winget install --id Git.Git --exact --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements';
   expect(command({ id: 'Git.Git', scope: 'unknown', extra: null })).toBe(line);
   expect(command({ id: 'Git.Git', scope: 'machine', extra: null })).toBe(`${line} --scope machine`);

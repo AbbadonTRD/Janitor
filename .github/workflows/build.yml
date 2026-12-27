@@ -1,0 +1,58 @@
+# Runs the tests and builds the installer that a release carries. Started by hand, publishes nothing.
+name: build
+on:
+  workflow_dispatch:
+    inputs:
+      what: { description: 'all, tests, setup or skills', required: true, default: all }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: '0', RUST: 1.100.1 }
+defaults: { run: { shell: bash } }
+
+jobs:
+  tests:
+    if: inputs.what == 'all' || inputs.what == 'tests'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install $RUST --profile minimal -c clippy && rustup default $RUST
+      # The app and the installer carry their pages, so those come first. This also tests the interface.
+      - run: npm ci --no-audit --no-fund && npm run build && npx vite build --mode setup --outDir dist-setup
+        working-directory: ui
+      - run: cargo test --workspace --locked --no-fail-fast
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        if: always()
+
+  setup:
+    if: inputs.what == 'all' || inputs.what == 'setup'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: npm ci --no-audit --no-fund && npm run setup
+        working-directory: ui
+        # Where reports without an account go. A copy of this repository has no such address and offers GitHub instead.
+        env:
+          JANITOR_REPORTS: ${{ github.repository == 'AbbadonTRD/Janitor' && 'https://issues.duneify.com/send.php' || '' }}
+      - run: |
+          mkdir out && cp 'target/release/Janitor Setup.exe' target/release/janitor.exe target/release/janitor-helper.exe out/
+          sha256sum out/* | tee out/SHA256.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: setup, path: out, if-no-files-found: error }
+
+  # Installs every skill of the install page with the code of Janitor, on a PC that is thrown away afterwards.
+  skills:
+    if: inputs.what == 'all' || inputs.what == 'skills'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: npm install --global @anthropic-ai/claude-code && claude --version
+      - run: cargo test -p janitor-packages --locked --test real every_skill -- --ignored --nocapture
+      - run: claude plugin list; ls ~/.claude/skills
+        if: always()

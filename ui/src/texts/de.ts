@@ -1,10 +1,12 @@
 import { leftoversDe } from './leftovers.ts';
+import { managersDe } from './managers.ts';
 import { marketDe } from './market.ts';
 
 /** The wording of the app. German is the source of the type, see index.svelte.ts. */
 export const de = {
   ...marketDe,
   ...leftoversDe,
+  ...managersDe,
   settings: 'Einstellungen',
   all: 'Alle Programme',
   games: 'Spiele',
@@ -243,7 +245,6 @@ export const de = {
   catalogFailed: 'Die Apps liessen sich nicht lesen.',
   searchingAll: '«{x}» wird im ganzen Katalog gesucht.',
   searchFailed: 'Der Katalog antwortet nicht.',
-  searchAll: 'Im ganzen Katalog suchen',
   wholeCatalog: 'Aus dem ganzen Katalog',
   groupBrowsers: 'Browser',
   groupCommunication: 'Kommunikation',
@@ -253,7 +254,6 @@ export const de = {
   groupTools: 'Werkzeuge',
   groupCode: 'Programmieren',
   appsSelected: { one: '{n} App ausgewählt', other: '{n} Apps ausgewählt' },
-  installHint: 'Klick an, was du haben willst. Alles kommt über winget, den Paketdienst von Microsoft.',
   installSome: { one: '{n} App installieren', other: '{n} Apps installieren' },
   terms: 'Mit dem Installieren nimmst du die Bedingungen der Hersteller an.',
 
@@ -328,10 +328,13 @@ export const de = {
   noteRefuses: 'Es lässt sich nicht mit Adminrechten installieren.',
   noteCancelled: 'Du hast das Fenster geschlossen oder abgebrochen.',
   noteOffline: 'Der Download kam nicht durch. Prüfe deine Internetverbindung oder versuche es später noch einmal.',
+  noteFileGone: 'Der Hersteller hat diese Datei nicht mehr an der Adresse, die winget kennt. Auf seiner Seite gibt es vielleicht eine neue.',
+  noteInFolder: 'Es liegt in {x}.',
+  makerPage: 'Seite des Herstellers',
   noteRestartFirst: 'Windows braucht zuerst einen Neustart.',
   noteNotChecked: 'Janitor konnte nicht nachprüfen, ob es geklappt hat.',
   noteWinget: 'winget hat aufgehört und nennt keinen Grund, den Janitor kennt. Code {x}.',
-  noteStillOld: 'Winget lief durch, aber es hat sich nichts geändert.',
+  noteStillOld: 'Es lief durch, aber es hat sich nichts geändert.',
   noteOpen: 'Es ist noch offen. Sobald es zu ist, kommt das Update durch.',
   noteReopened: 'Janitor hat es geschlossen, aber es läuft schon wieder. Vielleicht hilft sein Installationsprogramm.',
   noteOldGone: 'Die alte Version ist weg, und die neue liess sich nicht installieren.',

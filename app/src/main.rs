@@ -6,6 +6,8 @@ mod devices;
 mod extras;
 mod helper;
 mod leftovers;
+mod list;
+mod managers;
 mod outside;
 mod packages;
 mod removal;
@@ -54,6 +56,16 @@ fn main() {
             packages::open_homepage,
             packages::start_update,
             packages::start_install,
+            list::save_list,
+            list::open_list,
+            managers::managers,
+            managers::manager_packages,
+            managers::manager_updates,
+            managers::manager_search,
+            managers::manager_program,
+            managers::package_command,
+            managers::package_has_program,
+            managers::start_uninstall,
             extras::watch_memory,
             extras::junk,
             extras::clean,
@@ -86,6 +98,7 @@ fn main() {
             app.manage(removal::Runs::default());
             app.manage(helper::Rights::default());
             app.manage(packages::Known::default());
+            app.manage(managers::Others::default());
             app.manage(extras::Watch::default());
             removal::look_back(app.handle());
             Ok(window::create(app.handle())?)

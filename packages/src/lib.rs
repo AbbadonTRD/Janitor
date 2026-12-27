@@ -1,10 +1,12 @@
-//! Updates and new apps through winget. Reads over COM, installs with `winget.exe`.
+//! Updates and new apps. winget is read over COM and installs with `winget.exe`, the others are in `managers`.
 
 pub mod apps;
 pub mod catalog;
 pub mod codes;
 pub mod extras;
 pub mod index;
+pub mod list;
+pub mod managers;
 pub mod run;
 pub mod signature;
 pub mod version;

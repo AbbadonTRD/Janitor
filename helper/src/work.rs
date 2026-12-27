@@ -1,7 +1,7 @@
 //! What the helper really does. It looks everything up itself, right before it starts it.
 
 use crate::free::{free, shared_folder};
-use crate::order::{program_id, Because, Keeping, Refusal};
+use crate::order::{program_id, Because, Chore, Keeping, Refusal};
 use crate::serve::Work;
 use crate::{msi, place, point, screen, trust};
 use janitor_core::location::is_inside;
@@ -10,7 +10,9 @@ use janitor_core::model::{Program, ProgramId};
 use janitor_core::registry::Roots;
 use janitor_core::run::{Live, RestorePoint, RunKind};
 use janitor_packages::catalog::Scope;
-use janitor_packages::run::{arguments, Package};
+use janitor_packages::managers::ask::call;
+use janitor_packages::managers::{act, Manager};
+use janitor_packages::run::{arguments, is_id, Package};
 use janitor_packages::window::{begun, shown, NOTHING_YET};
 use janitor_removal::flow::{Job, State};
 use janitor_removal::plan::{by_hand, full_path, needs_administrator, step, Step};
@@ -165,6 +167,19 @@ impl Work for Machine {
         self.winget(RunKind::Install, id)
     }
 
+    fn choco(&self, what: Chore, name: &str) -> Result<Box<dyn Job>, Refusal> {
+        let folder = Path::new(&shared_folder()).join("chocolatey");
+        let line = choco_line(&folder, what, name)?;
+        // Without the second one its PowerShell would also load modules out of the folder of the account.
+        let modules = Path::new(&system_folder()).join(r"WindowsPowerShell\v1.0\Modules");
+        std::env::set_var("ChocolateyInstall", &folder);
+        std::env::set_var("PSModulePath", modules);
+        act::begin(&line).map_err(|e| match e {
+            StartError::Windows(e) => Refusal::Windows(e.code().0),
+            StartError::Denied => Refusal::NotMine(Because::File),
+        })
+    }
+
     fn free(&self, id: &ProgramId) -> bool {
         let State::There(program) = state(&Context::system(), id) else { return false };
         // The folder of the helper itself. Only administrators get in there, and the next helper sweeps it.
@@ -206,6 +221,31 @@ impl Machine {
     }
 }
 
+/// What Chocolatey is told, if no normal account can change any part of it. Its packages are scripts that may do
+/// everything, so there is no safe half of it.
+pub fn choco_line(folder: &Path, what: Chore, name: &str) -> Result<String, Refusal> {
+    let command = Manager::Choco.command(what.kind(), name).ok_or(Refusal::Invalid)?;
+    let file = folder.join("choco.exe");
+    if !file.is_file() {
+        return Err(Refusal::NotMine(Because::NoChoco));
+    }
+    // Only looked at and let go again: it swaps this file itself when it is updated.
+    trust::hold(&file).map_err(|_| Refusal::NotMine(Because::File))?;
+    parts_are_safe(folder)?;
+    Ok(call(&file, &command.arguments))
+}
+
+/// Everything it takes scripts or programs from. The rest, like its logs, it only writes.
+pub fn parts_are_safe(folder: &Path) -> Result<(), Refusal> {
+    for part in ["bin", "config", "extensions", "helpers", "hooks", "lib", "redirects", "tools"] {
+        let part = folder.join(part);
+        if part.exists() {
+            trust::hold_folder(&part).map_err(|_| Refusal::NotMine(Because::File))?;
+        }
+    }
+    Ok(())
+}
+
 /// The account can tell winget where to put programs, and that could be a folder of its own.
 /// Afterwards nobody can change the file until winget is done.
 fn winget_settings() -> Result<Option<File>, Refusal> {
@@ -237,6 +277,10 @@ pub fn winget_removal(product: &str) -> String {
 /// Always for the whole PC. Without it winget would also take what the account has registered for
 /// itself, and run its command. Nobody sees the window, so it must never ask there.
 pub fn winget_line(kind: RunKind, id: &str) -> Option<String> {
+    // Apps of the Store have an id of their own, and they belong to the account.
+    if !is_id(id) {
+        return None;
+    }
     let package =
         Package { id: id.into(), name: String::new(), from: None, to: None, scope: Scope::Machine, location: None, shown: false };
     arguments(kind, &package, true)

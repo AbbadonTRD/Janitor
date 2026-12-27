@@ -174,3 +174,27 @@ fn progress_is_seen_out_of_sight_and_ending_leaves_nothing_behind() {
     println!("winget still running: {left:?}");
     assert!(left.is_empty());
 }
+
+/// Changes this account, so only on a PC that is thrown away afterwards. Needs Claude Code, Git and Node.js.
+#[test]
+#[ignore = "installs every skill for this account"]
+fn every_skill_arrives() {
+    use janitor_packages::extras::{Places, all};
+    let folder = tempfile::tempdir().unwrap();
+    let mut missing = vec![];
+    for skill in all().iter().filter(|e| e.id.starts_with("skill:") && e.comes()) {
+        let there = || skill.is_there(&Places::system().unwrap(), std::iter::empty());
+        assert!(!there(), "{} is here already", skill.id);
+        let start = std::time::Instant::now();
+        let mut job = skill.start(Places::system().unwrap(), folder.path().join(skill.id.replace(':', "-")), there).unwrap();
+        while job.exit_code().is_none() && job.look().running && start.elapsed().as_secs() < 400 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        println!("{}: {:?} after {:?}, there: {}", skill.id, job.exit_code(), start.elapsed(), there());
+        if job.exit_code() != Some(0) || !there() {
+            job.end();
+            missing.push(&skill.id);
+        }
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}

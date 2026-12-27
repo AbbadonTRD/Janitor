@@ -7,7 +7,13 @@ licenses/BulkCrapUninstaller-LICENSE.txt and
 licenses/BulkCrapUninstaller-NOTICE.txt.
 
 packages/src/codes.rs follows UniGetUI by Marti Climent, licensed under the
-MIT License. Its license is in licenses/UniGetUI-LICENSE.txt.
+MIT License. Its license is in licenses/UniGetUI-LICENSE.txt. The lists of
+apps that packages/src/list.rs reads and writes have the format of UniGetUI,
+and one package in its tests comes from the tests of UniGetUI.
+
+rules/scoop-install.ps1 is the installer of Scoop, unchanged, from
+https://github.com/ScoopInstaller/Install. It is in the public domain (The
+Unlicense), as its first lines say.
 
 The work of others that is built into the finished program is listed in
 licenses/THIRD-PARTY-NOTICES.txt.

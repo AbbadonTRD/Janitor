@@ -5,6 +5,10 @@
   position: absolute;
   inset: 0;
 }
+/* The groups end on the same line as the search above them. */
+.market .filters {
+  padding-right: var(--edge);
+}
 .market .rows {
   padding-inline: var(--edge);
 }
@@ -52,6 +56,20 @@
   .sets {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+/* The skills are one collection over the whole width, so that nothing next to it stays empty. */
+.sets.one {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 12px;
+}
+.sets.one .marks {
+  flex-wrap: wrap;
+  height: auto;
+}
+.link.each {
+  display: block;
+  margin: 4px 0 8px;
+  font-size: 13px;
 }
 /* Thousands of them. What is out of sight costs nothing. */
 .long > li {
@@ -280,4 +298,14 @@ dd {
   overflow-wrap: anywhere;
   user-select: text;
   cursor: text;
+}
+
+/* The same app from several places */
+.from {
+  display: grid;
+  gap: 10px;
+}
+.from h3 {
+  margin: 0;
+  font: 600 16px/1.3 var(--font-large);
 }

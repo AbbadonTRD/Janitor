@@ -81,3 +81,11 @@ test('the bar knows which part of it belongs to the app that has its turn', () =
   expect(turn(sampleRun({ kind: 'install', items: four.slice(0, 1), current: 0 }))).toBeNull();
   expect(turn(sampleRun({ kind: 'update', items: four, current: null }))).toBeNull();
 });
+
+test('removing a package has no backup, so it begins at the start', () => {
+  const pace = new Pace();
+  const run = sampleRun({ kind: 'uninstall', live: { step: 'installing', doneKb: 0, totalKb: 0 } });
+  expect(pace.look(run, 0)).toEqual({ share: 0, sure: 0 });
+  expect(pace.look(run, 12_000).share).toBeCloseTo(0.225);
+  expect(turn(run)).toEqual({ from: 0, to: 0.5 });
+});

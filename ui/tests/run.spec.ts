@@ -99,3 +99,14 @@ test('a download without numbers yet is called one, and the time shows that it g
   await expect(right(page).locator('.now')).toContainText('Downloading');
   await expect(right(page).locator('.now')).toContainText(/0:0\d/, { timeout: 9000 });
 });
+
+test('a file that is gone leads to the page of the maker, and trying again is no way out', async ({ page }) => {
+  await open(page, { settings: { language: 'en' }, about: { text: null, license: null, homepage: 'https://example.com' } });
+  await send(page, 'run', sampleRun({ kind: 'install', phase: 'done', current: null, items: [runItem('Alpha', { id: 'A.Alpha', state: 'failed', note: 'fileGone' }), runItem('MAME', { id: 'M.MAME', state: 'done', note: 'inFolder:C:\\Apps\\MAME' })] }));
+  await expect(right(page)).toContainText('The maker no longer has this file at the address winget knows.');
+  await expect(right(page)).toContainText('It is in C:\\Apps\\MAME.');
+  await expect(right(page).getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await right(page).getByRole('button', { name: "Maker's page" }).click();
+  await expect.poll(() => given(page, 'openHomepage')).toEqual(['A.Alpha']);
+  expect(await given(page, 'about')).toEqual(['A.Alpha']);
+});

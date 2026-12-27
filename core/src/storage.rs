@@ -6,6 +6,7 @@ use crate::Error;
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -141,6 +142,8 @@ pub struct Settings {
     pub install_help: bool,
     /// `None`: off.
     pub ai: Option<AiChoice>,
+    /// Package managers that somebody switched on or off. All others are as Janitor thinks best.
+    pub managers: BTreeMap<String, bool>,
 }
 
 impl Default for Settings {
@@ -160,11 +163,16 @@ impl Default for Settings {
             intro_seen: false,
             install_help: true,
             ai: None,
+            managers: BTreeMap::new(),
         }
     }
 }
 
 pub(crate) const LANGUAGES: [&str; 4] = ["de", "en", "fr", "it"];
+/// Those with a switch. winget has none, Janitor does not work without it.
+pub const MANAGERS: [&str; 15] = [
+    "store", "scoop", "choco", "npm", "pnpm", "bun", "pip", "uv", "dotnet", "cargo", "powershell", "vcpkg", "brew", "snap", "apt",
+];
 const COLORS: [&str; 10] =
     ["night", "green", "indigo", "blue", "teal", "amber", "coral", "magenta", "graphite", "custom"];
 
@@ -203,6 +211,9 @@ impl Settings {
                 self.ai = read(value, |a: &Option<AiChoice>| {
                     a.as_ref().and_then(|a| a.model.as_deref()).is_none_or(is_model)
                 })?;
+            }
+            "managers" => {
+                self.managers = read(value, |m: &BTreeMap<String, bool>| m.keys().all(|k| MANAGERS.contains(&k.as_str())))?;
             }
             "keepBackups" => {
                 self.keep_backups = read(value, |d: &Option<u32>| matches!(d, None | Some(30 | 90)))?;

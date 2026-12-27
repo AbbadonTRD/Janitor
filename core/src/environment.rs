@@ -1,9 +1,10 @@
 //! What this PC and this account look like.
 
 use std::path::PathBuf;
-use windows::core::PWSTR;
+use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Globalization::{GetUserDefaultLocaleName, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
-use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
+use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_LocalAppData, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
 /// Folder for the database and the WebView profile. `JANITOR_DATA` replaces it in tests.
 pub fn data_dir() -> PathBuf {
@@ -21,6 +22,22 @@ pub fn winget() -> Option<String> {
     let file = format!(r"{}\Microsoft\WindowsApps\winget.exe", known_folder(&FOLDERID_LocalAppData)?);
     // It is a link that only Windows can follow, so `exists` would say no.
     std::fs::symlink_metadata(&file).is_ok().then_some(file)
+}
+
+/// The documents of this account, wherever it keeps them. OneDrive often moves them.
+pub fn documents() -> Option<PathBuf> {
+    known_folder(&FOLDERID_Documents).map(PathBuf::from)
+}
+
+/// Puts the values in for names such as `%USERPROFILE%`.
+pub fn expand(text: &str) -> String {
+    let source = HSTRING::from(text);
+    // SAFETY: the first call returns the length, the second fills a buffer of that length.
+    unsafe {
+        let mut buffer = vec![0u16; ExpandEnvironmentStringsW(&source, None) as usize];
+        ExpandEnvironmentStringsW(&source, Some(&mut buffer));
+        first_text(&buffer)
+    }
 }
 
 pub(crate) fn known_folder(id: &windows::core::GUID) -> Option<String> {

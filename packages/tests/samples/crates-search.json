@@ -1,0 +1,57 @@
+{
+ "crates": [
+  {
+   "id": "hexyl",
+   "name": "hexyl",
+   "updated_at": "2026-02-14T12:56:47.753184Z",
+   "versions": null,
+   "keywords": null,
+   "categories": null,
+   "badges": [],
+   "created_at": "2018-11-06T20:41:45.541143Z",
+   "downloads": 117946,
+   "recent_downloads": 15469,
+   "default_version": "0.17.0",
+   "num_versions": 19,
+   "yanked": false,
+   "max_version": "0.17.0",
+   "newest_version": "0.17.0",
+   "max_stable_version": "0.17.0",
+   "description": "A command-line hex viewer",
+   "homepage": "https://github.com/sharkdp/hexyl",
+   "documentation": null,
+   "repository": "https://github.com/sharkdp/hexyl",
+   "exact_match": true,
+   "trustpub_only": false
+  },
+  {
+   "id": "cargo-lbin",
+   "name": "cargo-lbin",
+   "updated_at": "2026-09-23T13:00:13.273082Z",
+   "versions": null,
+   "keywords": null,
+   "categories": null,
+   "badges": [],
+   "created_at": "2026-08-28T14:05:03.08513Z",
+   "downloads": 550,
+   "recent_downloads": 49,
+   "default_version": "0.20.0",
+   "num_versions": 34,
+   "yanked": false,
+   "max_version": "0.20.0",
+   "newest_version": "0.20.0",
+   "max_stable_version": "0.20.0",
+   "description": "Cargo-powered application manager for crates.io command-line binaries",
+   "homepage": null,
+   "documentation": null,
+   "repository": "https://github.com/sirlucjan/cargo-lbin",
+   "exact_match": false,
+   "trustpub_only": false
+  }
+ ],
+ "meta": {
+  "total": 32,
+  "next_page": "?q=hexyl&per_page=5&seek=W2ZhbHNlLDAuMyw3LDE5NDc2MDNd",
+  "prev_page": null
+ }
+}

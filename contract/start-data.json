@@ -122,6 +122,7 @@
     "introSeen": false,
     "keepBackups": 30,
     "language": null,
+    "managers": {},
     "offUpdates": [],
     "panes": {
       "left": 196,

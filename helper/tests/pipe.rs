@@ -3,7 +3,7 @@
 use janitor_core::model::ProgramId;
 use janitor_core::run::{Live, RestorePoint, Step};
 use janitor_helper::client::Helper;
-use janitor_helper::order::{Keeping, Refusal};
+use janitor_helper::order::{Chore, Keeping, Refusal};
 use janitor_helper::pipe::{connect, is_name, is_program, Listener, Process};
 use janitor_helper::serve::{serve, Life, Work};
 use janitor_helper::trust;
@@ -119,6 +119,9 @@ impl Work for Fake {
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
         self.update(id)
     }
+    fn choco(&self, what: Chore, name: &str) -> Result<Box<dyn Job>, Refusal> {
+        if (what, name) == (Chore::Update, "git") { Ok(Box::new(Running(true))) } else { self.update(name) }
+    }
     fn update(&self, _: &str) -> Result<Box<dyn Job>, Refusal> {
         Err(Refusal::Windows(-2147024891))
     }
@@ -149,6 +152,9 @@ impl Job for Running {
     fn live(&self) -> Option<Live> {
         Some(Live { step: Step::Installing, done_kb: 1, total_kb: 2 })
     }
+    fn said(&self) -> Option<String> {
+        Some("The server is not there".into())
+    }
 }
 
 #[test]
@@ -178,6 +184,15 @@ fn the_app_sees_a_job_as_if_it_were_its_own() {
     assert!(!job.look().running);
     assert_eq!(job.exit_code(), Some(7));
     drop(job);
+    // Only what is over has a reason.
+    let mut job = helper.choco(Chore::Update, "git").unwrap();
+    job.look();
+    assert_eq!(job.said(), None);
+    job.end();
+    job.look();
+    assert_eq!(job.said().as_deref(), Some("The server is not there"));
+    drop(job);
+    assert!(matches!(helper.choco(Chore::Install, "git"), Err(Refusal::Windows(_))));
     // Dropped while it still runs, and the next one starts all the same.
     drop(helper.remove(&id("Mine")).unwrap());
     drop(helper.remove(&id("Mine")).unwrap());

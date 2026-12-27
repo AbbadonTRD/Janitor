@@ -9,6 +9,7 @@ import './styles/list.css';
 import './styles/right.css';
 import './styles/settings.css';
 import './styles/market.css';
+import './styles/managers.css';
 import './styles/intro.css';
 import './styles/report.css';
 

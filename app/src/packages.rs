@@ -2,6 +2,7 @@
 
 use crate::commands::App;
 use crate::helper::{self, Denied, Rights};
+use crate::managers::Others;
 use crate::removal::{now, report, Runs};
 use janitor_core::environment::winget;
 use janitor_core::merge::{scan, Context};
@@ -12,11 +13,13 @@ use janitor_packages::apps::built_in;
 use janitor_packages::catalog::{self, About, Entry, Scope, There, Update};
 use janitor_packages::extras::{self, Extra, Places};
 use janitor_packages::index::{self, Index};
+use janitor_packages::managers::rows::Row;
+use janitor_packages::managers::{self, act, Here};
 use janitor_helper::client::Helper;
 use janitor_helper::free::{free, shared_folder};
-use janitor_helper::order::Refusal;
+use janitor_helper::order::{Chore, Refusal};
 use janitor_helper::place::sweep;
-use janitor_packages::run::{for_helper, new_run, Attempt, Flow, Package, World, REFRESH};
+use janitor_packages::run::{for_helper, new_run, own_folder, Attempt, Flow, Package, World, REFRESH};
 use janitor_removal::flow::{Job, Timing};
 use janitor_removal::holders::{folders, holders};
 use janitor_removal::preview::open_programs;
@@ -24,7 +27,7 @@ use janitor_removal::process::StartError;
 use janitor_packages::window::Window;
 use serde::Serialize;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -36,7 +39,7 @@ pub struct Known {
     updates: Mutex<Vec<Update>>,
     apps: Mutex<Vec<Entry>>,
     /// Pages of apps the person looked at. Only these can be opened.
-    pages: Mutex<Vec<(String, String)>>,
+    pages: Mutex<HashMap<String, String>>,
     /// Everything winget has, and the file it came from.
     index: Mutex<Option<(PathBuf, Arc<Index>)>>,
     /// What is installed, as winget sees it.
@@ -63,23 +66,54 @@ impl Known {
         }
     }
 
+    pub fn remember_pages(&self, pages: impl IntoIterator<Item = (String, String)>) {
+        self.pages.lock().unwrap_or_else(PoisonError::into_inner).extend(pages);
+    }
+
+    /// The only program in the list that came with an id of winget that begins like this.
+    pub fn only_program(&self, start: &str, programs: &[Program]) -> Option<ProgramId> {
+        let mut installed = self.installed.lock().unwrap_or_else(PoisonError::into_inner);
+        if installed.is_empty() {
+            *installed = catalog::installed().unwrap_or_default();
+        }
+        only_program(&installed, start, programs)
+    }
+
+    /// The id as winget writes it and the name, by id in small letters. Only for those it still has.
+    pub fn names_of<'a>(&self, ids: impl Iterator<Item = &'a str>) -> HashMap<String, (String, String)> {
+        let ids: HashSet<String> = ids.map(str::to_lowercase).collect();
+        if let Ok(index) = self.index() {
+            let all = index.part(0, index.len()).iter().map(|a| (a.id.to_lowercase(), a));
+            return all.filter(|(id, _)| ids.contains(id)).map(|(id, a)| (id, (a.id.clone(), a.name.clone()))).collect();
+        }
+        let found = catalog::entries(ids.iter().map(String::as_str)).unwrap_or_default();
+        found.into_iter().map(|e| (e.id.to_lowercase(), (e.id, e.name))).collect()
+    }
+
     /// The entry of an app in the program list.
-    fn entry_of(&self, id: &str, programs: &[Program]) -> Option<ProgramId> {
+    pub fn entry_of(&self, id: &str, programs: &[Program]) -> Option<ProgramId> {
         let installed = self.installed.lock().unwrap_or_else(PoisonError::into_inner);
         entry_of(&installed.get(&id.to_lowercase())?.keys, programs).map(|p| p.id.clone())
     }
+}
+
+/// With two versions of Python on the PC nobody can say which one is meant.
+fn only_program(installed: &HashMap<String, There>, start: &str, programs: &[Program]) -> Option<ProgramId> {
+    let mut found = installed.iter().filter(|(id, _)| id.starts_with(start));
+    let (Some((_, there)), None) = (found.next(), found.next()) else { return None };
+    entry_of(&there.keys, programs).map(|p| p.id.clone())
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShownUpdate {
     #[serde(flatten)]
-    update: Update,
-    running: Vec<String>,
+    pub update: Update,
+    pub running: Vec<String>,
     /// It goes through the helper, so one question at the start is enough for all of these.
-    asks_once: bool,
+    pub asks_once: bool,
     /// The entry in the program list, for its picture.
-    program: Option<ProgramId>,
+    pub program: Option<ProgramId>,
 }
 
 #[tauri::command(async)]
@@ -133,28 +167,30 @@ pub fn catalog_at_once(app: State<App>, known: State<Known>, rights: State<Right
 #[serde(rename_all = "camelCase")]
 pub struct ShownEntry {
     #[serde(flatten)]
-    entry: Entry,
+    pub entry: Entry,
     /// As with the updates.
     asks_once: bool,
     /// What winget does not have.
-    extra: Option<ShownExtra>,
+    pub extra: Option<ShownExtra>,
     /// Its entry in the program list, for the picture of an app Janitor has no logo of.
-    program: Option<ProgramId>,
+    pub program: Option<ProgramId>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShownExtra {
     page: String,
     /// Otherwise only its page is left.
     can: bool,
+    /// Ids in winget of what is missing for it. Janitor can bring them.
+    needs: Vec<&'static str>,
     /// Its installer shows a window and wants to be clicked through.
     window: bool,
     commands: Vec<String>,
 }
 
 /// The apps and skills that do not come through winget.
-fn with_extras(mut apps: Vec<ShownEntry>, programs: &[Program]) -> Vec<ShownEntry> {
+pub fn with_extras(mut apps: Vec<ShownEntry>, programs: &[Program]) -> Vec<ShownEntry> {
     let places = Places::system();
     apps.extend(extras::all().iter().map(|e| ShownEntry {
         entry: Entry {
@@ -167,7 +203,13 @@ fn with_extras(mut apps: Vec<ShownEntry>, programs: &[Program]) -> Vec<ShownEntr
             scope: Some(Scope::User),
         },
         asks_once: false,
-        extra: Some(ShownExtra { page: e.page.clone(), can: places.as_ref().is_some_and(|p| e.can(p)), window: e.is_shown(), commands: e.commands() }),
+        extra: Some(ShownExtra {
+            page: e.page.clone(),
+            can: places.as_ref().is_some_and(|p| e.can(p)),
+            needs: places.as_ref().map(|p| e.needs(p)).unwrap_or_default(),
+            window: e.is_shown(),
+            commands: e.commands(),
+        }),
         program: None,
     }));
     apps
@@ -191,7 +233,7 @@ fn is_there(e: &Extra) -> bool {
     Places::system().is_some_and(|p| e.is_there(&p, programs.iter().map(|p| p.name.as_str())))
 }
 
-fn offer(apps: Vec<Entry>, rights: &Rights) -> Vec<ShownEntry> {
+pub fn offer(apps: Vec<Entry>, rights: &Rights) -> Vec<ShownEntry> {
     let usable = rights.usable();
     apps.into_iter().map(|entry| ShownEntry { asks_once: usable && for_helper(&new(&entry)), entry, extra: None, program: None }).collect()
 }
@@ -296,69 +338,90 @@ pub fn about(known: State<Known>, id: String) -> Result<Option<About>, String> {
     if extras::find(&id).is_some() {
         return Ok(None);
     }
-    let about = catalog::about(&id).map_err(|e| e.to_string())?;
-    if let Some(page) = about.as_ref().and_then(|a| a.homepage.clone()) {
-        let mut pages = known.pages.lock().unwrap_or_else(PoisonError::into_inner);
-        pages.retain(|(old, _)| *old != id);
-        pages.push((id, page));
+    if managers::Manager::of(&id).is_some_and(|(m, _)| m != managers::Manager::Store) {
+        return Ok(None);
     }
+    let about = catalog::about(&id).map_err(|e| e.to_string())?;
+    known.remember_pages(about.as_ref().and_then(|a| Some((id, a.homepage.clone()?))));
     Ok(about)
 }
 
 #[tauri::command(async)]
 pub fn open_homepage(known: State<Known>, id: String) -> Result<(), String> {
     let pages = known.pages.lock().unwrap_or_else(PoisonError::into_inner);
-    let page = match extras::find(&id) {
-        Some(extra) => &extra.page,
-        None => &pages.iter().find(|(own, _)| *own == id).ok_or("unknown")?.1,
+    let page = match (extras::find(&id), Row::by_key(&id)) {
+        (Some(extra), _) => extra.page.as_str(),
+        (_, Some(manager)) => manager.page,
+        _ => pages.get(&id).ok_or("unknown")?,
     };
     std::process::Command::new("explorer.exe").arg(page).spawn().map(drop).map_err(|e| e.to_string())
 }
 
-fn remember(known: &Known, apps: &[Entry]) {
+pub fn remember(known: &Known, apps: &[Entry]) {
     let mut all = known.apps.lock().unwrap_or_else(PoisonError::into_inner);
     all.retain(|old| !apps.iter().any(|new| new.id == old.id));
     all.extend_from_slice(apps);
 }
 
 #[tauri::command(async)]
-pub fn start_update(handle: AppHandle, known: State<Known>, ids: Vec<String>, shown: bool) -> Result<(), String> {
+pub fn start_update(handle: AppHandle, known: State<Known>, others: State<Others>, ids: Vec<String>, shown: bool) -> Result<(), String> {
     let mut all = known.updates.lock().unwrap_or_else(PoisonError::into_inner);
     // Tried again right after Janitor was opened: the updates have not been read yet.
-    if ids.iter().any(|id| !all.iter().any(|u| u.id == *id)) {
+    if ids.iter().any(|id| managers::Manager::of(id).is_none() && !all.iter().any(|u| u.id == *id)) {
         *all = catalog::updates().map_err(|e| e.to_string())?;
     }
-    let chosen = ids.iter().filter_map(|id| all.iter().find(|u| u.id == *id)).map(|u| Package { shown, ..package(u) }).collect();
+    let of_winget: HashMap<String, Package> = all.iter().map(|u| (u.id.clone(), Package { shown, ..package(u) })).collect();
+    // The others can take minutes, and the page with the updates waits for this lock.
     drop(all);
+    others.catch_up(&ids.iter().filter_map(|id| managers::Manager::of(id)).collect::<Vec<_>>());
+    let one = |id: &String| match managers::Manager::of(id) {
+        Some((manager, name)) => others.to_renew(manager, name),
+        None => of_winget.get(id).cloned(),
+    };
+    let chosen = ids.iter().filter_map(one).collect();
     start(handle, RunKind::Update, chosen)
 }
 
 #[tauri::command(async)]
-pub fn start_install(handle: AppHandle, known: State<Known>, ids: Vec<String>, shown: bool) -> Result<(), String> {
+pub fn start_install(
+    handle: AppHandle, app: State<App>, known: State<Known>, others: State<Others>, ids: Vec<String>, shown: bool,
+) -> Result<(), String> {
     // Clicked before winget had answered, or tried again after Janitor was opened. Until then it is not known
     // whether the helper can do it.
     let is_known = |id: &&str| known.apps.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|e| e.id == **id && e.scope.is_some());
-    let missing: Vec<&str> = ids.iter().map(String::as_str).filter(|id| extras::find(id).is_none() && !is_known(id)).collect();
+    let elsewhere = |id: &str| extras::find(id).is_some() || managers::Manager::of(id).is_some();
+    let missing: Vec<&str> = ids.iter().map(String::as_str).filter(|id| !elsewhere(id) && !is_known(id)).collect();
     if !missing.is_empty() {
         // If winget does not answer, the start itself says what is wrong.
         remember(&known, &catalog::entries(missing).unwrap_or_default());
     }
     let all = known.apps.lock().unwrap_or_else(PoisonError::into_inner);
-    let one = |id: &String| match extras::find(id) {
-        Some(extra) => Some(package_of(extra, shown)),
-        None => all.iter().find(|e| e.id == *id).map(|e| Package { shown, ..new(e) }),
+    // Tried again from an earlier run.
+    let before: Vec<_> = lock(&app.storage).runs().into_iter().flat_map(|r| r.items).collect();
+    let one = |id: &String| match (extras::find(id), managers::Manager::of(id)) {
+        (Some(extra), _) => Some(package_of(extra, shown)),
+        (_, Some((manager, name))) => {
+            let name_then = before.iter().find(|i| i.id == *id).map(|i| i.name.clone());
+            others.to_install(manager, name).or_else(|| Some(Others::package(manager, name, name_then?)))
+        }
+        _ => all.iter().find(|e| e.id == *id).map(|e| Package { shown, ..new(e) }),
     };
     let chosen = ids.iter().filter_map(one).collect();
     drop(all);
     start(handle, RunKind::Install, chosen)
 }
 
-fn start(handle: AppHandle, kind: RunKind, packages: Vec<Package>) -> Result<(), String> {
+/// Everything else goes past winget, and then it does not have to be there.
+fn needs_winget(id: &str) -> bool {
+    extras::find(id).is_none() && managers::Manager::of(id).is_none_or(|(m, _)| m == managers::Manager::Store)
+}
+
+pub fn start(handle: AppHandle, kind: RunKind, packages: Vec<Package>) -> Result<(), String> {
     if packages.is_empty() {
         return Err("nothing".into());
     }
     let (id, at) = now();
-    let window = open_window(id)?;
+    let window = packages.iter().any(|p| needs_winget(&p.id)).then(|| open_window(id)).transpose()?;
     let run = new_run(id, at, kind, &packages);
     let answers = handle.state::<Runs>().begin(run.clone())?;
     crate::outside::watch(&handle, id);
@@ -376,7 +439,9 @@ fn start(handle: AppHandle, kind: RunKind, packages: Vec<Package>) -> Result<(),
         if let Some(helper) = world.helper.take() {
             helper.end();
         }
-        world.window.finish();
+        if let Some(window) = &world.window {
+            window.finish();
+        }
         handle.state::<Runs>().end(id);
         crate::commands::read_again(&handle);
     });
@@ -407,34 +472,56 @@ pub fn make_room(program: &Program, all: &[Program]) -> bool {
 }
 
 struct Winget {
-    window: Window,
+    /// Only if winget has something to do in this run.
+    window: Option<Window>,
     handle: AppHandle,
     /// Comes at the beginning, or once winget says that it needs these rights.
     helper: RefCell<Option<Helper>>,
 }
 
+fn nowhere() -> StartError {
+    StartError::Windows(std::io::Error::from(std::io::ErrorKind::NotFound).into())
+}
+
+impl Winget {
+    /// The one of this run, or `None` if there is none here.
+    fn with_helper<T>(&self, work: impl FnOnce(&Helper) -> T) -> Result<Option<T>, StartError> {
+        let mut helper = self.helper.borrow_mut();
+        if helper.is_none() {
+            *helper = self.handle.state::<Rights>().open().map_err(|Denied| StartError::Denied)?;
+        }
+        Ok(helper.as_ref().map(work))
+    }
+}
+
 impl World for Winget {
     fn start(&self, attempt: &Attempt) -> Result<Box<dyn Job>, StartError> {
+        match managers::Manager::of(&attempt.package.id) {
+            Some((managers::Manager::Store, _)) | None => {}
+            // Never without the helper: nobody else looks whether its folder is still safe.
+            Some((managers::Manager::Choco, name)) => {
+                let what = Chore::of(attempt.kind).ok_or_else(nowhere)?;
+                let unsafe_now = || StartError::Windows(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+                return match self.with_helper(|h| h.choco(what, name))? {
+                    None | Some(Err(Refusal::NotMine(_))) => Err(unsafe_now()),
+                    Some(result) => result.map_err(StartError::from),
+                };
+            }
+            Some((manager, name)) => return act::start(attempt.kind, manager, name),
+        }
         if let Some(extra) = extras::find(&attempt.package.id) {
-            let nowhere = || StartError::Windows(std::io::Error::from(std::io::ErrorKind::NotFound).into());
             let moment = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
             let folder = std::env::temp_dir().join(format!("janitor-get-{}-{moment:x}", std::process::id()));
             return extra.start(Places::system().ok_or_else(nowhere)?, folder, move || is_there(extra));
         }
         if attempt.administrator {
-            let mut helper = self.helper.borrow_mut();
-            if helper.is_none() {
-                *helper = self.handle.state::<Rights>().open().map_err(|Denied| StartError::Denied)?;
-            }
-            if let Some(helper) = &*helper {
-                let id = &attempt.package.id;
-                match if attempt.kind == RunKind::Install { helper.install(id) } else { helper.update(id) } {
-                    Err(Refusal::NotMine(_)) => {}
-                    result => return result.map_err(StartError::from),
-                }
+            let id = &attempt.package.id;
+            match self.with_helper(|h| if attempt.kind == RunKind::Install { h.install(id) } else { h.update(id) })? {
+                None | Some(Err(Refusal::NotMine(_))) => {}
+                Some(result) => return result.map_err(StartError::from),
             }
         }
-        self.window.start(attempt.arguments)
+        self.window.as_ref().ok_or_else(nowhere)?.start(attempt.arguments)
     }
 
     fn has_helper(&self) -> bool {
@@ -466,18 +553,56 @@ impl World for Winget {
         !scan(&Context::system()).programs.iter().any(same) && matches!(self.look(&package.id), Ok((None, _)))
     }
 
+    fn folder(&self, kind: RunKind, package: &Package) -> Option<PathBuf> {
+        match kind {
+            // Anywhere else there would be two of them afterwards.
+            RunKind::Update => self.program(package).1?.location.map(PathBuf::from),
+            _ => own_folder(&package.name, package.scope),
+        }
+    }
+
     fn refresh(&self) -> Option<Box<dyn Job>> {
-        self.window.start(REFRESH).ok()
+        self.window.as_ref()?.start(REFRESH).ok()
     }
 
     fn look(&self, id: &str) -> Result<(Option<String>, Option<String>), String> {
         if let Some(extra) = extras::find(id) {
             return Ok((is_there(extra).then(String::new), None));
         }
+        if let Some((manager, name)) = managers::Manager::of(id).filter(|(m, _)| *m != managers::Manager::Store) {
+            return managers::look(manager, name, &Here).map(|there| (there, None)).map_err(|t| t.note());
+        }
         catalog::look(id).map_err(|e| e.to_string())
     }
 
     fn everything(&self) -> Vec<(String, String)> {
         scan(&Context::system()).programs.into_iter().map(|p| (p.id.to_string(), p.name)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_winget_and_the_store_need_winget() {
+        assert!(needs_winget("Git.Git") && needs_winget("store:9NBLGGH4NNS1"));
+        assert!(!needs_winget("npm:cowsay") && !needs_winget("choco:git") && !needs_winget("scoop:scoop"));
+    }
+
+    #[test]
+    fn a_program_is_only_named_if_there_is_no_doubt() {
+        let there = |key: &str| There { version: "1".into(), keys: vec![key.into()] };
+        let node = serde_json::json!({
+            "id": "hklm64:{N}", "name": "Node.js", "version": null, "publisher": null, "sizeKb": null,
+            "sizeMeasured": false, "installed": null, "location": null, "command": null,
+            "quietCommand": null, "iconSource": null, "kind": "msi", "group": "apps", "removal": "silent",
+        });
+        let programs = [serde_json::from_value::<Program>(node).unwrap()];
+        let mut installed = HashMap::from([("openjs.nodejs.lts".to_string(), there("{N}")), ("git.git".into(), there("{G}"))]);
+        assert_eq!(only_program(&installed, "openjs.nodejs", &programs), Some(programs[0].id.clone()));
+        assert_eq!(only_program(&installed, "git.git", &programs), None);
+        installed.insert("openjs.nodejs.24".into(), there("{M}"));
+        assert_eq!(only_program(&installed, "openjs.nodejs", &programs), None);
     }
 }

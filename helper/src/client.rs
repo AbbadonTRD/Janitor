@@ -1,6 +1,6 @@
 //! The side of the app. What the helper started looks like any other job from here.
 
-use crate::order::{read, write, Answer, Keeping, Order, Refusal};
+use crate::order::{read, write, Answer, Chore, Keeping, Order, Refusal};
 use crate::pipe::Listener;
 use crate::work::window;
 use janitor_core::environment::data_dir;
@@ -135,6 +135,10 @@ impl Helper {
         self.start(&Order::Install { id: id.into() })
     }
 
+    pub fn choco(&self, what: Chore, name: &str) -> Result<Box<dyn Job>, Refusal> {
+        self.start(&Order::Choco { what, name: name.into() })
+    }
+
     /// Makes room for the installer of a program of the whole PC. True if something was in the way and is not any more.
     pub fn free(&self, id: &ProgramId) -> bool {
         matches!(self.tell(&Order::Free { id: id.to_string() }), Ok(Answer::Freed { yes: true }))
@@ -171,7 +175,7 @@ impl Helper {
 
     fn start(&self, order: &Order) -> Result<Box<dyn Job>, Refusal> {
         self.tell(order)?;
-        Ok(Box::new(Remote { helper: self.clone(), code: None, live: None }))
+        Ok(Box::new(Remote { helper: self.clone(), code: None, live: None, said: None }))
     }
 }
 
@@ -180,6 +184,7 @@ struct Remote {
     helper: Helper,
     code: Option<u32>,
     live: Option<Live>,
+    said: Option<String>,
 }
 
 impl Drop for Remote {
@@ -229,12 +234,12 @@ impl Administrator for Helper {
 impl Job for Remote {
     fn look(&mut self) -> Look {
         match self.helper.ask(&Order::Look) {
-            Ok(Answer::Look { running, idle_ms, window, code, live }) => {
-                (self.code, self.live) = (code, live);
+            Ok(Answer::Look { running, idle_ms, window, code, live, said }) => {
+                (self.code, self.live, self.said) = (code, live, said);
                 Look { running, idle: Duration::from_millis(idle_ms), window }
             }
             _ => {
-                (self.code, self.live) = (Some(LOST), None);
+                (self.code, self.live, self.said) = (Some(LOST), None, None);
                 Look { running: false, idle: Duration::ZERO, window: false }
             }
         }
@@ -258,5 +263,9 @@ impl Job for Remote {
 
     fn live(&self) -> Option<Live> {
         self.live
+    }
+
+    fn said(&self) -> Option<String> {
+        self.said.clone()
     }
 }

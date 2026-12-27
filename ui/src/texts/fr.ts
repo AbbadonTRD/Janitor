@@ -1,10 +1,12 @@
 import type { Texts } from './index.svelte.ts';
 import { leftoversFr } from './leftovers.ts';
+import { managersFr } from './managers.ts';
 import { marketFr } from './market.ts';
 
 export const fr = {
   ...marketFr,
   ...leftoversFr,
+  ...managersFr,
   settings: 'Paramètres',
   all: 'Programmes',
   games: 'Jeux',
@@ -243,7 +245,6 @@ export const fr = {
   catalogFailed: "Les apps n'ont pas pu être lues.",
   searchingAll: 'Recherche de « {x} » dans tout le catalogue.',
   searchFailed: 'Le catalogue ne répond pas.',
-  searchAll: 'Chercher dans tout le catalogue',
   wholeCatalog: 'De tout le catalogue',
   groupBrowsers: 'Navigateurs',
   groupCommunication: 'Communication',
@@ -253,7 +254,6 @@ export const fr = {
   groupTools: 'Outils',
   groupCode: 'Programmation',
   appsSelected: { one: '{n} app sélectionnée', other: '{n} apps sélectionnées' },
-  installHint: 'Clique sur ce que tu veux. Tout passe par winget, le service de paquets de Microsoft.',
   installSome: { one: 'Installer {n} app', other: 'Installer {n} apps' },
   terms: 'En installant, tu acceptes les conditions des éditeurs.',
 
@@ -328,10 +328,13 @@ export const fr = {
   noteRefuses: "Il ne s'installe pas avec des droits d'administrateur.",
   noteCancelled: 'Tu as fermé la fenêtre ou annulé.',
   noteOffline: "Le téléchargement n'a pas abouti. Vérifie ta connexion à Internet ou réessaie plus tard.",
+  noteFileGone: "L'éditeur n'a plus ce fichier à l'adresse que winget connaît. Il y en a peut-être un nouveau sur son site.",
+  noteInFolder: 'Il se trouve dans {x}.',
+  makerPage: "Site de l'éditeur",
   noteRestartFirst: "Windows doit d'abord redémarrer.",
   noteNotChecked: "Janitor n'a pas pu vérifier le résultat.",
   noteWinget: "winget s'est arrêté sans donner de raison que Janitor connaît. Code {x}.",
-  noteStillOld: "Winget a tourné, mais rien n'a changé.",
+  noteStillOld: "Tout a tourné, mais rien n'a changé.",
   noteOpen: 'Il est encore ouvert. Une fois fermé, la mise à jour pourra passer.',
   noteReopened: "Janitor l'a fermé, mais il tourne de nouveau. Son programme d'installation aidera peut-être.",
   noteOldGone: "L'ancienne version n'est plus là, et la nouvelle n'a pas pu être installée.",

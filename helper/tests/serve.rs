@@ -2,7 +2,7 @@
 
 use janitor_core::model::ProgramId;
 use janitor_core::run::RestorePoint;
-use janitor_helper::order::{read, write, Answer, Keeping, Order, Refusal};
+use janitor_helper::order::{read, write, Answer, Chore, Keeping, Order, Refusal};
 use janitor_helper::serve::{serve, Life, Work};
 use janitor_removal::flow::Job;
 use janitor_removal::process::Look;
@@ -43,6 +43,10 @@ impl Work for Seen {
     }
     fn install(&self, id: &str) -> Result<Box<dyn Job>, Refusal> {
         self.0.borrow_mut().push(format!("install {id}"));
+        Ok(Box::new(Busy))
+    }
+    fn choco(&self, what: Chore, name: &str) -> Result<Box<dyn Job>, Refusal> {
+        self.0.borrow_mut().push(format!("{what:?} {name}"));
         Ok(Box::new(Busy))
     }
     fn free(&self, id: &ProgramId) -> bool {
@@ -113,7 +117,7 @@ fn install(id: &str) -> Order {
 fn does_what_it_knows() {
     let (answers, seen) =
         talk(&long(), orders(&[Order::Begin, remove("hklm64:{A}"), Order::Look, Order::Show, Order::Stop, Order::End]));
-    assert!(matches!(answers[2], Answer::Look { running: true, idle_ms: 3000, window: true, code: None, live: None }));
+    assert!(matches!(answers[2], Answer::Look { running: true, idle_ms: 3000, window: true, code: None, live: None, said: None }));
     assert_eq!(answers.len(), 6);
     assert!(!answers.iter().any(|a| matches!(a, Answer::Refused { .. })));
     assert_eq!(seen, ["hklm64:{A}"]);
@@ -136,11 +140,35 @@ fn wrong_ids_never_reach_the_work() {
         assert!(answers[1..].iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Invalid })), "{id}");
         assert!(answers.len() == 3 && seen.is_empty(), "{id}");
     }
-    for id in ["", "--all", "A B", "A\"B", "A&B", "A/B", r"C:\a.exe"] {
+    for id in ["", "--all", "A B", "A\"B", "A|B", "A/B", r"C:\a.exe", "store:9NBLGGH4NNS1", "npm:cowsay"] {
         let (answers, seen) = talk(&long(), orders(&[Order::Begin, update(id), install(id)]));
         assert!(answers[1..].iter().all(|a| matches!(a, Answer::Refused { why: Refusal::Invalid })), "{id}");
         assert!(answers.len() == 3 && seen.is_empty(), "{id}");
     }
+}
+
+/// Its packages are scripts that run with all rights, so nothing but a plain name gets through.
+#[test]
+fn chocolatey_takes_the_name_of_a_package_and_nothing_else() {
+    let choco = |what: Chore, name: &str| Order::Choco { what, name: name.into() };
+    for (what, seen) in [(Chore::Install, "Install 7zip.install"), (Chore::Update, "Update 7zip.install"), (Chore::Remove, "Remove 7zip.install")] {
+        assert_eq!(talk(&long(), orders(&[Order::Begin, choco(what, "7zip.install")])).1, [seen]);
+    }
+    let bad = [
+        "", "-y", "--source=x", "a b", "a&calc", "a%PATH%", "a\"b", "a;b", r"..\x", r"C:\x.nupkg", "x.nupkg", "packages.config", "all",
+        "https://x.y/z", "choco:git",
+    ];
+    for name in bad {
+        for what in [Chore::Install, Chore::Update, Chore::Remove] {
+            let (answers, seen) = talk(&long(), orders(&[Order::Begin, choco(what, name)]));
+            assert!(matches!(answers[1], Answer::Refused { why: Refusal::Invalid }) && seen.is_empty(), "{what:?} {name}");
+        }
+    }
+    // Nobody could take its packages away any more afterwards.
+    let (answers, seen) = talk(&long(), orders(&[Order::Begin, choco(Chore::Remove, "Chocolatey")]));
+    assert!(matches!(answers[1], Answer::Refused { why: Refusal::Invalid }) && seen.is_empty());
+    let (answers, _) = talk(&long(), orders(&[choco(Chore::Install, "git"), Order::Begin, remove("hklm64:B"), choco(Chore::Install, "git")]));
+    assert!(matches!(answers[0], Answer::Refused { why: Refusal::Late }) && matches!(answers[3], Answer::Refused { why: Refusal::Busy }));
 }
 
 /// It only gets to know which program. Where that lies and what is loaded it finds out itself.
@@ -274,6 +302,8 @@ fn anything_else_ends_the_connection() {
         framed(r#"{"order":"install","id":"Git.Git","override":"/x"}"#),
         framed(r#"{"order":"keep","backup":5,"what":{"putAway":{"id":"hklm64:A","find":"0123456789abcdef","path":"C:\\x"}}}"#),
         framed(r#"{"order":"free","id":"hklm64:A","path":"C:\\x"}"#),
+        framed(r#"{"order":"choco","what":"install","name":"git","source":"https://x.y"}"#),
+        framed(r#"{"order":"choco","what":"config","name":"git"}"#),
         framed(r#"{"order":"keep","backup":5,"what":{"delete":{"path":"C:\\x"}}}"#),
         framed("nonsense"),
         u32::MAX.to_le_bytes().to_vec(),

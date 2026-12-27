@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { runItem, sampleRun } from '../../tests/samples.ts';
-import type { Guide, PreviewItem, RemovePreview } from '../bridge/types.ts';
+import type { Guide, PreviewItem, RemovePreview, Run } from '../bridge/types.ts';
 import { again, isOver, itemState, needsRemoval, note, progress, screen, showable, steps, stillOpen, tries } from './removal.ts';
 
 const item = (id: string, more: Partial<PreviewItem> = {}): PreviewItem => ({ id, removal: 'silent', settingsKb: null, running: [], asksAgain: false, others: [], blocked: null, ...more });
@@ -222,4 +222,40 @@ test('updates and installs have words of their own', () => {
   expect(note('installer:Riot Client', 'update')).toEqual(['noteInstallerHeld', { x: 'Riot Client' }]);
   // Written down by an older version, which did not know this one yet.
   expect(note('winget:8A150104', 'update')).toEqual(['noteNeedsOther', { x: '' }]);
+});
+
+const packages = (more: Partial<Run>, id = 'npm:cowsay') => sampleRun({ kind: 'uninstall', items: [{ ...runItem('cowsay'), id, removal: null, state: 'running', ...more.items?.[0] }], backup: null, ...(({ items: _, ...rest }) => rest)(more) });
+
+test('what could not be removed is tried again as a removal', () => {
+  const run = packages({ phase: 'done', current: null, items: [runItem('cowsay', { id: 'npm:cowsay', state: 'failed', note: 'said:npm error EPERM' })] });
+  expect(again(run)).toEqual(['npm:cowsay']);
+  expect(tries(run)).toEqual([{ kind: 'uninstall', ids: ['npm:cowsay'] }]);
+  expect(screen(run, join, 'Yes').title).toEqual(['denied']);
+  expect(note('said:npm error EPERM', 'uninstall')).toEqual(['noteSaid', { x: 'npm error EPERM' }]);
+});
+
+test('removing a package asks back before it is cancelled, and starts no winget', () => {
+  const run = packages({});
+  expect(screen(run, join, 'Yes')).toMatchObject({ title: ['removingIt', { x: 'cowsay' }], actions: [{ answer: 'cancel', sure: true }] });
+  expect(progress(run, String).says).toEqual(['liveRemoving']);
+  expect(progress({ ...run, kind: 'install' }, String).says).toEqual(['livePreparing']);
+  expect(progress({ ...run, kind: 'install', items: [runItem('Git', { id: 'Git.Git' })] }, String).says).toEqual(['liveStart']);
+});
+
+test('a package of another manager has no installer to show, an app of the Store does', () => {
+  const failed = (id: string) => showable(sampleRun({ kind: 'install', phase: 'done', items: [runItem('X', { id, state: 'failed', note: 'noEffect' })] }));
+  expect(failed('npm:cowsay')).toEqual([]);
+  expect(failed('store:9NBLGGH4NNS1')).toEqual(['store:9NBLGGH4NNS1']);
+  expect(failed('Git.Git')).toEqual(['Git.Git']);
+});
+
+test('every word of a package manager has a sentence', () => {
+  for (const code of ['tool', 'said:x', 'offline', 'needsHelper', 'slow', 'missing', 'tooBig', 'notAList']) expect(note(code)[0], code).not.toBe('noteUnknown');
+});
+
+test('a file the maker took away is not tried again, and a folder is named', () => {
+  const run = sampleRun({ kind: 'install', phase: 'done', items: [runItem('Alpha', { state: 'failed', note: 'fileGone' })] });
+  expect(again(run)).toEqual([]);
+  expect(note('fileGone', 'install')[0]).toBe('noteFileGone');
+  expect(note('inFolder:C:\\Apps\\MAME', 'install')).toEqual(['noteInFolder', { x: 'C:\\Apps\\MAME' }]);
 });

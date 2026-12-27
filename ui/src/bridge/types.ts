@@ -13,10 +13,11 @@ const SCOPES = ['user', 'machine', 'unknown'] as const;
 export const APP_GROUPS = ['browsers', 'communication', 'media', 'design', 'games', 'office', 'ai', 'code', 'network', 'tools', 'skills'] as const;
 const DEVICES = ['graphics', 'chipset', 'network', 'sound'] as const;
 const DEVICE_STATES = ['current', 'new', 'nothingNewer', 'notFound', 'couldNotCheck', 'askVendor', 'notChecked'] as const;
+const NEEDS = ['linux', 'linker'] as const;
 const OPENS = ['adrenalin', 'amdInstallManager', 'intel', 'nvidia', 'windowsUpdate'] as const;
 const JUNK = ['temp', 'browserCaches', 'updaters', 'crashes', 'shaders', 'bin'] as const;
 const STAGES = ['registry', 'store', 'icons', 'sizes', 'done'] as const;
-const RUN_KINDS = ['remove', 'update', 'install', 'restore'] as const;
+const RUN_KINDS = ['remove', 'update', 'install', 'uninstall', 'restore'] as const;
 const RUN_PHASES = ['consent', 'backup', 'askNoPoint', 'working', 'done', 'denied', 'nothingSaved'] as const;
 const ITEM_STATES = ['waiting', 'running', 'done', 'stillThere', 'skipped', 'failed', 'notSaved', 'restart'] as const;
 const BLOCKED = ['needsSetup', 'driveMissing', 'noCommand', 'itself'] as const;
@@ -117,6 +118,8 @@ export interface Settings {
   installHelp: boolean;
   /** null is off. */
   ai: AiChoice | null;
+  /** Package managers that somebody switched on or off. All others are as Janitor thinks best. */
+  managers: Record<string, boolean>;
 }
 
 export interface IconMessage {
@@ -291,9 +294,71 @@ export interface Extra {
   page: string;
   /** Otherwise this PC lacks something for it, and only its page is left. */
   can: boolean;
+  /** Ids in winget of what is missing for it. Janitor can bring them. */
+  needs: string[];
   /** Its installer shows a window and wants to be clicked through. */
   window: boolean;
   commands: string[];
+}
+
+/** A package manager next to winget, as `app/src/managers.rs` sees it. */
+export interface PackageManager {
+  key: string;
+  /** It is on this PC. */
+  there: boolean;
+  on: boolean;
+  /** How the ids of its packages begin. The two PowerShells are one of them. */
+  parts: string[];
+  /** Ids of what Janitor installs to have it. */
+  gets: string[];
+  commands: string[];
+  /** The folder it goes to, only where that matters. */
+  folder: string | null;
+  /** What this PC lacks to work with it. */
+  needs: (typeof NEEDS)[number] | null;
+}
+
+/** Something a package manager has installed. */
+export interface ManagerPackage {
+  id: string;
+  name: string;
+  version: string;
+  /** Not from its registry, so nobody knows a newer version. */
+  foreign: boolean;
+  /** Not the manager itself, for example. */
+  canGo: boolean;
+}
+
+/** What a package manager found. */
+export interface Hit {
+  id: string;
+  name: string;
+  version: string;
+  text: string;
+  maker: string | null;
+  /** How often it was loaded, where somebody counts that. */
+  loads: number | null;
+  asksOnce: boolean;
+}
+
+/** A list of apps that was saved as a file. */
+export interface SavedList {
+  file: string;
+  apps: number;
+  /** Names of programs that no manager knows. */
+  left: string[];
+  /** Keys of managers that did not answer. */
+  silent: string[];
+  /** Keys of managers that are here but switched off. */
+  off: string[];
+}
+
+export interface OpenedList {
+  apps: CatalogApp[];
+  /** Names of entries that Janitor does not know. */
+  ignored: string[];
+  /** There were commands in the file. Janitor never runs those. */
+  commands: boolean;
 }
 
 /** A part of the whole catalog. */
@@ -458,6 +523,24 @@ export interface Bridge {
   about(id: string): Promise<About | null>;
   /** The page `about` named, or the one of what does not come from winget. */
   openHomepage(id: string): Promise<void>;
+  /** Only looks for files, so it is quick. */
+  managers(): Promise<PackageManager[]>;
+  /** These four reject with a code. The key is the one of the row. */
+  managerPackages(key: string): Promise<ManagerPackage[]>;
+  /** Compares what `managerPackages` has read last. */
+  managerUpdates(key: string): Promise<Update[]>;
+  managerSearch(key: string, query: string): Promise<Hit[]>;
+  /** The program to remove if somebody wants to be rid of it, if there is exactly one. */
+  managerProgram(key: string): Promise<string | null>;
+  /** What Janitor would run. */
+  packageCommand(kind: RunKind, id: string): Promise<string | null>;
+  /** Some packages are only parts for developers. Null if nobody can say it. */
+  packageHasProgram(id: string, version: string): Promise<boolean | null>;
+  startUninstall(ids: string[]): Promise<void>;
+  /** Without ids everything that is installed. Nothing if the person changed their mind. */
+  saveList(ids: string[], name: string): Promise<SavedList | null>;
+  /** `text` is what is in the file. */
+  openList(text: string): Promise<OpenedList>;
   junk(): Promise<Junk[]>;
   /** These three are refused with `busy` during a run. */
   clean(ids: JunkKind[]): Promise<Cleaned>;
@@ -527,6 +610,12 @@ const object = (fields: Record<string, Check>): Check => (v, path) => {
   for (const [key, check] of Object.entries(fields)) check((v as Record<string, unknown>)[key], path ? `${path}.${key}` : key);
 };
 
+/** Any keys, all with a value of one kind. */
+const record = (check: Check): Check => (v, path) => {
+  object({})(v, path);
+  for (const [key, value] of Object.entries(v as object)) check(value, `${path}.${key}`);
+};
+
 const program = object({
   id: text,
   name: text,
@@ -559,6 +648,7 @@ const settings = object({
   installHelp: flag,
   ai: orNull(object({ service: oneOf(AI_SERVICES), model: orNull(text) } satisfies Record<keyof AiChoice, Check>)),
   keepBackups: orNull((v, path) => v === 30 || v === 90 || fail(path)),
+  managers: record(flag),
 } satisfies Record<keyof Settings, Check>);
 
 const startData = object({
@@ -638,10 +728,7 @@ export function checkRun(value: unknown): Run | null {
 
 const reading = object({ stage: oneOf(STAGES), done: number, total: number, milliseconds: number } satisfies Record<keyof Reading, Check>);
 const traits = object({ autostart: list(text), browsers: list(text) } satisfies Record<keyof Traits, Check>);
-const memory: Check = (v, path) => {
-  object({})(v, path);
-  for (const [id, kb] of Object.entries(v as object)) number(kb, `${path}.${id}`);
-};
+const memory = record(number);
 const updates = list(
   object({
     id: text,
@@ -666,10 +753,17 @@ const catalog = list(
     installed: orNull(text),
     scope: orNull(oneOf(SCOPES)),
     asksOnce: flag,
-    extra: orNull(object({ page: text, can: flag, window: flag, commands: list(text) } satisfies Record<keyof Extra, Check>)),
+    extra: orNull(object({ page: text, can: flag, needs: list(text), window: flag, commands: list(text) } satisfies Record<keyof Extra, Check>)),
     program: orNull(text),
   } satisfies Record<keyof CatalogApp, Check>),
 );
+const managers = list(
+  object({ key: text, there: flag, on: flag, parts: list(text), gets: list(text), commands: list(text), folder: orNull(text), needs: orNull(oneOf(NEEDS)) } satisfies Record<keyof PackageManager, Check>),
+);
+const packages = list(object({ id: text, name: text, version: text, foreign: flag, canGo: flag } satisfies Record<keyof ManagerPackage, Check>));
+const hits = list(object({ id: text, name: text, version: text, text, maker: orNull(text), loads: orNull(number), asksOnce: flag } satisfies Record<keyof Hit, Check>));
+const savedList = object({ file: text, apps: number, left: list(text), silent: list(text), off: list(text) } satisfies Record<keyof SavedList, Check>);
+const openedList = object({ apps: catalog, ignored: list(text), commands: flag } satisfies Record<keyof OpenedList, Check>);
 const junk = list(object({ id: oneOf(JUNK), kb: number, files: number, usual: flag, open: list(text) } satisfies Record<keyof Junk, Check>));
 const devices = list(
   object({
@@ -719,6 +813,13 @@ export const checkUpdates = checked<Update[]>(updates, 'updates');
 export const checkCatalog = checked<CatalogApp[]>(catalog, 'catalog');
 export const checkFound = checked<Found>(object({ apps: catalog, total: number } satisfies Record<keyof Found, Check>), 'found');
 export const checkAbout = checked<About | null>(orNull(object({ text: orNull(text), license: orNull(text), homepage: orNull(text) } satisfies Record<keyof About, Check>)), 'about');
+export const checkManagers = checked<PackageManager[]>(managers, 'managers');
+export const checkPackages = checked<ManagerPackage[]>(packages, 'packages');
+export const checkHits = checked<Hit[]>(hits, 'hits');
+export const checkSaved = checked<SavedList | null>(orNull(savedList), 'saved');
+export const checkOpened = checked<OpenedList>(openedList, 'opened');
+export const checkMaybe = checked<string | null>(orNull(text), 'text');
+export const checkYesNo = checked<boolean | null>(orNull(flag), 'flag');
 export const checkModels = checked<string[]>(list(text), 'models');
 export const checkJunk = checked<Junk[]>(junk, 'junk');
 export const checkDeviceList = checked<Device[]>(devices, 'devices');

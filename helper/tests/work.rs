@@ -153,6 +153,31 @@ fn winget_comes_from_the_protected_folder() {
 }
 
 #[test]
+fn chocolatey_only_runs_where_no_normal_account_can_change_it() {
+    use janitor_helper::order::{Because, Chore};
+    use janitor_helper::work::{choco_line, parts_are_safe};
+    let folder = tempfile::tempdir().unwrap();
+    let why = || choco_line(folder.path(), Chore::Install, "git").unwrap_err();
+    assert_eq!(why(), Refusal::NotMine(Because::NoChoco));
+    // This account made the file, so it could also swap it.
+    std::fs::write(folder.path().join("choco.exe"), "x").unwrap();
+    assert_eq!(why(), Refusal::NotMine(Because::File));
+    assert_eq!(choco_line(folder.path(), Chore::Install, "-y").unwrap_err(), Refusal::Invalid);
+    // Chocolatey runs scripts and programs out of these. Whoever made one of them before it came still owns it.
+    for part in ["hooks", "tools", "bin", "lib"] {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(parts_are_safe(folder.path()), Ok(()));
+        std::fs::create_dir(folder.path().join("logs")).unwrap();
+        assert_eq!(parts_are_safe(folder.path()), Ok(()));
+        std::fs::create_dir(folder.path().join(part)).unwrap();
+        assert_eq!(parts_are_safe(folder.path()), Err(Refusal::NotMine(Because::File)), "{part}");
+    }
+    // Windows has a file that nobody can change, in a folder like that. Its name is another one.
+    let line = choco_line(std::path::Path::new(r"C:\Windows\System32"), Chore::Install, "git");
+    assert_eq!(line.unwrap_err(), Refusal::NotMine(Because::NoChoco));
+}
+
+#[test]
 fn winget_stays_with_the_whole_pc_and_never_asks() {
     use janitor_core::run::RunKind;
     use janitor_helper::work::{winget_line, winget_removal};
@@ -161,6 +186,7 @@ fn winget_stays_with_the_whole_pc_and_never_asks() {
         assert!(line.starts_with(&format!("{verb} --id Git.Git --exact --source winget --silent")), "{line}");
         assert!(line.contains("--scope machine") && line.contains("--disable-interactivity"), "{line}");
         assert_eq!(winget_line(kind, "--all"), None);
+        assert_eq!(winget_line(kind, "store:9NBLGGH4NNS1"), None);
     }
     assert_eq!(
         winget_removal("A\" --all \"B"),

@@ -1,10 +1,12 @@
 import type { Texts } from './index.svelte.ts';
 import { leftoversEn } from './leftovers.ts';
+import { managersEn } from './managers.ts';
 import { marketEn } from './market.ts';
 
 export const en = {
   ...marketEn,
   ...leftoversEn,
+  ...managersEn,
   settings: 'Settings',
   all: 'All programs',
   games: 'Games',
@@ -243,7 +245,6 @@ export const en = {
   catalogFailed: 'The apps could not be read.',
   searchingAll: 'Searching the whole catalog for “{x}”.',
   searchFailed: 'The catalog does not answer.',
-  searchAll: 'Search the whole catalog',
   wholeCatalog: 'From the whole catalog',
   groupBrowsers: 'Browsers',
   groupCommunication: 'Communication',
@@ -253,7 +254,6 @@ export const en = {
   groupTools: 'Tools',
   groupCode: 'Programming',
   appsSelected: { one: '{n} app selected', other: '{n} apps selected' },
-  installHint: "Click what you want. Everything comes through winget, Microsoft's package service.",
   installSome: { one: 'Install {n} app', other: 'Install {n} apps' },
   terms: 'By installing you accept the terms of the vendors.',
 
@@ -328,10 +328,13 @@ export const en = {
   noteRefuses: 'It cannot be installed with admin rights.',
   noteCancelled: 'You closed the window or cancelled.',
   noteOffline: 'The download did not get through. Check your internet connection, or try again later.',
+  noteFileGone: 'The maker no longer has this file at the address winget knows. There may be a new one on their page.',
+  noteInFolder: 'It is in {x}.',
+  makerPage: "Maker's page",
   noteRestartFirst: 'Windows needs a restart first.',
   noteNotChecked: 'Janitor could not check whether it worked.',
   noteWinget: 'Winget stopped and gives no reason that Janitor knows. Code {x}.',
-  noteStillOld: 'Winget ran, but nothing has changed.',
+  noteStillOld: 'It ran, but nothing has changed.',
   noteOpen: 'It is still open. Once it is closed, the update can go through.',
   noteReopened: 'Janitor closed it, but it is running again. Its installer may help.',
   noteOldGone: 'The old version is gone, and the new one could not be installed.',

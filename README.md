@@ -7,7 +7,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square" alt="Windows 11">
-  <a href="https://github.com/AbbadonTRD/Janitor/releases"><img src="https://img.shields.io/badge/download-test_version_0.4.0-15233F?style=flat-square" alt="Download the test version 0.4.0"></a>
+  <a href="https://github.com/AbbadonTRD/Janitor/releases"><img src="https://img.shields.io/badge/download-test_version_0.5.0-15233F?style=flat-square" alt="Download the test version 0.5.0"></a>
   <img src="https://img.shields.io/badge/Rust_and_Tauri_2-15233F?style=flat-square" alt="Rust and Tauri 2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-15233F?style=flat-square" alt="Apache License 2.0"></a>
   <img src="https://img.shields.io/badge/English,_Deutsch,_Français,_Italiano-15233F?style=flat-square" alt="English, German, French and Italian">
@@ -21,34 +21,35 @@
   <a href="#leftovers">Leftovers</a> &nbsp;·&nbsp;
   <a href="#updates">Updates</a> &nbsp;·&nbsp;
   <a href="#new-apps">New apps</a> &nbsp;·&nbsp;
+  <a href="#package-managers">Package managers</a> &nbsp;·&nbsp;
   <a href="#one-question-from-windows">Admin rights</a> &nbsp;·&nbsp;
   <a href="#where-it-stands">Status</a> &nbsp;·&nbsp;
   <a href="#something-went-wrong">Report&nbsp;a&nbsp;problem</a> &nbsp;·&nbsp;
   <a href="#build-it-yourself">Build</a>
 </p>
 
-Janitor keeps a Windows PC in order. You see every program, throw out what you no longer need, bring the rest up to date and get new apps.
+Janitor keeps a Windows PC in order. You see every program, throw out what you no longer need, bring the rest up to date and get new apps. winget is always there, and 15 more package managers join in if you want them, from Scoop and Chocolatey to npm, pip and Homebrew.
 
 > [!IMPORTANT]
 > **This is a test version.** Janitor really removes programs. [Where it stands](#where-it-stands) says what has been tried and what has not. The pictures show the real interface. The installed programs, devices and versions in them are invented.
 
 ## Download
 
-Get `Janitor-Setup-0.4.0.exe` from the [releases](https://github.com/AbbadonTRD/Janitor/releases). You need Windows 11, 64 bit, and an account with admin rights. Windows asks for permission once while installing.
+Get `Janitor-Setup-0.5.0.exe` from the [releases](https://github.com/AbbadonTRD/Janitor/releases). You need Windows 11, 64 bit, and an account with admin rights. Windows asks for permission once while installing.
 
-The file is not signed yet, so Windows may warn you about an unknown publisher. The release page shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself).
+The file is not signed yet, so Windows may warn you about an unknown publisher. The release page shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself). What is new in each version is in the [changelog](CHANGELOG.md).
 
 ## What Janitor is
 
 Janitor is one app for a job that used to take three. Each of them gave it an idea:
 
 - [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) removes many programs in one go and finds what they leave behind.
-- [UniGetUI](https://github.com/Devolutions/UniGetUI) keeps installed programs up to date.
+- [UniGetUI](https://github.com/Devolutions/UniGetUI) keeps installed programs up to date, and has many package managers in one window.
 - [winstall](https://winstall.app) is a website where you pick apps from the winget catalog. It gives you a command that installs all of them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/origins-dark.webp">
-  <img src="docs/images/origins-light.webp" width="100%" alt="From Bulk Crap Uninstaller: many programs in one go, entries without an uninstaller, and leftovers, each with a reason. From UniGetUI: all updates in one list, one click for all of them, what you leave out stays out. From winstall: popular apps sorted by purpose, pick several and get them in one go, the whole winget catalog.">
+  <img src="docs/images/origins-light.webp" width="100%" alt="From Bulk Crap Uninstaller: many programs in one go, entries without an uninstaller, and leftovers, each with a reason. From UniGetUI: all updates in one list, one click for all of them, Scoop, npm, pip and many more. From winstall: popular apps sorted by purpose, pick several and get them in one go, the whole winget catalog.">
 </picture>
 
 From winstall Janitor took only the basic idea: a page where you pick apps instead of hunting for installers. The rest happens inside Janitor. There is no command to copy, it installs what you picked and shows how far it is. Afterwards the same apps are in your list, with their updates and with a way to remove them again.
@@ -68,7 +69,7 @@ Removing a program is often a guess. Some go quietly, some open a window and wai
 
 **Did it work?** Janitor checks for itself and does not take the word of the uninstaller. Every program gets its own line. What stayed has a reason you can understand, and all of it is still in the history tomorrow.
 
-Updates and new apps work the same way. You see first how often Windows will ask, and for new apps you can read the exact winget commands before you start.
+Updates and new apps work the same way. You see first how often Windows will ask, and for new apps you can read the exact commands before you start.
 
 ## Removing programs
 
@@ -117,10 +118,10 @@ If you cannot tell what an unclear find is, Janitor can ask your own AI: [Ollama
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/updates-dark.webp">
-  <img src="docs/images/updates-light.webp" width="100%" alt="Nine updates in one list with their current and new version. A bar at the bottom shows the update that is running and how much of it is downloaded.">
+  <img src="docs/images/updates-light.webp" width="100%" alt="Updates from winget, npm, Scoop and uv in one list, each with its source, its current and its new version. A bar at the bottom shows the update that is running and how much of it is downloaded.">
 </picture>
 
-All winget updates are in one list, and one click installs them together. What you untick stays unticked next time. The bar at the bottom shows what is happening right now, also while you do something else in Janitor.
+All updates are in one list, those of winget and those of every package manager you use. Each line says where it comes from, and one click installs them together. What you untick stays unticked next time. Packages of pip have a part of their own and are not ticked, because other packages may need exactly the old version. The bar at the bottom shows what is happening right now, also while you do something else in Janitor.
 
 An update can fail for reasons that have nothing to do with you, so Janitor does not give up at the first one. It loads a download that broke off again, gets a fresh list when the maker has just swapped the file, and makes room when another program has files of the app loaded. If the app itself is still open, one click closes it and tries again. And if an installer takes the old version away and then fails, Janitor installs the new one. A file that is not the one winget promised is never installed. If none of that helps, you read why, and can open the installer itself or let Janitor remove the old version and install the new one.
 
@@ -133,14 +134,44 @@ When something goes wrong, you read the reason in plain words and get a button t
   <img src="docs/images/install-light.webp" width="100%" alt="The page Install apps with six collections, and popular apps in groups below them. The collection Coding with AI is selected, and its five apps stand on the right.">
 </picture>
 
-The page opens with 217 well known apps, sorted into groups, and six collections that pick five apps with one click. These were chosen by hand. The rest is there too: the search and "Whole catalog" cover everything winget has, about 17,700 apps in December 2026.
+The page opens with 217 well known apps, sorted into groups, and six collections that pick five apps with one click. These were chosen by hand. The rest is there too: "Whole catalog" has everything that winget has, about 17,700 apps in December 2026, and the search also asks every package manager that is switched on.
 
-"Developer's Choice" is what the maker of Janitor picked: Zed, Claude and Claude Code, and some things that winget does not have. [Paper](https://paper.design), a design tool, comes from the page of its maker. From GitHub come two apps, [Rustify](https://github.com/Davidonchik/rustify) and [Americas Launcher](https://github.com/isaac-btw/AmericasLauncher), and 13 collections of skills for Claude Code, such as [Superpowers](https://github.com/obra/superpowers) and [GSD Core](https://github.com/open-gsd/gsd-core). Two more, gstack and Claude Mem, need the setup of their makers, so a click opens their page. The list is fixed in [`rules/extras.json`](rules/extras.json).
+Not every one of them can be installed, and no tool can change that. Of 1,000 apps picked at random in December 2026, the file was missing at the address winget knows for 23, and 21 more did not answer as they should. Another 24 in the whole catalog have no version for Intel and AMD processors. When a file is gone, Janitor says so and opens the page of the maker, if winget knows one.
+
+"Developer's Choice" is what the maker of Janitor picked: Zed, Claude and Claude Code, and some things that winget does not have. [Raylight](https://www.raylight.app), a design tool, runs in the browser, so a click opens it there. From GitHub come two apps, [Rustify](https://github.com/Davidonchik/rustify) and [Americas Launcher](https://github.com/isaac-btw/AmericasLauncher), and 15 packs of skills for Claude Code, such as [Superpowers](https://github.com/obra/superpowers), [GSD Core](https://github.com/open-gsd/gsd-core), the [Elephant Goldfish Model](https://github.com/google/elephant-goldfish-model) by Google and the [Security Audit](https://github.com/cloudflare/security-audit-skill) by Cloudflare. One click takes all of them, or you open the collection and choose. Two more, gstack and Claude Mem, need the setup of their makers, so a click opens their page. The list is fixed in [`rules/extras.json`](rules/extras.json).
 
 > [!NOTE]
-> Nobody checks what comes from GitHub, neither Microsoft nor Janitor. For the two apps Janitor only makes sure that the file is the one GitHub has. Paper is installed only if the file has a valid signature of Lost Coast Labs, the company behind it. A skill can do whatever Claude Code can do on your PC. Look at the project first, every entry has a link to it.
+> Nobody checks what comes from GitHub, neither Microsoft nor Janitor. For the two apps Janitor only makes sure that the file is the one GitHub has. [Paper](https://paper.design), a design tool under Design, comes from the page of its maker and is installed only if the file has a valid signature of Lost Coast Labs, the company behind it. A skill can do whatever Claude Code can do on your PC. Look at the project first, every entry has a link to it.
 
-One click installs everything you picked, without a PowerShell window. From then on Janitor also finds the updates for it.
+One click installs everything you picked, without a PowerShell window. From then on Janitor also finds the updates for what came from winget or another package manager.
+
+### Take your apps along
+
+"App list" next to the search writes all your apps into one file. Open it on another PC, and Janitor shows what is missing there and installs it in one go. If a package manager is missing too, it comes first.
+
+The file has the format of UniGetUI, so lists go both ways. Such a file can hold commands that run along with an installation. Janitor reads only names, sources and versions, never runs the commands, and tells you that there were some. Programs that no package manager knows cannot be in the list, and Janitor names them.
+
+## Package managers
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/managers-dark.webp">
+  <img src="docs/images/managers-light.webp" width="100%" alt="The page Package managers. Each one has a line with its logo, what it is for, how many packages it has here, and a switch. The right side says how Janitor gets Scoop.">
+</picture>
+
+Every package manager has a line and a switch. If one is missing, switching it on installs it. If you switch it off, its packages stay on your PC, and Janitor just leaves them alone.
+
+| What for | Package managers |
+|---|---|
+| Apps | winget, Microsoft Store, Scoop, Chocolatey |
+| Tools for developers | npm, pnpm, Bun, pip, uv, .NET Tool, Cargo, PowerShell Gallery, vcpkg |
+| Linux on Windows | Homebrew, Snap, APT |
+
+What they have installed stands under "Packages", and can be removed there. The same package from two of them is two lines, and each click changes only the one you meant.
+
+- **The search asks all of them.** Every source has its own part of the results. If Scoop or Chocolatey has the same app as winget, it is one entry, and you choose on the right where it comes from.
+- **Open registries are named as such.** Anybody may upload something to npm, PyPI, crates.io and some others, and nobody checks it first. Janitor says so before you install, and shows who made it and how often it was loaded.
+- **Two wait for your yes.** Packages of Chocolatey may change everything on the PC, and asking Linux starts it. Those are off until you switch them on.
+- **Some limits.** vcpkg has to be set up by hand, there is no installer for it. If you have no Linux yet, Janitor asks Windows to set up Ubuntu, and Windows may want a restart. Homebrew has to be in that Linux already. Scoop has no button to remove it, because it takes all its apps along.
 
 ## Free up space
 
@@ -172,7 +203,7 @@ Janitor itself runs without admin rights. When a removal, an update or a new app
 
 The helper is kept narrow on purpose:
 
-- It removes, updates and installs programs, puts leftovers into the backup and back, moves a file of a program aside when another one has it loaded and an update or a removal needs its place, and asks Windows for a restore point. That is all. For a new app it takes only the name of a package in the official winget catalog. It never takes a command, a path or an argument from the app, it looks those up itself.
+- It removes, updates and installs programs, puts leftovers into the backup and back, moves a file of a program aside when another one has it loaded and an update or a removal needs its place, and asks Windows for a restore point. That is all. For a new app it takes only the name of a package, in the official winget catalog or in Chocolatey. It never takes a command, a path or an argument from the app, it looks those up itself.
 - It only starts uninstallers that no ordinary program on your PC could have replaced. For all others, Windows asks as usual.
 - It clears away leftovers of the whole PC only if it noted before the removal that they belong to the program. Their backup lies in a folder that ordinary programs cannot change.
 - It talks only to the Janitor it was installed with, opens no network port and ends by itself.
@@ -182,14 +213,16 @@ The helper is kept narrow on purpose:
 
 ## Where it stands
 
-As of December 2026, everything planned for version 1 is built. Built does not mean proven, so here is the difference. "Tried" means it ran for real, on the PC of the developer or on a fresh Windows 11 that was thrown away afterwards.
+As of 27 December 2026 and version 0.5.0, everything planned for version 1 is built. Built does not mean proven, so here is the difference. "Tried" means it ran for real, on the PC of the developer or on a fresh Windows 11 that was thrown away afterwards.
 
 | Part | Tried | Not yet |
 |---|---|---|
 | Program list, search, settings | on both | |
 | Installing, updating and removing | on both, up to five programs in one run. 83 well known apps with builds of 0.4.0 on a fresh Windows Server 2025. What failed there was fixed, and most of it was tried again | very large programs, dozens at once, and removing Logitech G HUB and Windows Terminal to the end |
+| Package managers | npm, pnpm, Bun, pip, uv, .NET Tool, both kinds of PowerShell, Cargo and Chocolatey answered on a fresh Windows Server 2025, and installed and removed a package there. vcpkg, APT and Snap answered | all of it through Janitor itself, Scoop, the search in the Microsoft Store, Homebrew, and setting up Linux |
+| App list | written and read again in tests | a real move to another PC, and a file from a real UniGetUI |
 | Searching the whole catalog | 21 names on a fresh Windows Server 2025, the right app came first every time | |
-| Developer's Choice | Paper, Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. All 13 collections of skills installed there, and Claude Code started with them without an error | working with the skills. In the last run, fetching two of the 13 collections from GitHub got stuck. One came at the second try, the other after eight minutes. Janitor tries again by itself now, but that has not been tried for real. On a PC with an ARM processor, Janitor took the uninstaller of Americas Launcher for a broken one, and removing Paper left its program file behind. The first is fixed and not tried again, the second has no known cause yet. For ECC, Caveman and Understand Anything, Claude Code says that it left out extra packages |
+| Apps from outside winget | Paper, Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. 11 of the 15 collections of skills installed there, and Claude Code started with them without an error | I have ADHD, Elephant Goldfish Model, Security Audit and Emil Kowalski Motion, which are new, and working with any of the skills. In the last run, fetching two collections from GitHub got stuck. One came at the second try, the other after eight minutes. Janitor tries again by itself now, but that has not been tried for real. On a PC with an ARM processor, Janitor took the uninstaller of Americas Launcher for a broken one, and removing Paper left its program file behind. The first is fixed and not tried again, the second has no known cause yet. For ECC and Understand Anything, Claude Code says that it left out extra packages |
 | Entries whose uninstaller is missing | removed, also those of the whole PC | |
 | Backup and settings | Notepad++ removed, installed again, and its settings put back as they were | programs with many gigabytes of settings |
 | Leftovers | found, cleared away and brought back with the same permissions | |
@@ -228,26 +261,28 @@ Ideas and questions belong in the [discussions](https://github.com/AbbadonTRD/Ja
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/roadmap-dark.webp">
-  <img src="docs/images/roadmap-light.webp" width="100%" alt="Roadmap: the list, updates, removal and leftovers work. Drivers work with AMD. AI and release are in testing.">
+  <img src="docs/images/roadmap-light.webp" width="100%" alt="Roadmap: the list, updates, removal and leftovers work. Drivers work with AMD. AI, release and more sources are in testing.">
 </picture>
 
 | Stage | What belongs to it | Done when | State |
 |---|---|---|---|
 | **1. List** | All programs, search, settings, four languages | the list appears within one second and all settings survive a restart | done |
-| **2. Updates and new apps** | Updates and new apps through winget, the history | mixed updates run through with one question from Windows | done |
+| **2. Updates and new apps** | Updates and new apps, the history | mixed updates run through with one question from Windows | done |
 | **3. Removal** | Remove with a backup, check the result, put settings back | no program disappears without a verified backup, and one comes back with its settings | done |
 | **4. Drivers** | The driver page | its versions match those of the vendor | done for AMD, NVIDIA and Intel need a PC that has them |
 | **5. Leftovers** | Show leftovers with a reason for each, then clear them away | tests show that nothing unrelated disappears | done |
 | **6. AI and release** | Your own AI, the finished installer | the installer works on a fresh Windows 11 | the installer does, Claude and ChatGPT have not been asked for real yet |
+| **7. More sources** | Scoop, Chocolatey, npm, pip and others next to winget, and a list of apps to take along | each of them installs, updates and removes a package through Janitor on a fresh Windows | built, not tried through Janitor yet |
 
 What comes next is people who try it. Their reports decide when version 1 is ready.
 
-Scheduled updates, package managers other than winget and installing drivers are not part of version 1. There are no dates.
+Scheduled updates and installing drivers are not part of version 1. There are no dates.
 
 ## Your data
 
 - Janitor needs no account and sends nothing by itself, neither statistics nor crash reports. A report about a problem goes out only when you send it yourself.
 - It connects to winget and its sources, to Windows Update and to the driver pages of the vendors. It connects to GitHub or the page of Paper only when you install something that comes from there.
+- The package managers you switch on ask their own registries, for example npmjs.com or pypi.org. What you type into the search goes to all of them. The search in the Microsoft Store also tells Microsoft the region of your PC. Switch one off, and it is not asked.
 - An AI joins only if you set one up, and is asked only when you click. Claude and ChatGPT then get the name of the program and, for each unclear find, its kind, place, size and at most 50 file names. What is in your files is never sent, and your user name is replaced first. With Ollama all of it stays on your PC.
 - A report you send without an account goes to `issues.duneify.com`, a web space of the maker of Janitor. It holds what you see on the page before: your words, the picture, the technical details, and how to reach you if you wrote it down. It lies behind a password, and after 180 days it is deleted. A bot copies your words and the technical details, but never the picture or how to reach you, into the public issues on GitHub, without your name. An issue stays until it is deleted there. Your address on the internet is not kept with it, though the hosting company writes its usual logs. The code that takes the reports is in [`reports`](reports).
 - A Janitor you build yourself knows no such address and offers GitHub instead.
@@ -261,7 +296,7 @@ Written from scratch in Rust, with [Tauri 2](https://tauri.app) for the window a
 |---|---|
 | `core` | reads the list of programs, their icons and the settings |
 | `removal` | plans a removal, follows it and notices foreign windows |
-| `packages` | updates and new apps through winget |
+| `packages` | updates and new apps through winget and the other package managers |
 | `safety` | backups, and the rules for what may never be touched |
 | `devices` | graphics card, chipset, network and sound |
 | `ai` | asks your own AI, if you set one up |
@@ -299,7 +334,8 @@ Bulk Crap Uninstaller uses the same license, so the part that builds on it fits 
 ## Credits
 
 - [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller) by Marcin Szeniak, Apache License 2.0. Its rules for detecting and removing programs are the model for Janitor. Where code follows them, the file names its origin.
-- [UniGetUI](https://github.com/Devolutions/UniGetUI) by Martí Climent, now maintained by Devolutions, MIT License. It is the model for handling updates.
+- [UniGetUI](https://github.com/Devolutions/UniGetUI) by Martí Climent, now maintained by Devolutions, MIT License. It is the model for handling updates and package managers, and the lists of apps have its format.
+- [Scoop](https://scoop.sh). Its [installer](https://github.com/ScoopInstaller/Install), in the public domain, comes along unchanged in [`rules/scoop-install.ps1`](rules/scoop-install.ps1).
 - [winstall](https://github.com/SplashtopInc/winstall), started by Mehedi Hassan and now maintained by Splashtop. The idea of picking apps on a page comes from there. Janitor contains none of its code.
 - The logos on the install page belong to their owners. Many come from the makers themselves, others through [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) (Apache License 2.0), [svgl](https://github.com/pheralb/svgl) (MIT License), [selfh.st/icons](https://github.com/selfhst/icons) (CC BY 4.0), [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT License), [Simple Icons](https://simpleicons.org) (CC0 1.0) and the links in the database of UniGetUI. [The full list](ui/src/logos/README.md) names the source of each.
 

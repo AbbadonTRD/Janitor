@@ -1,0 +1,64 @@
+{
+ "@context": {
+  "@vocab": "http://schema.nuget.org/schema#",
+  "@base": "https://api.nuget.org/v3/registration5-semver1/"
+ },
+ "totalHits": 3,
+ "data": [
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/dotnetsay/index.json",
+   "@type": "Package",
+   "registration": "https://api.nuget.org/v3/registration5-semver1/dotnetsay/index.json",
+   "id": "dotnetsay",
+   "version": "3.0.3",
+   "description": "A simple .NET tool that prints dotnetbot",
+   "summary": "",
+   "title": "dotnetsay",
+   "licenseUrl": "https://www.nuget.org/packages/dotnetsay/3.0.3/license",
+   "tags": [],
+   "authors": [
+    "Richard Lander"
+   ],
+   "owners": [
+    "richlander"
+   ],
+   "totalDownloads": 4296338,
+   "verified": false,
+   "packageTypes": [
+    {
+     "name": "DotnetTool"
+    }
+   ],
+   "vulnerabilities": []
+  },
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/dx/index.json",
+   "@type": "Package",
+   "registration": "https://api.nuget.org/v3/registration5-semver1/dx/index.json",
+   "id": "dx",
+   "version": "0.5.0",
+   "description": "A tool that helps you run .NET tools without first having to install them.\n\nInstall with the .NET CLI 2.1 or newer:\ndotnet tool install -g dx\n\nRun dx from the command line, for example, for dotnetsay:\ndx dotnetsay Hello World!",
+   "summary": "",
+   "title": "dx",
+   "licenseUrl": "https://github.com/lambda3/dx/blob/master/LICENSE.txt",
+   "projectUrl": "https://github.com/Lambda3/dx",
+   "tags": [
+    "dotnet"
+   ],
+   "authors": [
+    "Lambda3"
+   ],
+   "owners": [
+    "lambda3"
+   ],
+   "totalDownloads": 5082,
+   "verified": false,
+   "packageTypes": [
+    {
+     "name": "DotnetTool"
+    }
+   ],
+   "vulnerabilities": []
+  }
+ ]
+}

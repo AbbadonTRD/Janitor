@@ -57,7 +57,7 @@ function whole(run: Run, seconds: number): Share {
   if (phase !== 'working') return NOTHING;
   const done = run.items.filter(over).length;
   const waits = run.current === null || run.items[run.current]?.note === 'busy';
-  const one = waits ? NOTHING : isPackage(kind) ? app(live, known, seconds) : removal(live, known, seconds);
+  const one = waits ? NOTHING : isPackage(kind) && kind !== 'uninstall' ? app(live, known, seconds) : removal(live, known, seconds);
   const begin = isPackage(kind) ? 0 : BACKUP;
   const all = (part: number) => begin + (1 - begin) * Math.min(1, (done + part) / count);
   return { share: all(one.share), sure: all(one.sure) };

@@ -1,0 +1,4 @@
+Package Id      Version      Commands 
+--------------------------------------
+dotnetsay       2.1.4        dotnetsay
+nbgv            3.10.94      nbgv     

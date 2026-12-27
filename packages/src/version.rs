@@ -1,5 +1,6 @@
 //! What a program says about its own version when Windows does not know it.
 
+use std::cmp::Ordering;
 use std::path::Path;
 use windows::core::{w, HSTRING};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, VS_FIXEDFILEINFO};
@@ -7,6 +8,65 @@ use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersio
 /// winget has several words for a version that the program did not write down.
 pub fn is_unknown(version: &str) -> bool {
     version.is_empty() || version.eq_ignore_ascii_case("unknown") || version.starts_with('<')
+}
+
+/// Whether `offered` is a later version than `own`. For versions with numbers and dots, with or without a word behind
+/// them, as nearly every registry writes them. If one of them cannot be read, the answer is no.
+pub fn newer(offered: &str, own: &str) -> bool {
+    order(offered, own) == Some(Ordering::Greater)
+}
+
+/// `v1.28.1` and `1.28.1` are the same, and so are `1.0` and `1.0.0`.
+pub fn same(a: &str, b: &str) -> bool {
+    a.trim() == b.trim() || order(a, b) == Some(Ordering::Equal)
+}
+
+/// Not a beta or another one that is still in the making.
+pub fn is_finished(version: &str) -> bool {
+    parts(version).is_some_and(|(_, word)| word.is_empty())
+}
+
+pub fn order(a: &str, b: &str) -> Option<Ordering> {
+    let ((a, first), (b, second)) = (parts(a)?, parts(b)?);
+    let at = |all: &[u64], i: usize| all.get(i).copied().unwrap_or(0);
+    let numbers = (0..a.len().max(b.len())).map(|i| at(&a, i).cmp(&at(&b, i))).find(|o| o.is_ne());
+    Some(numbers.unwrap_or_else(|| match (first.is_empty(), second.is_empty()) {
+        // What has a word behind the numbers comes before the finished one.
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => words(first, second),
+    }))
+}
+
+/// The numbers and the word behind them. What comes after a plus says nothing about the order.
+fn parts(version: &str) -> Option<(Vec<u64>, &str)> {
+    let version = version.trim();
+    let version = version.strip_prefix(['v', 'V']).unwrap_or(version);
+    let version = version.split('+').next()?;
+    let (numbers, word) = version.split_once('-').unwrap_or((version, ""));
+    let numbers = numbers.split('.').map(|n| n.parse().ok()).collect::<Option<Vec<u64>>>()?;
+    Some((numbers, word))
+}
+
+fn words(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a.split('.'), b.split('.'));
+    loop {
+        let one = match (a.next(), b.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(a), Some(b)) => match (a.parse::<u64>(), b.parse::<u64>()) {
+                (Ok(a), Ok(b)) => a.cmp(&b),
+                (Ok(_), Err(_)) => Ordering::Less,
+                (Err(_), Ok(_)) => Ordering::Greater,
+                (Err(_), Err(_)) => a.cmp(b),
+            },
+        };
+        if one.is_ne() {
+            return one;
+        }
+    }
 }
 
 /// Whether the program in this folder is as new as `offered`, or newer. Roblox tells Windows no version, and winget
@@ -87,6 +147,25 @@ mod tests {
         assert!(!there("Other Player", &same));
         assert!(!there("S", &same) && !there("", &same));
         assert!(!is_there("Sample Player", &folder.path().join("gone"), &same));
+    }
+
+    #[test]
+    fn a_later_version_is_later_and_nothing_else() {
+        // In this order, as the rules for such versions have them.
+        let all = ["0.9", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.0.1.4", "1.2", "1.10.0", "2.0"];
+        for (i, a) in all.iter().enumerate() {
+            for (j, b) in all.iter().enumerate() {
+                assert_eq!(newer(a, b), i > j, "{a} {b}");
+            }
+        }
+        for (a, b) in [("v1.28.1", "1.28.1"), ("1.0", "1.0.0.0"), ("1.2.3+build.5", "1.2.3"), ("2024a", "2024a")] {
+            assert!(same(a, b) && !newer(a, b) && !newer(b, a), "{a} {b}");
+        }
+        // Nobody can say, so there is no update.
+        for (a, b) in [("git", "1.0"), ("1.0", "git"), ("", "1.0"), ("99999999999999999999999", "1.0")] {
+            assert!(!same(a, b) && !newer(a, b) && !newer(b, a), "{a} {b}");
+        }
+        assert!(is_finished("3.0.3") && is_finished("v1.2") && !is_finished("3.0.0-rc.1") && !is_finished("nightly"));
     }
 
     #[test]

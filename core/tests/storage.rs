@@ -116,6 +116,10 @@ fn invalid_settings_are_rejected() {
         ("panes", json!({ "left": 196 })),
         ("align", json!("top")),
         ("installHelp", json!("no")),
+        ("managers", json!({ "scoop": "on" })),
+        ("managers", json!({ "winget": false })),
+        ("managers", json!({ "../x": true })),
+        ("managers", json!(["scoop"])),
         ("ai", json!("claude")),
         ("ai", json!({ "service": "other", "model": null })),
         ("ai", json!({ "service": "ollama", "model": "" })),
@@ -135,6 +139,17 @@ fn invalid_settings_are_rejected() {
     assert!(s.settings().install_help);
     s.set("installHelp", &json!(false)).unwrap();
     assert!(!s.settings().install_help);
+}
+
+#[test]
+fn a_switched_package_manager_stays_as_it_is() {
+    let dir = tempdir().unwrap();
+    let (s, _) = Storage::open(dir.path());
+    assert!(s.settings().managers.is_empty());
+    s.set("managers", &json!({ "scoop": false, "choco": true })).unwrap();
+    drop(s);
+    let settings = Storage::open(dir.path()).0.settings();
+    assert_eq!(serde_json::to_value(settings).unwrap()["managers"], json!({ "choco": true, "scoop": false }));
 }
 
 #[test]

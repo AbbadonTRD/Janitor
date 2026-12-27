@@ -7,12 +7,14 @@
     items: MenuItem[];
     x: number;
     y: number;
+    /** `x` is where it ends and not where it begins. */
+    ends?: boolean;
     /** Opened with the keyboard, so the first entry is marked. */
     keys: boolean;
     /** `back`: the focus should go back to where it came from. */
     close(back: boolean): void;
   }
-  let { label, items, x, y, keys, close }: Props = $props();
+  let { label, items, x, y, ends = false, keys, close }: Props = $props();
 
   const EDGE = 8;
   // The mark is the focus. Pointer and arrow keys move the same one, so there are never two.
@@ -24,7 +26,7 @@
 
   $effect(() => {
     const { offsetWidth: width, offsetHeight: height } = box;
-    place = { x: Math.max(EDGE, Math.min(x, innerWidth - width - EDGE)), y: Math.max(EDGE, Math.min(y, innerHeight - height - EDGE)) };
+    place = { x: Math.max(EDGE, Math.min(ends ? x - width : x, innerWidth - width - EDGE)), y: Math.max(EDGE, Math.min(y, innerHeight - height - EDGE)) };
     void tick().then(() => (keys ? entries()[0] : box)?.focus({ preventScroll: true }));
   });
 

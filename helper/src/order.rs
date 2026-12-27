@@ -1,7 +1,7 @@
 //! Everything the two sides can say to each other.
 
 use janitor_core::model::{ProgramId, Root};
-use janitor_core::run::{Live, RestorePoint};
+use janitor_core::run::{Live, RestorePoint, RunKind};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
@@ -23,6 +23,8 @@ pub enum Order {
     Update { id: String },
     /// Installs a package of winget for the whole PC, only from its own source.
     Install { id: String },
+    /// Does one thing with a package of Chocolatey, only from its own source.
+    Choco { what: Chore, name: String },
     /// Makes room for the installer of a program of the whole PC where others have its files loaded.
     Free { id: String },
     /// Something with the leftovers of the whole PC. They belong to one backup of the app.
@@ -36,6 +38,28 @@ pub enum Order {
     Look,
     Show,
     Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Chore {
+    Install,
+    Update,
+    Remove,
+}
+
+impl Chore {
+    pub fn kind(self) -> RunKind {
+        match self {
+            Self::Install => RunKind::Install,
+            Self::Update => RunKind::Update,
+            Self::Remove => RunKind::Uninstall,
+        }
+    }
+
+    pub fn of(kind: RunKind) -> Option<Self> {
+        [Self::Install, Self::Update, Self::Remove].into_iter().find(|c| c.kind() == kind)
+    }
 }
 
 /// Never says where something lies. The helper knows that itself, or it does not do it.
@@ -79,7 +103,7 @@ pub enum Answer {
     /// Whether a window came to the front.
     Shown { yes: bool },
     #[serde(rename_all = "camelCase")]
-    Look { running: bool, idle_ms: u64, window: bool, code: Option<u32>, live: Option<Live> },
+    Look { running: bool, idle_ms: u64, window: bool, code: Option<u32>, live: Option<Live>, said: Option<String> },
     /// Whether something was in the way and is not any more.
     Freed { yes: bool },
     /// Everything lies where it was, with a code that says why.
@@ -129,6 +153,8 @@ pub enum Because {
     NoWinget,
     /// The settings of winget name a folder, or cannot be read.
     WingetSettings,
+    /// There is no Chocolatey.
+    NoChoco,
 }
 
 /// Only programs of the whole PC, and only by their key.

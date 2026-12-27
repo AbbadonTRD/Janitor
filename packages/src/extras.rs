@@ -38,13 +38,17 @@ pub enum Way {
     /// An installer made with electron-builder, from the page of its maker. Nobody names a checksum for it, so the
     /// signature decides. `key` is where it keeps its folder in the registry.
     Signed { url: String, key: String, r#match: String },
-    /// A plugin of Claude Code.
-    Plugin { market: String, plugin: String },
+    /// A plugin of Claude Code. `there` is its folder for those who have the files alone, without the plugin.
+    Plugin { market: String, plugin: String, there: Option<String> },
+    /// The files of a skill that is no plugin. The tool of skills.sh puts them into the folder of Claude Code.
+    Skill { repo: String, #[serde(rename = "skill")] name: String },
     /// Comes through Node and leaves `there` in the folder of Claude Code.
     Node { package: String, arguments: String, there: String },
     /// Needs the setup of its maker, which asks things only the person can answer. Without it the plugin alone
     /// fails at every start of Claude Code, so Janitor only leads to its page.
     Page { there: String },
+    /// Runs in the browser and has no program for Windows. A click opens it.
+    Site,
 }
 
 pub fn all() -> &'static [Extra] {
@@ -112,24 +116,45 @@ impl Extra {
 
     /// Whether this PC has what it takes. If not, only its page is left.
     pub fn can(&self, places: &Places) -> bool {
-        match &self.way {
-            Way::Setup { .. } | Way::Folder { .. } | Way::Signed { .. } => true,
+        self.comes() && self.needs(places).is_empty()
+    }
+
+    /// Whether Janitor can install it at all, on a PC that has everything.
+    pub fn comes(&self) -> bool {
+        !matches!(self.way, Way::Page { .. } | Way::Site)
+    }
+
+    /// The ids in winget of what this PC lacks for it. With them Janitor can bring it.
+    pub fn needs(&self, places: &Places) -> Vec<&'static str> {
+        const CLAUDE: (&str, &str) = ("claude", "Anthropic.ClaudeCode");
+        const NODE: (&str, &str) = ("npx", "OpenJS.NodeJS.LTS");
+        const GIT: (&str, &str) = ("git", "Git.Git");
+        let all: &[_] = match &self.way {
+            Way::Setup { .. } | Way::Folder { .. } | Way::Signed { .. } | Way::Page { .. } | Way::Site => return vec![],
             // Claude Code gets the projects with Git.
-            Way::Plugin { .. } => ["claude", "git"].iter().all(|c| places.command(c).is_some()),
-            Way::Node { .. } => ["claude", "npx"].iter().all(|c| places.command(c).is_some()),
-            Way::Page { .. } => false,
-        }
+            Way::Plugin { .. } => &[CLAUDE, GIT],
+            Way::Skill { .. } => &[CLAUDE, NODE, GIT],
+            Way::Node { .. } => &[CLAUDE, NODE],
+        };
+        all.iter().filter(|(command, _)| places.command(command).is_none()).map(|(_, id)| *id).collect()
+    }
+
+    /// Whether a program of this name in Windows is this one.
+    pub fn is_program(&self, name: &str) -> bool {
+        let (Way::Setup { r#match, .. } | Way::Folder { r#match, .. } | Way::Signed { r#match, .. }) = &self.way else { return false };
+        RegexBuilder::new(r#match).case_insensitive(true).build().expect("the extras are tested").is_match(name)
     }
 
     /// Already here, by the names in the program list or by the files of Claude Code.
     pub fn is_there<'a>(&self, places: &Places, mut names: impl Iterator<Item = &'a str>) -> bool {
         match &self.way {
-            Way::Setup { r#match, .. } | Way::Folder { r#match, .. } | Way::Signed { r#match, .. } => {
-                let rule = RegexBuilder::new(r#match).case_insensitive(true).build().expect("the extras are tested");
-                names.any(|name| rule.is_match(name))
+            Way::Setup { .. } | Way::Folder { .. } | Way::Signed { .. } => names.any(|name| self.is_program(name)),
+            Way::Plugin { plugin, there, .. } => {
+                has_plugin(&places.claude, plugin) || there.as_ref().is_some_and(|t| places.claude.join("skills").join(t).is_dir())
             }
-            Way::Plugin { plugin, .. } => has_plugin(&places.claude, plugin),
+            Way::Skill { name, .. } => places.claude.join("skills").join(name).is_dir(),
             Way::Node { there, .. } | Way::Page { there } => places.claude.join(there).is_dir(),
+            Way::Site => false,
         }
     }
 
@@ -138,11 +163,12 @@ impl Extra {
         match &self.way {
             Way::Setup { repo, .. } | Way::Folder { repo, .. } => vec![format!("# https://github.com/{repo}/releases/latest")],
             Way::Signed { url, .. } => vec![format!("# {url}")],
-            Way::Plugin { market, plugin } => {
+            Way::Skill { repo, name } => vec![format!("npx --yes {}", add(repo, name))],
+            Way::Plugin { market, plugin, .. } => {
                 vec![format!("claude plugin marketplace add {market}"), format!("claude plugin install {plugin}")]
             }
             Way::Node { package, arguments, .. } => vec![format!("npx --yes {package} {arguments}")],
-            Way::Page { .. } => vec![],
+            Way::Page { .. } | Way::Site => vec![],
         }
     }
 
@@ -252,8 +278,14 @@ fn newest(answer: &[u8], repo: &str, file: &str) -> Option<Newest> {
     })
 }
 
-/// Without this, git waits for a connection that stands still until Claude Code ends it after two minutes.
-const GIT: &str = "set \"GIT_HTTP_LOW_SPEED_LIMIT=1\"& set \"GIT_HTTP_LOW_SPEED_TIME=30\"& ";
+/// Copied, because a link would need a second folder that nobody expects.
+fn add(repo: &str, name: &str) -> String {
+    format!("skills@latest add {repo} --skill {name} --global --agent claude-code --copy --yes")
+}
+
+/// Without the first two, git waits for a connection that stands still until Claude Code ends it after two minutes.
+/// The last one keeps the tool of skills.sh from telling its maker what was installed.
+const GIT: &str = "set \"GIT_HTTP_LOW_SPEED_LIMIT=1\"& set \"GIT_HTTP_LOW_SPEED_TIME=30\"& set \"DO_NOT_TRACK=1\"& ";
 const TRIES: u32 = 3;
 
 struct Work {
@@ -301,7 +333,12 @@ impl Work {
                 }
                 done
             }
-            Way::Plugin { market, plugin } => {
+            Way::Skill { repo, name } => {
+                let npx = self.places.command("npx").ok_or(FAILED)?;
+                self.tell(Step::Installing);
+                self.persistently(&format!("\"{}\" --yes {}", npx.to_string_lossy(), add(repo, name)), there)
+            }
+            Way::Plugin { market, plugin, .. } => {
                 let claude = self.places.command("claude").ok_or(FAILED)?;
                 let claude = claude.to_string_lossy();
                 self.tell(Step::Installing);
@@ -314,7 +351,7 @@ impl Work {
                 self.tell(Step::Installing);
                 self.persistently(&format!("\"{}\" --yes {package} {arguments}", npx.to_string_lossy()), there)
             }
-            Way::Page { .. } => Err(FAILED),
+            Way::Page { .. } | Way::Site => Err(FAILED),
         }
     }
 
@@ -494,11 +531,11 @@ mod tests {
         for e in all() {
             // winget must never get one of them.
             assert!(!is_id(&e.id), "{}", e.id);
-            let signed = matches!(e.way, Way::Signed { .. });
-            assert!(e.page.starts_with(if signed { "https://" } else { "https://github.com/" }), "{}", e.page);
+            let own_page = matches!(e.way, Way::Signed { .. } | Way::Site);
+            assert!(e.page.starts_with(if own_page { "https://" } else { "https://github.com/" }), "{}", e.page);
             assert!(plain(&e.page, &[':', '/', '.', '-', '_']) && plain(&e.name, &[' ']), "{}", e.name);
             // With a signature the maker is spelled as in the certificate.
-            assert!(plain(&e.maker, if signed { &[' ', ',', '.'] } else { &['-'] }), "{}", e.maker);
+            assert!(plain(&e.maker, if own_page { &[' ', ',', '.'] } else { &['-'] }), "{}", e.maker);
             match &e.way {
                 Way::Signed { url, key, .. } => {
                     // Only a key of its own, because it goes again if nothing comes of it.
@@ -514,7 +551,13 @@ mod tests {
                     assert!(file.starts_with('^') && file.ends_with('$'));
                     assert!(!rule.is_match("..\\evil.exe") && !rule.is_match("a/b.zip"));
                 }
-                Way::Plugin { market, plugin } => {
+                Way::Skill { repo, name } => {
+                    assert_eq!(e.page, format!("https://github.com/{repo}"));
+                    assert!(plain(repo, &['/', '-']) && plain(name, &['-']), "{name}");
+                    assert_eq!(e.commands(), [format!("npx --yes skills@latest add {repo} --skill {name} --global --agent claude-code --copy --yes")]);
+                }
+                Way::Plugin { market, plugin, there } => {
+                    assert!(there.as_ref().is_none_or(|t| plain(t, &['-'])));
                     assert!(plain(market, &['/', '-', '_', '.']) && market.matches('/').count() == 1, "{market}");
                     assert!(plain(plugin, &['@', '-', '_']) && plugin.matches('@').count() == 1, "{plugin}");
                 }
@@ -522,6 +565,7 @@ mod tests {
                     assert!(plain(package, &['@', '/', '-']) && plain(arguments, &['-', ' ']) && plain(there, &['-']));
                 }
                 Way::Page { there } => assert!(plain(there, &['-', '/'])),
+                Way::Site => assert!(plain(e.page.strip_prefix("https://").unwrap(), &['.'])),
             }
         }
         let mut ids: Vec<_> = all().iter().map(|e| &e.id).collect();
@@ -556,9 +600,15 @@ mod tests {
         let places = places(folder.path());
         let (plugin, node) = (find("skill:superpowers").unwrap(), find("skill:gsd").unwrap());
         assert!(!plugin.can(&places) && !plugin.is_there(&places, [].into_iter()));
+        // Janitor can bring these, for a list of apps on a new PC.
+        assert_eq!(plugin.needs(&places), ["Anthropic.ClaudeCode", "Git.Git"]);
+        assert_eq!(node.needs(&places), ["Anthropic.ClaudeCode", "OpenJS.NodeJS.LTS"]);
+        // Files alone, without a plugin. Another tool fetches them, with Git.
+        let files = find("skill:security-audit").unwrap();
+        assert_eq!(files.needs(&places), ["Anthropic.ClaudeCode", "OpenJS.NodeJS.LTS", "Git.Git"]);
         std::fs::create_dir_all(folder.path().join("bin")).unwrap();
         std::fs::write(folder.path().join(r"bin\claude.cmd"), "").unwrap();
-        assert!(!plugin.can(&places));
+        assert!(!plugin.can(&places) && plugin.needs(&places) == ["Git.Git"]);
         std::fs::write(folder.path().join(r"bin\git.exe"), "").unwrap();
         assert!(plugin.can(&places) && !node.can(&places));
         std::fs::create_dir_all(places.claude.join("plugins")).unwrap();
@@ -569,6 +619,13 @@ mod tests {
         assert!(plugin.is_there(&places, [].into_iter()));
         std::fs::create_dir_all(places.claude.join("gsd-core")).unwrap();
         assert!(node.is_there(&places, [].into_iter()));
+        // Many have the files of a skill in their folder instead of the plugin. Twice would be one too many.
+        for (id, name) in [("skill:security-audit", "security-audit"), ("skill:adhd", "i-have-adhd"), ("skill:emil", "emil-design-eng")] {
+            let skill = find(id).unwrap();
+            assert!(!skill.is_there(&places, [].into_iter()), "{id}");
+            std::fs::create_dir_all(places.claude.join("skills").join(name)).unwrap();
+            assert!(skill.is_there(&places, [].into_iter()), "{id}");
+        }
         let app = find("github:Davidonchik/rustify").unwrap();
         assert!(app.is_there(&places, ["Uncrustify", "Rustify"].into_iter()) && !app.is_there(&places, ["Uncrustify"].into_iter()));
         let paper = find("web:paper.design").unwrap();
@@ -587,8 +644,12 @@ mod tests {
         let pages: Vec<_> = all().iter().filter(|e| matches!(e.way, Way::Page { .. })).collect();
         assert_eq!(pages.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["skill:gstack", "skill:claude-mem"]);
         for e in pages {
-            assert!(!e.can(&places) && e.commands().is_empty() && !e.is_there(&places, [].into_iter()), "{}", e.id);
+            assert!(!e.can(&places) && e.needs(&places).is_empty() && e.commands().is_empty() && !e.is_there(&places, [].into_iter()), "{}", e.id);
         }
+        // This one has no program for Windows at all.
+        let site = find("web:raylight.app").unwrap();
+        assert!(!site.can(&places) && !site.comes() && site.commands().is_empty() && site.needs(&places).is_empty());
+        assert!(!site.is_there(&places, ["Raylight"].into_iter()));
         std::fs::create_dir_all(places.claude.join(r"skills\gstack")).unwrap();
         assert!(find("skill:gstack").unwrap().is_there(&places, [].into_iter()));
     }
@@ -619,12 +680,12 @@ mod tests {
             };
             // Good as soon as there are that many letters, each with the end of its line.
             let line = format!(
-                "(echo x)>>\"{0}\" & cmd /c set GIT_HTTP>\"{1}\" & for %f in (\"{0}\") do @if %~zf LSS {2} exit 1",
+                "(echo x)>>\"{0}\" & (set GIT_HTTP & set DO_NOT)>\"{1}\" & for %f in (\"{0}\") do @if %~zf LSS {2} exit 1",
                 count.display(), known.display(), good * 3
             );
             let done = work.persistently(&line, &look).is_ok();
             let known = std::fs::read_to_string(known).unwrap();
-            assert_eq!(known.split_whitespace().collect::<Vec<_>>(), ["GIT_HTTP_LOW_SPEED_LIMIT=1", "GIT_HTTP_LOW_SPEED_TIME=30"]);
+            assert_eq!(known.split_whitespace().collect::<Vec<_>>(), ["GIT_HTTP_LOW_SPEED_LIMIT=1", "GIT_HTTP_LOW_SPEED_TIME=30", "DO_NOT_TRACK=1"]);
             (done, std::fs::read_to_string(count).unwrap().matches('x').count())
         };
         assert_eq!(tries(1, false, false), (true, 1));

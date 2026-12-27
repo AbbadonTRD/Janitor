@@ -1,14 +1,25 @@
 import { expect, test } from 'vitest';
 import rules from '../../../rules/apps.json';
 import extras from '../../../rules/extras.json';
-import { fileOf, FILES, logo } from './logos.ts';
+import { fileOf, FILES, logo, managerLogo } from './logos.ts';
+import { ROWS } from './managers.ts';
 
 const picked = [...rules.apps, ...extras.extras].map((a) => a.id);
 
 test('everything picked has its own logo, and no file is left over', () => {
   expect(picked.filter((id) => !logo(id))).toEqual([]);
   expect(new Set(picked.map(fileOf)).size).toBe(picked.length);
-  expect([...FILES.keys()].sort()).toEqual(picked.map(fileOf).sort());
+  const own = [...FILES.keys()].filter((file) => file.startsWith('manager-')).map((file) => file.slice('manager-'.length));
+  expect([...FILES.keys()].filter((file) => !file.startsWith('manager-')).sort()).toEqual(picked.map(fileOf).sort());
+  expect(own.filter((key) => !ROWS.some((r) => r.key === key))).toEqual([]);
+});
+
+test('a package looks like its manager', () => {
+  expect(ROWS.filter(({ key }) => !managerLogo(key))).toEqual([]);
+  expect(logo('npm:cowsay')).toEqual(managerLogo('npm'));
+  expect([logo('pnpm:cowsay')?.url === logo('npm:cowsay')?.url, logo('ps7:Pester')]).toEqual([false, logo('Microsoft.PowerShell')]);
+  expect(logo('uv:ruff')).toEqual(logo('astral-sh.uv'));
+  expect(logo('wsl:Ubuntu')).toEqual(logo('Canonical.Ubuntu'));
 });
 
 test('another language or build of an app looks the same, another product does not', () => {

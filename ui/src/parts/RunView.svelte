@@ -1,8 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { bridge } from '../bridge/index.ts';
   import type { Run } from '../bridge/types.ts';
   import { join } from '../lib/format.ts';
-  import { again, isGone, isOver, itemState, note, saysItAll, screen, showable, type Action } from '../lib/removal.ts';
+  import { again, isGone, isOver, itemState, note, saysItAll, screen, showable, withoutFile, type Action } from '../lib/removal.ts';
   import { app, type Queued } from '../lib/state.svelte.ts';
   import { t } from '../texts/index.svelte.ts';
   import Back from './Back.svelte';
@@ -29,6 +31,12 @@
   const onlyOpen = $derived(failed.length > 0 && failed.every((id) => app.closable.includes(id)));
   const busy = $derived(app.starting || app.shutting);
 
+  /** Of those whose file is gone, the ones whose maker has a page. */
+  const paged = new SvelteSet<string>();
+  $effect(() => {
+    for (const id of withoutFile(run)) bridge.about(id).then((about) => about?.homepage && paged.add(id), console.error);
+  });
+
   /** What the programs left behind comes last, once nothing else has to go on. */
   const looksBack = $derived(over && !next && run.kind === 'remove' && run.backup !== null && run.items.some(isGone));
   $effect(() => {
@@ -53,7 +61,7 @@
     void app.answer('cancel');
   }
 
-  const LATER = { remove: 'queueRemove', update: 'queueUpdate', install: 'queueInstall' } as const satisfies Record<Queued['kind'], string>;
+  const LATER = { remove: 'queueRemove', update: 'queueUpdate', install: 'queueInstall', uninstall: 'queueUninstall' } as const satisfies Record<Queued['kind'], string>;
 
   let list = $state<HTMLElement>();
   // A long list follows the program that has its turn.
@@ -130,6 +138,8 @@
         <button class="link" aria-disabled={busy || undefined} onclick={() => busy || app.closeAndRetry([item.id])}>{t('closeAgain')}</button>
       {:else if !onlyRenews && app.renewable.includes(item.id)}
         <button class="link" aria-disabled={busy || undefined} onclick={() => busy || app.renew([item.id])}>{t('renew')}</button>
+      {:else if paged.has(item.id)}
+        <button class="link" onclick={() => bridge.openHomepage(item.id).catch(console.error)}>{t('makerPage')}</button>
       {/if}
     </li>
   {/each}

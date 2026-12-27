@@ -1,3 +1,5 @@
+import { managerOf } from './managers.ts';
+
 // In the page itself: some 170 files at once would hold up the first key a person types.
 const found = import.meta.glob<string>('../logos/*.webp', { eager: true, query: '?inline', import: 'default' });
 
@@ -31,8 +33,15 @@ const SERIES: [start: string, as: string][] = [
   ['Adobe.Acrobat.Reader.', 'Adobe.Acrobat.Reader.64-bit'],
 ];
 
+/** Some package managers are apps that have a logo already. */
+const MANAGERS: Record<string, string> = { bun: 'Oven-sh.Bun', pip: 'Python.Python.3.14', uv: 'astral-sh.uv', cargo: 'Rustlang.Rustup', powershell: 'Microsoft.PowerShell', wsl: 'Canonical.Ubuntu' };
+export const managerLogo = (key: string): Logo | null => FILES.get(fileOf(MANAGERS[key] ?? `manager.${key}`)) ?? null;
+
 /** Null if Janitor does not know it for sure. A wrong logo is worse than a letter. */
 export function logo(id: string): Logo | null {
+  // Packages have none of their own, so they show where they come from.
+  const manager = managerOf(id);
+  if (manager) return managerLogo(manager);
   const as = SERIES.find(([start]) => id.startsWith(start))?.[1] ?? id;
   return FILES.get(fileOf(as)) ?? FILES.get(fileOf(as.replace(BUILD, ''))) ?? null;
 }

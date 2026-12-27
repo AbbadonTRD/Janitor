@@ -7,15 +7,21 @@ import {
   checkDeviceList,
   checkExplained,
   checkHistory,
+  checkHits,
   checkJunk,
   checkLeftovers,
+  checkManagers,
+  checkMaybe,
   checkMemory,
   checkModels,
+  checkOpened,
   checkOutside,
+  checkPackages,
   checkReading,
   checkRemovePreview,
   checkReportInfo,
   checkRun,
+  checkSaved,
   checkStartData,
   checkStayed,
   checkTraits,
@@ -27,13 +33,18 @@ import {
   type CatalogApp,
   type Cleaned,
   type Device,
+  type Hit,
   type Junk,
   type Leftovers,
   type Listeners,
+  type ManagerPackage,
+  type OpenedList,
+  type PackageManager,
   type PreviewItem,
   type RemovePreview,
   type ReportInfo,
   type Run,
+  type SavedList,
   type Settings,
   type StartData,
   type Stayed,
@@ -69,6 +80,19 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   /** What winget says about single apps. */
   details?: CatalogApp[];
   about?: About | null;
+  managers?: PackageManager[];
+  /** These three by the key of the manager. */
+  packages?: Record<string, ManagerPackage[]>;
+  managerUpdates?: Record<string, Update[]>;
+  managerHits?: Record<string, Hit[]>;
+  /** The program behind a manager. */
+  managerProgram?: Record<string, string>;
+  /** Packages without a program in them. */
+  parts?: string[];
+  /** Codes of managers that give no answer. */
+  silent?: Record<string, string>;
+  saved?: SavedList | null;
+  opened?: Partial<OpenedList>;
   devices?: Device[];
   /** After the vendors were asked. */
   checkedDevices?: Device[];
@@ -89,9 +113,11 @@ export type Fixture = Partial<Omit<StartData, 'settings'>> & {
   /** What the AI says, by mark. */
   explained?: Record<string, string>;
   /** Codes these calls are rejected with. */
-  fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'search' | 'browse' | 'details' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete' | 'leftovers' | 'clear' | 'bringBack' | 'openReport' | 'reportInfo' | 'sendReport' | 'capture' | 'copyPicture' | 'aiModels' | 'aiSaveKey' | 'aiDeleteKey' | 'explain', string>>;
+  fail?: Partial<Record<'preview' | 'start' | 'answer' | 'folder' | 'updates' | 'catalog' | 'managers' | 'search' | 'saveList' | 'openList' | 'browse' | 'details' | 'devices' | 'checkDevices' | 'openDevice' | 'junk' | 'clean' | 'history' | 'restore' | 'delete' | 'leftovers' | 'clear' | 'bringBack' | 'openReport' | 'reportInfo' | 'sendReport' | 'capture' | 'copyPicture' | 'aiModels' | 'aiSaveKey' | 'aiDeleteKey' | 'explain', string>>;
   /** These calls never return. */
   stuck?: string[];
+  /** These answer only after so many milliseconds, by the call and the key of the manager. */
+  late?: Record<string, number>;
   /** What closing a program returns, for all or by id. */
   closes?: boolean | Record<string, boolean>;
   /** Closing only ends with `__ANSWER__`. */
@@ -126,6 +152,7 @@ export const DEFAULTS: Settings = {
   introSeen: true,
   installHelp: true,
   ai: null,
+  managers: {},
 };
 
 const CHECKS: Partial<Record<keyof Listeners, (value: unknown) => unknown>> = { run: checkRun, outside: checkOutside, reading: checkReading, traits: checkTraits, memory: checkMemory };
@@ -159,6 +186,15 @@ export function createFixture(): Bridge {
     if (window.__FIXTURE__.stuck?.includes(what)) await new Promise(() => {});
     failing(what);
   };
+  const later = (what: string) => new Promise((done) => setTimeout(done, window.__FIXTURE__.late?.[what] ?? 0));
+  /** Asks one of the package managers. */
+  const manager = async (what: string, key: string, ...given: unknown[]) => {
+    call(what, key, ...given);
+    if (window.__FIXTURE__.stuck?.includes(`${what} ${key}`)) await new Promise(() => {});
+    await later(`${what} ${key}`);
+    const code = window.__FIXTURE__.silent?.[key];
+    if (code !== undefined) throw code;
+  };
   window.__SPEAK__ = setLanguage;
   const waiting: (() => void)[] = [];
   window.__ANSWER__ = (n) => waiting[n]!();
@@ -183,7 +219,7 @@ export function createFixture(): Bridge {
   return {
     start: async () => {
       call('start');
-      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, holdClose: _hc, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, total: _tt, whole: _w, size: _sz, details: _dt, about: _a, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
+      const { settings, run: _run, preview: _preview, hold: _hold, fail: _fail, closes: _closes, holdClose: _hc, updates: _u, catalog: _c, thinking: _t, atOnce: _o, found: _f, total: _tt, whole: _w, size: _sz, details: _dt, about: _a, managers: _mg, packages: _pk, managerUpdates: _mu, managerHits: _mh, managerProgram: _mp, silent: _si, saved: _sv, opened: _op, devices: _d, checkedDevices: _cd, junk: _j, cleaned: _cl, history: _h, backups: _b, leftovers: _l, stayed: _st, reportInfo: _ri, crashed: _cr, models: _m, keys: _k, explained: _e, stuck: _s, ...rest } = window.__FIXTURE__;
       return checkStartData({
         programs: [],
         icons: [],
@@ -279,7 +315,54 @@ export function createFixture(): Bridge {
     startInstall: async (ids, shown) => {
       call('startInstall', ids);
       if (shown) call('shown', ids);
+      if (window.__FIXTURE__.stuck?.includes('start')) await new Promise(() => {});
       failing('start');
+    },
+    managers: async () => {
+      await asked('managers');
+      return checkManagers(window.__FIXTURE__.managers ?? []);
+    },
+    managerPackages: async (key) => {
+      await manager('managerPackages', key);
+      return checkPackages(window.__FIXTURE__.packages?.[key] ?? []);
+    },
+    managerUpdates: async (key) => {
+      await manager('managerUpdates', key);
+      return checkUpdates(window.__FIXTURE__.managerUpdates?.[key] ?? []);
+    },
+    managerSearch: async (key, query) => {
+      const hits = window.__FIXTURE__.managerHits?.[key] ?? [];
+      await manager('managerSearch', key, query);
+      return checkHits(hits);
+    },
+    managerProgram: async (key) => {
+      call('managerProgram', key);
+      return checkMaybe(window.__FIXTURE__.managerProgram?.[key] ?? null);
+    },
+    packageHasProgram: async (id) => {
+      call('packageHasProgram', id);
+      return !window.__FIXTURE__.parts?.includes(id);
+    },
+    packageCommand: async (kind, id) => {
+      call('packageCommand', kind, id);
+      return `${kind} ${id}`;
+    },
+    startUninstall: async (ids) => {
+      call('startUninstall', ids);
+      failing('start');
+    },
+    saveList: async (ids, name) => {
+      call('saveList', ids, name);
+      failing('saveList');
+      const { saved = { file: `${name}.ubundle`, apps: ids.length, left: [], silent: [], off: [] } } = window.__FIXTURE__;
+      return checkSaved(saved);
+    },
+    openList: async (text) => {
+      call('openList', text);
+      if (window.__FIXTURE__.stuck?.includes('openList')) await new Promise(() => {});
+      await later('openList');
+      failing('openList');
+      return checkOpened({ apps: [], ignored: [], commands: false, ...window.__FIXTURE__.opened });
     },
     devices: async () => {
       await asked('devices');

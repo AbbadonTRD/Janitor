@@ -183,23 +183,35 @@
   grid-template: var(--title) auto minmax(0, 1fr) auto / minmax(0, 1fr);
 }
 .narrow #sections {
+  position: relative;
+  overflow: visible;
   flex-flow: row wrap;
   gap: 4px 2px;
   padding: 6px 13px;
 }
-.narrow #sections :is(.pages, .last) {
+/* The pages begin on a line of their own. */
+.narrow #sections .pages {
+  display: contents;
+}
+.narrow #sections .pages::before {
+  content: '';
+  flex-basis: 100%;
+}
+/* These two stand in the title bar, where there is room, so the list keeps its own. */
+.narrow #sections .last {
+  position: absolute;
+  top: calc((var(--title) + 32px) / -2);
+  /* Before the three buttons of the window. */
+  right: calc(3 * 46px + 8px);
   display: flex;
   gap: 2px;
-  flex-wrap: wrap;
   margin: 0;
   padding: 0;
   border: 0;
 }
-.narrow #sections .last {
-  margin: 0 0 0 auto;
-  padding: 0 0 0 8px;
-  border-top: 0;
-  border-left: 1px solid var(--line);
+/* The introduction only covers what is below the title bar. */
+.narrow [inert] > #sections .last {
+  visibility: hidden;
 }
 .narrow #sections button {
   width: auto;

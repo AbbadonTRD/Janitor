@@ -3,6 +3,7 @@
 use crate::apps::{built_in, App};
 use crate::bindings::Microsoft::Management::Deployment::*;
 use crate::index::{Index, Listed};
+use crate::managers::Manager;
 use crate::version::{is_there, is_unknown};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -105,11 +106,16 @@ fn create<T: Interface>(class: &GUID) -> windows_core::Result<T> {
 }
 
 fn connect(behavior: CompositeSearchBehavior) -> Result<PackageCatalog, Error> {
+    connect_to(PredefinedPackageCatalog::OpenWindowsCatalog, behavior)
+}
+
+fn connect_to(source: PredefinedPackageCatalog, behavior: CompositeSearchBehavior) -> Result<PackageCatalog, Error> {
     let manager: PackageManager = create(&MANAGER)?;
     let options: CreateCompositePackageCatalogOptions = create(&COMPOSITE)?;
-    options.Catalogs()?.Append(
-        &manager.GetPredefinedPackageCatalog(PredefinedPackageCatalog::OpenWindowsCatalog)?,
-    )?;
+    let source = manager.GetPredefinedPackageCatalog(source)?;
+    // The Store wants to know the region. The page with its switch says so. Older ones do not have this question.
+    let _ = source.SetAcceptSourceAgreements(true);
+    options.Catalogs()?.Append(&source)?;
     options.SetCompositeSearchBehavior(behavior)?;
     let result = manager
         .CreateCompositePackageCatalog(&options)?
@@ -318,8 +324,37 @@ pub fn search(query: &str) -> Result<Vec<Entry>, Error> {
     each(&found, |p| Ok(entry(p).ok()))
 }
 
+/// The same for the Store. Ids are those of the Store, without anything before them.
+pub fn search_store(query: &str) -> Result<Vec<Entry>, Error> {
+    let query = query.trim();
+    if query.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let options: FindPackagesOptions = create(&FIND)?;
+    options.Selectors()?.Append(&filter(
+        PackageMatchField::CatalogDefault,
+        PackageFieldMatchOption::ContainsCaseInsensitive,
+        query,
+    )?)?;
+    options.SetResultLimit(MOST_HITS)?;
+    let found = find(
+        &connect_to(PredefinedPackageCatalog::MicrosoftStore, CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
+        &options,
+    )?;
+    each(&found, |p| Ok(entry(p).ok()))
+}
+
+/// Where winget has to look for this id, and what it is called there.
+fn source_of(id: &str) -> (PredefinedPackageCatalog, &str) {
+    match Manager::of(id) {
+        Some((Manager::Store, name)) => (PredefinedPackageCatalog::MicrosoftStore, name),
+        _ => (PredefinedPackageCatalog::OpenWindowsCatalog, id),
+    }
+}
+
 /// Installed version and the newer one, if there is one.
 pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
+    let (source, id) = source_of(id);
     let options: FindPackagesOptions = create(&FIND)?;
     options.Selectors()?.Append(&filter(
         PackageMatchField::Id,
@@ -327,7 +362,7 @@ pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
         id,
     )?)?;
     let found = find(
-        &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
+        &connect_to(source, CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
         &options,
     )?;
     let Some(package) = found.first() else {
@@ -349,6 +384,7 @@ pub struct About {
 }
 
 pub fn about(id: &str) -> Result<Option<About>, Error> {
+    let (source, id) = source_of(id);
     let options: FindPackagesOptions = create(&FIND)?;
     options.Selectors()?.Append(&filter(
         PackageMatchField::Id,
@@ -356,7 +392,7 @@ pub fn about(id: &str) -> Result<Option<About>, Error> {
         id,
     )?)?;
     let found = find(
-        &connect(CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
+        &connect_to(source, CompositeSearchBehavior::RemotePackagesFromAllCatalogs)?,
         &options,
     )?;
     let Some(package) = found.first() else {
@@ -407,6 +443,12 @@ fn entry(package: &CatalogPackage) -> Result<Entry, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_of_the_store_is_looked_up_in_the_store() {
+        assert_eq!(source_of("store:9NBLGGH4NNS1"), (PredefinedPackageCatalog::MicrosoftStore, "9NBLGGH4NNS1"));
+        assert_eq!(source_of("Git.Git"), (PredefinedPackageCatalog::OpenWindowsCatalog, "Git.Git"));
+    }
 
     #[test]
     fn only_what_winget_itself_would_install_for_the_whole_pc() {

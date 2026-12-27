@@ -4,7 +4,7 @@ import type { CatalogApp } from '../src/bridge/types.ts';
 import rules from '../../rules/apps.json' with { type: 'json' };
 import extras from '../../rules/extras.json' with { type: 'json' };
 import { send } from './helpers';
-import { runItem, sample, sampleJunk, sampleRun, sampleUpdate, sampleBackup, sampleDevice, sampleFind, savedProgram } from './samples';
+import { runItem, sample, sampleHit, sampleManager, samplePackage, sampleJunk, sampleRun, sampleUpdate, sampleBackup, sampleDevice, sampleFind, savedProgram } from './samples';
 
 const kb = 1024;
 export const programs = [
@@ -28,7 +28,7 @@ export const fromGithub: CatalogApp[] = extras.extras.map((a) => ({
   installed: null,
   scope: 'user',
   asksOnce: false,
-  extra: { page: a.page, can: a.way !== 'page', window: a.way === 'setup', commands: a.way === 'page' ? [] : a.plugin ? [`claude plugin marketplace add ${a.market}`, `claude plugin install ${a.plugin}`] : [a.url ? `# ${a.url}` : `# ${a.page}/releases/latest`] },
+  extra: { page: a.page, can: !['page', 'site'].includes(a.way), needs: [], window: a.way === 'setup', commands: ['page', 'site'].includes(a.way) ? [] : a.plugin ? [`claude plugin marketplace add ${a.market}`, `claude plugin install ${a.plugin}`] : [a.url ? `# ${a.url}` : `# ${a.page}/releases/latest`] },
   program: null,
 }));
 const fromWinget: CatalogApp[] = rules.apps.map((a) => ({
@@ -184,6 +184,84 @@ const toSettings = (page: Page) => page.locator('#sections .last button').last()
 /** One has a name like a path, so it is wider than small windows. */
 export const MODELS = ['large:12b', 'small:4b', 'hub.example/SomebodyElse/Large-12B-Instruct-Somebody-Balanced:Q4_K_M'];
 
+/** A PC with some package managers, in the order Rust sends them. */
+const on = (key: string) => sampleManager(key, { there: true, on: true });
+export const managers = [
+  on('store'),
+  sampleManager('scoop', { gets: ['scoop:scoop'], commands: ['powershell -NoProfile -File install.ps1'], folder: 'C:\\Users\\You\\scoop' }),
+  sampleManager('choco', { gets: ['Chocolatey.Chocolatey'], commands: ['winget install --exact --id Chocolatey.Chocolatey --source winget --silent'] }),
+  on('npm'),
+  sampleManager('pnpm', { gets: ['OpenJS.NodeJS.LTS', 'pnpm.pnpm'], commands: ['winget install --exact --id OpenJS.NodeJS.LTS', 'winget install --exact --id pnpm.pnpm'] }),
+  sampleManager('bun', { gets: ['Oven-sh.Bun'], commands: ['winget install --exact --id Oven-sh.Bun'] }),
+  on('pip'),
+  on('uv'),
+  sampleManager('dotnet', { there: true }),
+  { ...on('cargo'), needs: 'linker' as const },
+  { ...on('powershell'), parts: ['ps5', 'ps7'] },
+  ...['brew', 'snap', 'apt'].map((key) => sampleManager(key, { gets: ['wsl:Ubuntu'], commands: ['wsl --install --no-launch Ubuntu'], needs: 'linux' })),
+];
+export const managed = {
+  managers,
+  packages: {
+    npm: [samplePackage('npm:npm', { canGo: false }), ...['cowsay', 'eslint', 'typescript', '@angular/cli'].map((n) => samplePackage(`npm:${n}`))],
+    pip: [samplePackage('pip:requests', { name: 'requests' }), samplePackage('pip:numpy')],
+    uv: [samplePackage('uv:ruff')],
+    cargo: [samplePackage('cargo:ripgrep')],
+    powershell: [samplePackage('ps7:Pester')],
+  },
+  managerUpdates: {
+    npm: [sampleUpdate('eslint', { id: 'npm:eslint', source: 'npm', program: null, scope: 'user' })],
+    pip: [sampleUpdate('numpy', { id: 'pip:numpy', source: 'pip', program: null, scope: 'user' })],
+  },
+  managerProgram: { npm: 'hkcu:tool0' },
+} satisfies Fixture;
+const toManagers = async (page: Page, key?: string) => {
+  await page.locator('#sections .pages button').nth(2).click();
+  await page.locator('.manager').first().waitFor();
+  if (key) await page.locator(`.manager[data-key="${key}"] .choose`).click();
+};
+const toPackages = async (page: Page, ...ids: string[]) => {
+  // Janitor only looks for them once the list of programs is read.
+  await send(page, 'reading', DONE);
+  // Below all programs and their four groups, once there are some.
+  await page.locator('#sections > button').nth(5).click();
+  for (const id of ids) await page.locator(`.line[data-id="${id}"]`).click();
+};
+
+const inList = (id: string, name: string, more: Partial<CatalogApp> = {}): CatalogApp => ({ id, name, group: null, publisher: null, version: '1.12.4', installed: null, scope: 'user', asksOnce: false, extra: null, program: null, ...more });
+const listed: Fixture = {
+  catalog,
+  managers,
+  opened: {
+    apps: [
+      inList('Mozilla.Firefox', 'Mozilla Firefox', { version: '147.0', scope: 'machine', asksOnce: true }),
+      inList('Obsidian.Obsidian', 'Obsidian'),
+      inList('Discord.Discord', 'Discord', { version: '1.0.9211', installed: '1.0.9211' }),
+      inList('Unknown.Editor', 'Editor for Notes of the Whole Team and its Friends', { version: '2024.12.0.2210' }),
+      inList('scoop:hexyl', 'hexyl', { version: '0.17.0' }),
+      inList('npm:typescript', 'typescript', { version: '6.0.1' }),
+      inList('brew:wget', 'wget', { version: '1.25' }),
+    ],
+  },
+};
+const toMarket = (page: Page) => section(page, INSTALL).click();
+/** Picks an entry of the menu for lists. */
+async function files(page: Page, at: number) {
+  await toMarket(page);
+  await page.locator('.market .bar > .button').click();
+  await page.locator('[role="menuitem"]').nth(at).click();
+}
+async function openList(page: Page, until = '.table .rows > *') {
+  const chooser = page.waitForEvent('filechooser');
+  await files(page, 0);
+  await (await chooser).setFiles({ name: 'my-apps.ubundle', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await page.locator(until).first().waitFor();
+}
+async function saveList(page: Page) {
+  await files(page, 1);
+  await page.locator('#right .do .button').waitFor();
+}
+
 export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promise<void> }> = {
   nothing: {},
   one: { go: async (page) => (await pick(page, 'Alpha'), ready(page)) },
@@ -300,6 +378,7 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
     },
   },
   updates: { fixture: { updates, settings: { offUpdates: ['Sample.Tool 3'] } }, go: toUpdates },
+  updatesMixed: { fixture: { updates, ...managed, silent: { uv: 'slow' } }, go: toUpdates },
   updatesNone: { fixture: { updates: [] }, go: toUpdates },
   updatesLoading: { fixture: { stuck: ['updates'] }, go: toUpdates },
   updatesFailed: { fixture: { fail: { updates: 'offline' } }, go: toUpdates },
@@ -311,6 +390,36 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
       await page.locator('.sets button').nth(1).click();
     },
   },
+  marketPlaces: {
+    fixture: { ...managed, catalog, managerHits: { npm: ['ripgrep', 'ripgrep-node', '@vscode/ripgrep'].map((n) => sampleHit(`npm:${n}`)), cargo: [sampleHit('cargo:ripgrep')], store: [sampleHit('store:9NBLGGH4NNS1', { name: 'Grep for Windows' })] }, managers: managers.map((m) => (m.key === 'pnpm' ? on('pnpm') : m)) },
+    go: async (page) => {
+      await send(page, 'reading', DONE);
+      await page.locator('#sections > button').nth(5).waitFor();
+      await section(page, INSTALL).click();
+      await page.keyboard.type('ripgrep');
+      await page.locator('.tiles [data-id="npm:ripgrep"]').click();
+      await page.locator('.tiles [data-id="cargo:ripgrep"]').waitFor();
+    },
+  },
+  menuLists: {
+    fixture: { catalog },
+    go: async (page) => {
+      await toMarket(page);
+      await page.locator('.market .bar > .button').click();
+      await page.locator('[role="menu"]').waitFor();
+    },
+  },
+  appList: { fixture: listed, go: (page) => openList(page) },
+  appListLeft: {
+    fixture: { ...listed, opened: { ...listed.opened, ignored: ['Some Strange Program', 'Another One'], commands: true } },
+    go: async (page) => {
+      await openList(page);
+      await page.locator('.line input').first().click();
+    },
+  },
+  appListEmpty: { fixture: { ...listed, opened: { apps: [] } }, go: (page) => openList(page) },
+  appListWrong: { fixture: { ...listed, fail: { openList: 'notAList' } }, go: (page) => openList(page, '#right [role="alert"]') },
+  appListSaved: { fixture: { catalog, saved: { file: 'My apps.ubundle', apps: 48, left: ['Old Tool', 'Printer Studio', 'Some Launcher'], silent: ['npm'], off: ['choco'] } }, go: (page) => saveList(page) },
   marketFound: {
     fixture: { catalog, found: [{ id: 'Fire.Tool', name: 'Fire Tool', group: null, publisher: 'Fire Works', version: '3', installed: '3', scope: 'unknown', asksOnce: false, extra: null, program: null }] },
     go: async (page) => {
@@ -379,6 +488,28 @@ export const STATES: Record<string, { fixture?: Fixture; go?(page: Page): Promis
   installQuiet: { fixture: { run: sampleRun({ kind: 'install', items: packages, current: 1, guide: { ...steam, vendor: 'Notes', button: null, quiet: true } }) } },
   updated: {
     fixture: { run: sampleRun({ kind: 'update', phase: 'done', current: null, items: [packages[0]!, runItem('Notes', { state: 'restart' }), ...packageNotes.map((note, i) => runItem(`Part ${i}`, { state: 'failed', note }))] }) },
+  },
+  managers: { fixture: managed, go: (page) => toManagers(page) },
+  managersMissing: { fixture: managed, go: (page) => toManagers(page, 'pnpm') },
+  managersFolder: { fixture: managed, go: (page) => toManagers(page, 'scoop') },
+  managersAsk: {
+    fixture: managed,
+    go: async (page) => {
+      await toManagers(page);
+      await page.getByRole('switch', { name: 'Chocolatey' }).click();
+    },
+  },
+  managersThere: { fixture: managed, go: (page) => toManagers(page, 'npm') },
+  managersOff: { fixture: managed, go: (page) => toManagers(page, 'dotnet') },
+  managersLinux: { fixture: managed, go: (page) => toManagers(page, 'brew') },
+  managersLinker: { fixture: managed, go: (page) => toManagers(page, 'cargo') },
+  managersSilent: { fixture: { ...managed, silent: { pip: 'slow' } }, go: (page) => toManagers(page, 'pip') },
+  managersFailed: { fixture: { fail: { managers: 'broken' } }, go: (page) => page.locator('#sections .pages button').nth(2).click() },
+  packages: { fixture: managed, go: (page) => toPackages(page) },
+  packagesPicked: { fixture: managed, go: (page) => toPackages(page, 'npm:cowsay', 'pip:requests') },
+  uninstalling: { fixture: { run: sampleRun({ kind: 'uninstall', items: [runItem('cowsay', { id: 'npm:cowsay', state: 'done' }), runItem('eslint', { id: 'npm:eslint', state: 'running' })], current: 1 }) } },
+  uninstalled: {
+    fixture: { run: sampleRun({ kind: 'uninstall', phase: 'done', current: null, items: [runItem('cowsay', { id: 'npm:cowsay', state: 'done' }), runItem('eslint', { id: 'npm:eslint', state: 'failed', note: 'said:npm error code EPERM' })] }) },
   },
   space: { fixture: { junk }, go: toSpace },
   spaceEmpty: { fixture: { junk: [] }, go: (page) => section(page, SPACE).click() },

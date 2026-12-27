@@ -8,7 +8,7 @@
   import Glyph from './Glyph.svelte';
 
   const { history } = app;
-  const glyph = ({ run }: Past) => (run && run.kind !== 'restore' ? run.kind : 'backup');
+  const glyph = ({ run }: Past) => (!run || run.kind === 'restore' ? 'backup' : run.kind === 'uninstall' ? 'remove' : run.kind);
   // Read when the page opens and again when a run has ended, because it belongs in the list.
   $effect(() => {
     void app.running;
