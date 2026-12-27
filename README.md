@@ -7,7 +7,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square" alt="Windows 11">
-  <a href="https://github.com/AbbadonTRD/Janitor/releases"><img src="https://img.shields.io/badge/download-test_version_0.5.0-15233F?style=flat-square" alt="Download the test version 0.5.0"></a>
+  <a href="https://github.com/AbbadonTRD/Janitor/releases"><img src="https://img.shields.io/badge/download-test_version_0.5.1-15233F?style=flat-square" alt="Download the test version 0.5.1"></a>
   <img src="https://img.shields.io/badge/Rust_and_Tauri_2-15233F?style=flat-square" alt="Rust and Tauri 2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-15233F?style=flat-square" alt="Apache License 2.0"></a>
   <img src="https://img.shields.io/badge/English,_Deutsch,_Français,_Italiano-15233F?style=flat-square" alt="English, German, French and Italian">
@@ -35,7 +35,7 @@ Janitor keeps a Windows PC in order. You see every program, throw out what you n
 
 ## Download
 
-Get `Janitor-Setup-0.5.0.exe` from the [releases](https://github.com/AbbadonTRD/Janitor/releases). You need Windows 11, 64 bit, and an account with admin rights. Windows asks for permission once while installing.
+Get `Janitor-Setup-0.5.1.exe` from the [releases](https://github.com/AbbadonTRD/Janitor/releases). You need Windows 11, 64 bit, and an account with admin rights. Windows asks for permission once while installing.
 
 The file is [not signed yet](#code-signing-policy), so Windows may warn you about an unknown publisher. The release page shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself). What is new in each version is in the [changelog](CHANGELOG.md).
 
@@ -213,13 +213,13 @@ The helper is kept narrow on purpose:
 
 ## Where it stands
 
-As of 27 December 2026 and version 0.5.0, everything planned for version 1 is built. Built does not mean proven, so here is the difference. "Tried" means it ran for real, on the PC of the developer or on a fresh Windows 11 that was thrown away afterwards.
+As of 27 December 2026 and version 0.5.1, everything planned for version 1 is built. Built does not mean proven, so here is the difference. "Tried" means it ran for real, on the PC of the developer or on a fresh Windows 11 that was thrown away afterwards.
 
 | Part | Tried | Not yet |
 |---|---|---|
 | Program list, search, settings | on both | |
 | Installing, updating and removing | on both, up to five programs in one run. 83 well known apps with builds of 0.4.0 on a fresh Windows Server 2025. What failed there was fixed, and most of it was tried again | very large programs, dozens at once, and removing Logitech G HUB and Windows Terminal to the end |
-| Package managers | all of them through the installed Janitor on a fresh Windows Server 2025. It found a package, installed it, removed it and brought an old one up to date, and then the manager itself was asked. Some steps are missing by design or were not part of this: vcpkg has no updates here, apps of the Microsoft Store are only installed this way, and winget did not remove anything in this run. Janitor also set up pnpm, Bun, uv, Scoop and Ubuntu there, and took pnpm, Bun and uv away again. This was the code as it is now. **Version 0.5.0 still has the faults that came to light there**, with Scoop, the Microsoft Store and Bun, see the [changelog](CHANGELOG.md). On the PC of the developer, 0.5.0 updated six packages of npm and uv | the same on Windows 11 with an ordinary account: on that server Janitor had the rights of an administrator from the start, and Windows never asked. Many packages at once, managers that have been in use for years, and a PC that has to restart before it can have Linux |
+| Package managers | all of them through the installed Janitor on a fresh Windows Server 2025. It found a package, installed it, removed it and brought an old one up to date, and then the manager itself was asked. Some steps are missing by design or were not part of this: vcpkg has no updates here, apps of the Microsoft Store are only installed this way, and winget did not remove anything in this run. Janitor also set up pnpm, Bun, uv, Scoop and Ubuntu there, and took pnpm, Bun and uv away again. This was the file of version 0.5.1. **If you have 0.5.0, get the new one:** it still has the faults that came to light there, with Scoop, the Microsoft Store and Bun, see the [changelog](CHANGELOG.md). On the PC of the developer, 0.5.0 updated six packages of npm and uv | the same on Windows 11 with an ordinary account: on that server Janitor had the rights of an administrator from the start, and Windows never asked. Many packages at once, managers that have been in use for years, and a PC that has to restart before it can have Linux |
 | App list | written and read again in tests | a real move to another PC, and a file from a real UniGetUI |
 | Searching the whole catalog | 21 names on a fresh Windows Server 2025, the right app came first every time | |
 | Apps from outside winget | Paper, Rustify and Americas Launcher installed, opened and removed on a fresh Windows Server 2025. All 14 collections of skills installed there by the code of Janitor, each at the first try, and Claude Code lists them | working with the skills. In an earlier run, fetching two collections from GitHub got stuck. Janitor tries again by itself now, but the last run did not need it. On a PC with an ARM processor, Janitor took the uninstaller of Americas Launcher for a broken one, and removing Paper left its program file behind. The first is fixed and not tried again, the second has no known cause yet. For ECC and Understand Anything, Claude Code says that it left out extra packages |
