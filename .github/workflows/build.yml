@@ -20,13 +20,24 @@ jobs:
       # The app and the installer carry their pages, so those come first. This also tests the interface.
       - run: npm ci --no-audit --no-fund && npm run build && npx vite build --mode setup --outDir dist-setup
         working-directory: ui
-      - run: npm run build:fixture && npx playwright test
-        working-directory: ui
-        if: always()
       - run: cargo test --workspace --locked --no-fail-fast
-        if: always()
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: always()
+
+  # The pages in a real browser. On several PCs, because some of them look at how things move.
+  pages:
+    if: inputs.what == 'all' || inputs.what == 'tests'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: npm ci --no-audit --no-fund && npm run build:fixture && npx playwright test --shard=${{ matrix.part }}/4
+        working-directory: ui
+        env: { WORKERS: '2' }
 
   setup:
     if: inputs.what == 'all' || inputs.what == 'setup'

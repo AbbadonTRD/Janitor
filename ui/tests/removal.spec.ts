@@ -25,8 +25,17 @@ test('no settings at all is said plainly', async ({ page }) => {
 });
 
 test('several clicks ask once, the button waits', async ({ page }) => {
-  await start(page, { hold: true }, 'Alpha', 'Notes', 'Runtime');
+  // A clock of its own, so it does not matter how fast the PC is.
+  await page.clock.install();
+  await open(page, { programs, hold: true });
+  await page.clock.pauseAt(Date.now() + 3_600_000);
+  for (const name of ['Alpha', 'Notes', 'Runtime']) {
+    await pick(page, name);
+    await page.clock.runFor(100);
+  }
   await expect(button(page, '3 Programme entfernen')).toBeDisabled();
+  expect(await given(page, 'previewRemove')).toEqual([]);
+  await page.clock.resume();
   await expect.poll(() => given(page, 'previewRemove')).toEqual([['hkcu:alpha', 'hkcu:notes', 'hkcu:runtime']]);
   await button(page, '3 Programme entfernen').click({ force: true });
   expect(await given(page, 'startRemove')).toEqual([]);
