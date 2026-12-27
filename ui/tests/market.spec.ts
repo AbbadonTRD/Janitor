@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answerWith, calls, given, open, send } from './helpers';
+import { answerWith, calls, given, open, resize, send } from './helpers';
 import { runItem, sample, sampleHit, sampleManager, samplePackage, sampleRun } from './samples';
 import { catalog, fromGithub } from './states';
 
@@ -212,7 +212,7 @@ test('no group stands out over the line on the right', async ({ page }) => {
   await shop(page);
   for (const width of [1600, 1240, 1000, 720])
     for (const language of ['de', 'en', 'fr', 'it'] as const) {
-      await page.setViewportSize({ width, height: 700 });
+      await resize(page, width, 700);
       await page.evaluate((l) => window.__SPEAK__(l), language);
       const [ends, line] = await page.evaluate(() => {
         const right = (e: Element) => e.getBoundingClientRect().right;
@@ -226,7 +226,7 @@ test('the collection of skills has no gap and nothing cut off at any width', asy
   await shop(page);
   for (const width of [1600, 1240, 720, 480])
     for (const language of ['de', 'en', 'fr', 'it'] as const) {
-      await page.setViewportSize({ width, height: 700 });
+      await resize(page, width, 700);
       await page.evaluate((l) => window.__SPEAK__(l), language);
       const { wide, room, out } = await page.locator('.sets.one').evaluate((e) => {
         const button = e.querySelector('button')!;
@@ -274,7 +274,7 @@ test('all collections end on the same line, whatever they have to say', async ({
   await shop(page);
   for (const width of [1600, 1240, 720])
     for (const language of ['de', 'en', 'fr', 'it'] as const) {
-      await page.setViewportSize({ width, height: 700 });
+      await resize(page, width, 700);
       await page.evaluate((l) => window.__SPEAK__(l), language);
       const heights = await page.locator('.sets:not(.one) button').evaluateAll((all) => all.map((b) => [b.clientHeight, b.lastElementChild!.getBoundingClientRect().bottom - b.getBoundingClientRect().top]));
       expect(heights).toHaveLength(6);
@@ -378,7 +378,7 @@ if (process.env.SHOTS)
   for (const brightness of ['dark', 'light'] as const)
     for (const [width, height] of [[1240, 780], [720, 600]] as const)
       test(`pictures: market ${brightness} ${width}`, async ({ page }) => {
-        await page.setViewportSize({ width, height });
+        await resize(page, width, height);
         await shop(page, { settings: { language: 'en', brightness } });
         await expect(tile(page, 'VLC')).toBeVisible();
         await page.waitForTimeout(300);
@@ -398,7 +398,7 @@ for (const [what, apps] of [['empty', []], ['full', catalog]] as const)
   });
 
 test('what is opened comes into sight, also in a narrow window', async ({ page }) => {
-  await page.setViewportSize({ width: 720, height: 600 });
+  await resize(page, 720, 600);
   await shop(page);
   await page.getByText('What is winget?').click();
   await expect(page.getByText('The app service of Windows')).toBeInViewport({ ratio: 1 });
@@ -408,7 +408,7 @@ test('the groups never lie over the apps, however many lines they need', async (
   await shop(page);
   for (const width of [1240, 1024, 720])
     for (const language of ['de', 'en', 'fr', 'it'] as const) {
-      await page.setViewportSize({ width, height: 700 });
+      await resize(page, width, 700);
       await page.evaluate((l) => window.__SPEAK__(l), language);
       const room = () =>
         page.evaluate(() => {

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Fixture } from '../src/bridge/fixture.ts';
-import { answerWith, given, open, send } from './helpers';
+import { answerWith, given, open, resize, send } from './helpers';
 import { runItem, sampleRun } from './samples';
 import { pick, programs } from './states';
 
@@ -271,7 +271,7 @@ test('what hangs on a program is named before it goes, and is no button', async 
 });
 
 test('what is in the way stands above everything else', async ({ page }) => {
-  await page.setViewportSize({ width: 720, height: 600 });
+  await resize(page, 720, 600);
   await start(page, { preview: { neededKb: 9_000_000, freeKb: 10_000, items: { 'hkcu:alpha': { running: ['alpha.exe'] } } } }, 'Alpha', 'Notes', 'Runtime');
   await expect(right(page).locator('.body > :first-child li')).toHaveText([/1 davon ist eine Laufzeit/, /fehlt Platz/, /Alpha ist gerade offen/]);
   await expect(right(page).getByText('fehlt Platz')).toBeInViewport();
@@ -287,7 +287,7 @@ for (const [how, fixture] of [['waits', { hold: true }], ['failed', { fail: { pr
   });
 
 test('a sign shows that there is more below, until the end is reached', async ({ page }) => {
-  await page.setViewportSize({ width: 720, height: 600 });
+  await resize(page, 720, 600);
   await start(page, { preview: { items: { 'hkcu:alpha': { running: ['alpha.exe'] } } } }, 'Alpha', 'Notes', 'Runtime', 'Space Farm');
   const sign = () => right(page).evaluate((e) => Number(getComputedStyle(e, '::after').opacity));
   await expect(right(page).locator('.steps')).toBeVisible();

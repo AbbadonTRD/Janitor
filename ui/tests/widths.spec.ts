@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { open, saved, savedValue } from './helpers';
+import { open, resize, saved, savedValue } from './helpers';
 import { sample } from './samples';
 
 const programs = [
@@ -60,13 +60,13 @@ test('columns: dragging is saved and holds on the next start', async ({ page }) 
     const [head, cell] = [await cells(page).nth(i).boundingBox(), await page.locator('.rows .line').first().locator('> *').nth(i).boundingBox()];
     expect(Math.abs(head!.x - cell!.x)).toBeLessThanOrEqual(1);
   }
-  await page.setViewportSize({ width: 1500, height: 780 });
+  await resize(page, 1500, 780);
   await open(page, { programs, settings: { columns: [120, 90, 90, 150] } });
   for (const [i, w] of [120, 90, 90, 150].entries()) expect(await width(cells(page).nth(i + 1))).toBe(w);
 });
 
 test('columns: double click fits the content, arrow keys move the line', async ({ page }) => {
-  await page.setViewportSize({ width: 1500, height: 780 });
+  await resize(page, 1500, 780);
   await open(page, { programs: [sample('hkcu:long', { name: 'Long', version: '2026.12.22.1234567890' })] });
   const version = cells(page).nth(1);
   const text = page.locator('.rows .line').first().locator('> *').nth(1).locator('.clip');
@@ -113,7 +113,7 @@ test('a selected program can be found again in the list', async ({ page }) => {
 });
 
 test('narrow window, 720 by 600', async ({ page }) => {
-  await page.setViewportSize({ width: 720, height: 600 });
+  await resize(page, 720, 600);
   await open(page, { programs });
   await page.locator('.rows .line', { hasText: 'Alpha' }).click();
   const [panel, list] = [(await page.getByRole('complementary').boundingBox())!, (await page.locator('.rows').boundingBox())!];

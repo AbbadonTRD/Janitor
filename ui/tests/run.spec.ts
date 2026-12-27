@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { given, open, send } from './helpers';
+import { given, open, resize, send } from './helpers';
 import { runItem, sampleRun } from './samples';
 import { catalog, programs, STATES } from './states';
 
@@ -49,7 +49,7 @@ test('another page closes the result too, a run that goes on moves to the bottom
 for (const state of ['done', 'installed', 'nothingSaved', 'spaceDone'])
   for (const width of [1240, 720])
     test(`a result has a way out: ${state} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 780 });
+      await resize(page, width, 780);
       const { fixture, go } = STATES[state]!;
       await open(page, { programs, ...fixture });
       await go?.(page);

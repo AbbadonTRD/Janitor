@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { given, open, send } from './helpers';
+import { given, open, resize, send } from './helpers';
 import { sample } from './samples';
 
 const programs = [
@@ -51,9 +51,9 @@ test('every filter is there in full, however many there are', async ({ page }) =
   await expect(page.locator('.filters button')).toHaveCount(5);
   for (const width of [1240, 720])
     for (const language of ['de', 'en', 'fr', 'it'] as const) {
-      await page.setViewportSize({ width, height: 700 });
+      await resize(page, width, 700);
       await page.evaluate((l) => window.__SPEAK__(l), language);
-      const cut = () => page.evaluate(() => {
+      const cut = await page.evaluate(() => {
         const box = document.querySelector('.filters')!.getBoundingClientRect();
         const end = Math.min(box.right, document.querySelector('.switch')!.getBoundingClientRect().left);
         const below = document.querySelector('.titles')!.getBoundingClientRect().top;
@@ -62,8 +62,7 @@ test('every filter is there in full, however many there are', async ({ page }) =
           return left < box.left || right > end || top < box.top || bottom > below;
         }).map((b) => b.textContent);
       });
-      // Asked until it is so. Right after a window has changed its size, a busy PC may not have placed everything yet.
-      await expect.poll(cut, `${language} ${width}`).toEqual([]);
+      expect(cut, `${language} ${width}`).toEqual([]);
       // A second line of filters takes the titles and the rows down with it.
       await expect
         .poll(() => page.evaluate(() => document.querySelector('.rows .line')!.getBoundingClientRect().top - document.querySelector('.titles')!.getBoundingClientRect().bottom), `${language} ${width}`)

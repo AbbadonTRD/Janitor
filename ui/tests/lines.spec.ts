@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { calls, open, savedValue } from './helpers';
+import { calls, open, resize, savedValue } from './helpers';
 import { runItem, sampleRun } from './samples';
 import { catalog, programs, STATES } from './states';
 
@@ -11,7 +11,7 @@ const LONG = ['everyNote', 'updated'];
 for (const [name, { fixture, go }] of Object.entries(STATES).filter(([name]) => !name.startsWith('intro')))
   test(`one line on both sides: ${name}`, async ({ page }) => {
     for (const size of SIZES) {
-      await page.setViewportSize(size);
+      await resize(page, size.width, size.height);
       await open(page, { programs, settings: { language: 'de' }, ...fixture });
       await go?.(page);
       for (const language of ['de', 'fr'] as const) {
@@ -102,7 +102,7 @@ test('a single app that failed still says why', async ({ page }) => {
 });
 
 test('the panel is as high as what it says', async ({ page }) => {
-  await page.setViewportSize({ width: 720, height: 600 });
+  await resize(page, 720, 600);
   await open(page, { programs, ...STATES['installed']!.fixture });
   const panel = (await page.locator('#right').boundingBox())!;
   expect(panel.height).toBeLessThan(90);
@@ -204,7 +204,7 @@ test('a row of the driver list shows its device on the right', async ({ page }) 
 for (const language of ['de', 'en', 'fr', 'it'] as const)
   test(`what an app does is never cut off: ${language}`, async ({ page }) => {
     // Three columns, the narrowest tiles there are.
-    await page.setViewportSize({ width: 1270, height: 780 });
+    await resize(page, 1270, 780);
     const { fixture, go } = STATES['market']!;
     await open(page, { programs, ...fixture, settings: { ...fixture?.settings, language } });
     await go!(page);
@@ -225,7 +225,7 @@ for (const language of ['de', 'en', 'fr', 'it'] as const)
 
 for (const width of [1240, 720])
   test(`a very long name leaves room for the rest: ${width}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 700 });
+    await resize(page, width, 700);
     const name = 'Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.44.35211';
     await open(page, { programs, settings: { language: 'de' }, run: sampleRun({ kind: 'install', phase: 'done', items: [runItem(name, { state: 'done' })] }) });
     const title = page.locator('#right h2');

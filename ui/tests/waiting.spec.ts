@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answerWith, given, open, send } from './helpers';
+import { answerWith, given, open, resize, send } from './helpers';
 import { runItem, sampleBackup, sampleRun, sampleUpdate, savedProgram } from './samples';
 import { catalog, programs } from './states';
 
@@ -66,7 +66,7 @@ test('a single one can be cancelled, and only a working installer asks back', as
 
 for (const width of [1240, 720])
   test(`everything else stays usable, and a line at the bottom tells what happens: ${width}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 780 });
+    await resize(page, width, 780);
     await open(page, { programs, run: { ...run, live: { step: 'downloading', doneKb: 2048, totalKb: 8192 } }, settings: en });
     await expect(strip(page)).toHaveCount(0);
     await row(page, 'Notes').click();
@@ -141,7 +141,7 @@ test('a waiting one can be taken back', async ({ page }) => {
 });
 
 test('what failed can be tried again', async ({ page }) => {
-  await page.setViewportSize({ width: 720, height: 600 });
+  await resize(page, 720, 600);
   await open(page, { programs, updates, run: over('failed', 'needsOther'), settings: en });
   await expect(right(page).getByRole('button', { name: 'Report this' })).toBeVisible();
   // Both ways out are there and none lies over the other.

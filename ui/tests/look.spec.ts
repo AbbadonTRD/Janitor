@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { open } from './helpers';
+import { open, resize } from './helpers';
 import { programs, STATES } from './states';
 
 const SIZES = [{ width: 1240, height: 780 }, { width: 720, height: 600 }];
@@ -8,7 +8,7 @@ const SIZES = [{ width: 1240, height: 780 }, { width: 720, height: 600 }];
 for (const [name, { fixture, go }] of Object.entries(STATES))
   test(`text fits: ${name}`, async ({ page }) => {
     for (const size of SIZES) {
-      await page.setViewportSize(size);
+      await resize(page, size.width, size.height);
       await open(page, { programs, settings: { language: 'de', color: 'custom' }, ...fixture });
       await go?.(page);
       for (const language of ['de', 'en', 'fr', 'it'] as const) {
@@ -80,7 +80,7 @@ if (process.env.SHOTS)
     for (const size of SIZES)
       test(`pictures: ${brightness}, ${size.width}`, async ({ page }) => {
         test.setTimeout(60_000);
-        await page.setViewportSize(size);
+        await resize(page, size.width, size.height);
         for (const name of process.env.ONLY?.split(' ') ?? ['downloading', 'installed', 'nothingSaved', 'market', 'marketFound', 'preview', 'blocked', 'confirm', 'working', 'guide', 'quiet', 'stillThere', 'done', 'menu', 'menuOnMissingDrive', 'settingsInRun', 'reading', 'filters', 'updates', 'updatesFailed', 'updating', 'updated', 'installing', 'space', 'spaceConfirm', 'spaceDone', 'devices', 'devicesNotOpened', 'history', 'historyDelete', 'historyRefused', 'intro', 'introList', 'introRight', 'introUpdates', 'introSpace']) {
           const { fixture, go } = STATES[name]!;
           await open(page, { programs, ...fixture, settings: { language: 'en', brightness, ...fixture?.settings } });

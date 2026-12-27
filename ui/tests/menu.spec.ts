@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answerWith, given, open, send } from './helpers';
+import { answerWith, given, open, resize, send } from './helpers';
 import { sampleRun, sampleUpdate } from './samples';
 import { pick, programs } from './states';
 
@@ -70,7 +70,7 @@ test('closes on click outside, scroll, resize and blur', async ({ page }) => {
   const ways: (() => Promise<unknown>)[] = [
     () => page.mouse.click(1200, 700),
     () => page.locator('.rows').evaluate((e) => e.scrollBy(0, 5)),
-    () => page.setViewportSize({ width: 1200, height: 780 }),
+    () => resize(page, 1200, 780),
     () => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
   ];
   for (const way of ways) {
@@ -83,7 +83,7 @@ test('closes on click outside, scroll, resize and blur', async ({ page }) => {
 });
 
 test('stays inside the window, and only rows have one', async ({ page }) => {
-  await page.setViewportSize({ width: 720, height: 600 });
+  await resize(page, 720, 600);
   await open(page, { programs });
   await page.mouse.click(705, 400, { button: 'right' });
   const { x, y, width, height } = (await menu(page).boundingBox())!;

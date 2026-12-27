@@ -22,6 +22,13 @@ export async function open(page: Page, fixture: Fixture = {}, until: 'page' | 'l
   await page.waitForFunction((mark) => window.__CALLS__?.some(([name, what]) => name === 'mark' && what === mark), until);
 }
 
+/** Another size of the window, and the page is drawn in it. On a busy PC a test would otherwise measure in between. */
+export async function resize(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.waitForFunction((w) => innerWidth === w, width);
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+}
+
 /** Opens the page of the installer in a window of its size. */
 export async function openSetup(page: Page, fixture: SetupFixture = {}): Promise<void> {
   await page.setViewportSize({ width: 880, height: 560 });
