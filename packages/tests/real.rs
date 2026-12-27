@@ -53,6 +53,16 @@ fn reads_updates_and_finds_apps() {
     println!("{:?}", start.elapsed());
 }
 
+/// winget itself comes as a packaged app, so every PC with winget has this one.
+#[test]
+#[ignore = "needs winget and the network"]
+fn a_packaged_app_has_the_version_that_windows_names() {
+    prepare();
+    let there = janitor_core::store::version("Microsoft.DesktopAppInstaller_8wekyb3d8bbwe");
+    assert!(there.is_some());
+    assert_eq!(look("Microsoft.AppInstaller").unwrap().0, there);
+}
+
 #[test]
 #[ignore = "needs the list of winget"]
 fn the_list_of_winget_has_the_picked_apps_and_finds_what_people_look_for() {

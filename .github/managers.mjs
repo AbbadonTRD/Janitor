@@ -136,7 +136,7 @@ const TRIALS = [
     why: ['dir "%USERPROFILE%\\scoop\\apps\\hexyl\\current\\"'],
   },
   {
-    part: 'windows', key: 'store', id: 'store:9P7KNL5RWT25', words: 'sysinternals', chip: /^Microsoft Store/, only: 'install',
+    part: 'windows', key: 'store', id: 'store:9P7KNL5RWT25', words: 'sysinternals', chip: /^Microsoft Store/, only: 'install', program: 'Sysinternals Suite',
     asks: 'powershell -NoProfile -Command "\'v=\' + (Get-AppxPackage *Sysinternals*).Version"', says: found(/^v=(\d\S*)/m),
     why: [
       'powershell -NoProfile -Command "Get-AppxPackage *Sysinternals* | Format-List Name, Version, Status, PackageFamilyName, SignatureKind"',
@@ -225,8 +225,8 @@ async function lookAgain() {
 }
 
 const seen = new Set();
-/** Clicks, and follows what Janitor does until it is over. */
-async function run(click, minutes = 8) {
+/** Clicks, and follows what Janitor does until it is over. `before` still sees what it says at the end. */
+async function run(click, minutes = 8, before = async () => {}) {
   const last = await tauri('current_run').catch(() => null);
   if (last) seen.add(last.id);
   await click();
@@ -236,10 +236,10 @@ async function run(click, minutes = 8) {
   }, 90);
   seen.add(now.id);
   const end = Date.now() + minutes * MINUTE;
-  let late = false, before = '';
+  let late = false, shown = '';
   while (!['done', 'denied', 'nothingSaved'].includes(now.phase)) {
     const state = `${now.phase}: ${now.items.map((i) => `${i.id} ${i.state}${i.note ? ` (${i.note})` : ''}`).join(', ')}`;
-    if (state !== before) console.log(`      ${(before = state)}`);
+    if (state !== shown) console.log(`      ${(shown = state)}`);
     if (now.phase === 'askNoPoint') await right().locator('.button', { hasText: 'Go on' }).click().catch(() => {});
     if (now.items.some((i) => i.state === 'stillThere')) await right().locator('.button', { hasText: /^Skip$/ }).click().catch(() => {});
     if (Date.now() > end && !late) {
@@ -254,6 +254,7 @@ async function run(click, minutes = 8) {
   console.log(`      Janitor: ${words}`);
   // After a removal Janitor first looks for what was left behind.
   await until('there is no way back', async () => (await right().locator('.back').count()) > 0, 60);
+  await before();
   await right().locator('.back').first().click();
   const bad = now.items.filter((i) => !['done', 'restart'].includes(i.state));
   if (now.phase !== 'done' || bad.length) {
@@ -336,6 +337,10 @@ async function add(t) {
   must(items.length === 1 && items[0].id === t.id, `it installed ${items.map((i) => i.id).join()}`);
   const version = await truth(t);
   must(version, 'Janitor says it is installed, but the manager does not have it');
+  if (t.program) {
+    await go(/^All programs/);
+    await until('it is not among the programs', async () => (await page.locator('.rows .line', { hasText: t.program }).count()) > 0, 90);
+  }
   return `${version} is installed`;
 }
 
@@ -390,7 +395,20 @@ async function update(t) {
   return `${of.id} went from ${before} to ${after}`;
 }
 
-/** Takes the manager itself away, the way every program goes. */
+/** Ticks everything that a program left behind and has it cleared away. */
+async function clearUp() {
+  await until('it does not say what is left', async () => !(await right().locator('.left').innerText()).includes('is looking'), 60);
+  const boxes = right().locator('.left input[type=checkbox]');
+  const count = await boxes.count();
+  if (!count) return;
+  for (let i = 0; i < count; i++) if (!(await boxes.nth(i).isChecked())) await boxes.nth(i).click();
+  await right().locator('.button.main', { hasText: /^Clear away/ }).click();
+  await until('the leftovers do not go', async () => (await right().locator('.left h3', { hasText: /cleared away$/ }).count()) > 0, 180);
+  console.log(`      Janitor: ${flat(await right().locator('.left').innerText())}`);
+  must(!(await right().locator('.left > ul > li').count()), 'something of it stayed');
+}
+
+/** Takes the manager itself away, the way every program goes. pnpm keeps a copy of itself among the leftovers. */
 async function giveBack(t) {
   await lookAgain();
   await row(t.key).locator('.choose').click();
@@ -403,7 +421,7 @@ async function giveBack(t) {
     await wait(500);
     const sure = right().getByRole('group').locator('.button.main');
     if (await sure.count()) await sure.click();
-  }, 10);
+  }, 10, clearUp);
   await lookAgain();
   const now = await rowSays(t.key);
   must(/Not installed/.test(now), `the row still says "${now}"`);

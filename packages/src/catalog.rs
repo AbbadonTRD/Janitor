@@ -370,7 +370,15 @@ pub fn look(id: &str) -> Result<(Option<String>, Option<String>), Error> {
     };
     let entry = entry(package)?;
     let newer = entry.installed.is_some() && package.IsUpdateAvailable()?;
-    Ok((entry.installed, entry.version.filter(|_| newer)))
+    Ok((packaged(package).or(entry.installed), entry.version.filter(|_| newer)))
+}
+
+/// The version Windows has of a packaged app. winget remembers what is installed and does not always hear that an app
+/// has come or changed, so right after installing one from the Store it still says that it is not there.
+fn packaged(package: &CatalogPackage) -> Option<String> {
+    let version = package.InstalledVersion().or_else(|_| package.DefaultInstallVersion()).ok()?;
+    let families = version.PackageFamilyNames().ok()?;
+    (0..families.Size().ok()?).filter_map(|i| families.GetAt(i).ok()).find_map(|f| janitor_core::store::version(&f.to_string()))
 }
 
 /// What the vendor says about an app, in the language of Windows if there is one.
