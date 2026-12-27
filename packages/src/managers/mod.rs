@@ -416,6 +416,10 @@ fn compare(manager: Manager, known: &[Installed], outside: &dyn Outside) -> Resu
     if matches!(manager, Manager::Brew | Manager::Snap | Manager::Apt) {
         return linux::newer(manager, known, outside);
     }
+    if known.is_empty() {
+        // Some answer this question with an error then.
+        return Ok(vec![]);
+    }
     let own = |name: &str| known.iter().find(|p| manager.same(&p.name, name));
     if let Some(line) = read::newer_line(manager) {
         let answer = outside.ask(manager, line, COMPARING)?;
@@ -711,6 +715,17 @@ mod tests {
         assert_eq!(newer(Npm, &known, &world).unwrap().iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["b"]);
     }
 
+    /// Bun answers this with an error, and a new one without packages looked as if it was broken.
+    #[test]
+    fn without_packages_there_is_nothing_to_compare() {
+        let world = Said(vec![("outdated", cry(1, "error: missing package.json, nothing outdated"))]);
+        for m in [Npm, Pnpm, Bun, Pip, Uv, Dotnet, Cargo, Choco, Ps5, Ps7, Vcpkg] {
+            assert_eq!(newer(m, &[], &world), Ok(vec![]), "{m:?}");
+        }
+        let known = [Installed { name: "cowsay".into(), version: "1.5.0".into(), foreign: false }];
+        assert_eq!(newer(Bun, &known, &world), Err(Trouble::Said("missing package.json, nothing outdated".into())));
+    }
+
     /// `uv tool install -e .` for a tool that is called like one of somebody else.
     #[test]
     fn a_tool_of_uv_is_only_compared_when_it_came_from_the_registry() {
@@ -750,7 +765,8 @@ mod tests {
         let world = |sources: &'static str| {
             Said(vec![("source list", says(0, sources)), ("outdated -r --source https://community.chocolatey.org/api/v2/", says(0, rows)), ("Id='hexyl',Version='0.14.0'", says(200, "x")), ("Id='tool'", says(404, ""))])
         };
-        let names = |w: &Said| newer(Choco, &[], w).unwrap().into_iter().map(|n| n.name).collect::<Vec<_>>();
+        let known = ["hexyl 0.14.0", "tool 1.0.0"].map(|p| p.split_once(' ').unwrap()).map(|(n, v)| Installed { name: n.into(), version: v.into(), foreign: false });
+        let names = |w: &Said| newer(Choco, &known, w).unwrap().into_iter().map(|n| n.name).collect::<Vec<_>>();
         assert_eq!(names(&world(theirs)), ["hexyl"]);
         assert_eq!(names(&world(off)), ["hexyl", "tool"]);
         // Without other places nobody has to be asked.

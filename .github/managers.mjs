@@ -34,9 +34,10 @@ const ok = async (line, minutes) => {
 };
 const strong = (line) => execFileSync('cmd.exe', ['/d', '/s', '/c', `"${line}"`], { encoding: 'utf8', windowsVerbatimArguments: true });
 const found = (regex) => (out) => out.match(regex)?.[1] ?? null;
+/** Some say more before or after it, for example that there is a newer npm. */
 const inJson = (at) => (out) => {
-  const from = out.search(/^[[{]/m);
-  return from < 0 ? null : (at(JSON.parse(out.slice(from))) ?? null);
+  const all = out.match(/^[[{][\s\S]*^[\]}]/m)?.[0];
+  return all ? (at(JSON.parse(all)) ?? null) : null;
 };
 const linux = (line) => `wsl.exe -d Ubuntu -u root -e ${line}`;
 const BREW = '/home/linuxbrew/.linuxbrew/bin/brew';
@@ -44,18 +45,19 @@ const SCOOP = join(HOME, 'scoop');
 
 /**
  * `key` is the row of the manager, `id` the package, `chip` where it stands in a search and `from` which manager of
- * several gets it. `asks` and `says` are how the manager tells the version, `seed` brings an old one.
+ * several gets it. `asks` and `says` are how the manager tells the version, `seed` brings an old one, `tidy` takes it
+ * away where the next manager uses the same package, and `why` helps to understand what went wrong.
  */
 const TRIALS = [
   {
     part: 'node', key: 'npm', id: 'npm:cowsay', chip: /^npm/, from: 'npm',
     asks: 'npm ls -g --json --depth=0', says: inJson((j) => j.dependencies?.cowsay?.version),
-    seed: () => ok('npm install -g cowsay@1.5.0'),
+    seed: () => ok('npm install -g cowsay@1.5.0'), tidy: 'npm uninstall -g cowsay',
   },
   {
     part: 'node', key: 'pnpm', id: 'pnpm:cowsay', chip: /^npm/, from: 'pnpm', brings: 'pnpm',
     asks: 'pnpm ls -g --json --depth=0', says: inJson((j) => j[0]?.dependencies?.cowsay?.version),
-    seed: () => ok('pnpm add -g cowsay@1.5.0'),
+    seed: () => ok('pnpm add -g cowsay@1.5.0'), tidy: 'pnpm remove -g cowsay',
   },
   {
     part: 'node', key: 'bun', id: 'bun:cowsay', chip: /^npm/, from: 'Bun', brings: 'bun',
@@ -63,12 +65,12 @@ const TRIALS = [
     seed: () => ok('bun add -g cowsay@1.5.0'),
   },
   {
-    part: 'python', key: 'pip', id: 'pip:cowsay', chip: /^pip/, from: 'pip',
+    part: 'python', key: 'pip', id: 'pip:cowsay', chip: /^(pip|uv)/, from: 'pip',
     asks: 'python -m pip show cowsay', says: found(/^Version: (\S+)/m),
     seed: () => ok('python -m pip install --disable-pip-version-check cowsay==5.0'),
   },
   {
-    part: 'python', key: 'uv', id: 'uv:pycowsay', chip: /^pip/, from: 'uv', brings: 'uv',
+    part: 'python', key: 'uv', id: 'uv:pycowsay', chip: /^(pip|uv)/, from: 'uv', brings: 'uv',
     asks: 'uv tool list', says: found(/^pycowsay v(\S+)/m),
     // Whoever names a version keeps it, and Janitor offers no other. An old one from before looks like this.
     seed: async () => {
@@ -86,6 +88,7 @@ const TRIALS = [
     part: 'build', key: 'powershell', id: 'ps7:PSWriteColor', chip: /^PowerShell/, from: 'PowerShell 7',
     asks: 'pwsh -NoProfile -Command "\'v=\' + (Get-InstalledPSResource PSWriteColor -ErrorAction Ignore).Version"', says: found(/^v=(\d\S*)/m),
     seed: () => ok('pwsh -NoProfile -Command "Install-PSResource PSWriteColor -Version 1.0.0 -Scope CurrentUser -TrustRepository -Quiet"'),
+    tidy: 'pwsh -NoProfile -Command "Uninstall-PSResource PSWriteColor -Version * -Scope CurrentUser"',
   },
   {
     part: 'build', key: 'powershell', id: 'ps5:PSWriteColor', chip: /^PowerShell/, from: 'Windows PowerShell',
@@ -122,10 +125,13 @@ const TRIALS = [
       await ok('scoop install hexyl');
       await ok(`${git} checkout -q HEAD -- bucket/hexyl.json`);
     },
+    tidy: 'scoop uninstall hexyl',
+    why: ['dir "%USERPROFILE%\\scoop\\apps\\hexyl"', 'type "%USERPROFILE%\\scoop\\apps\\hexyl\\current\\install.json"'],
   },
   {
     part: 'windows', key: 'store', id: 'store:9P7KNL5RWT25', words: 'sysinternals', chip: /^Microsoft Store/, only: 'install',
     asks: 'powershell -NoProfile -Command "\'v=\' + (Get-AppxPackage *Sysinternals*).Version"', says: found(/^v=(\d\S*)/m),
+    why: ['winget install --id 9P7KNL5RWT25 --exact --source msstore --silent --disable-interactivity --accept-source-agreements --accept-package-agreements'],
   },
   {
     part: 'linux', key: 'apt', id: 'apt:cowsay', chip: /^APT/, minutes: 15,
@@ -254,6 +260,10 @@ async function step(trial, name, work) {
   } catch (e) {
     one.verdict = 'FAIL';
     one.about = e.message;
+    for (const line of trial.why ?? []) {
+      const { out, code } = await plain(line).catch((e) => ({ out: e.message, code: -1 }));
+      console.log(`      why? ${line} [${code}]\n${out.trim()}`);
+    }
     await picture(page, `${one.manager}-${name.replace(/\W+/g, '-')}`).catch(() => {});
   }
   one.seconds = Math.round((Date.now() - from) / 1000);
@@ -296,6 +306,8 @@ async function add(t) {
   must(!(await truth(t)), 'it is here before the test');
   const name = t.id.split(':')[1];
   await go(/^Install apps/);
+  const clear = right().locator('.button', { hasText: 'Clear selection' });
+  if (await clear.count()) await clear.click();
   const box = page.getByRole('searchbox').first();
   await box.fill('');
   await box.fill(t.words ?? name);
@@ -320,7 +332,8 @@ async function listed(t, version) {
   await go(/^Packages/);
   const line = page.locator(`.rows .line${css(t.id)}`);
   await until('it is not in the list', async () => (await line.count()) > 0, 30);
-  const shown = flat(await line.locator('.num').innerText());
+  // A line outside of the window has no text that is drawn.
+  const shown = (await line.locator('.num').textContent()).trim();
   must(shown === version, `the list says ${shown}, the manager says ${version}`);
   return line;
 }
@@ -353,7 +366,7 @@ async function update(t) {
   of.asks ??= t.old.asks(of.id.split(':')[1]);
   const before = await truth(of);
   const line = page.locator(`.rows .line${css(of.id)}`);
-  const shown = flat(await line.locator('.num').innerText());
+  const shown = (await line.locator('.num').textContent()).trim();
   must(before && shown.startsWith(before), `Janitor offers "${shown}", the manager has ${before}`);
   const none = page.locator('.head .button', { hasText: 'Deselect all' });
   if (await none.count()) await none.click();
@@ -407,6 +420,7 @@ for (const t of TRIALS.filter((t) => t.part === part)) {
   if (t.only === 'install') continue;
   if (added) await step(t, 'remove', () => remove(t));
   if (t.seed || t.old) await step(t, 'find and make an update', () => update(t));
+  if (t.tidy) await plain(t.tidy).catch((e) => console.log(e.message));
   if (t.brings) await step(t, 'remove the manager', () => giveBack(t));
 }
 await picture(page, 'end').catch(() => {});
