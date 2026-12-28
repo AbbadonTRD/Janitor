@@ -7,7 +7,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square" alt="Windows 11">
-  <a href="https://github.com/AbbadonTRD/Janitor/releases"><img src="https://img.shields.io/badge/download-test_version_0.5.1-15233F?style=flat-square" alt="Download the test version 0.5.1"></a>
+  <a href="#download"><img src="https://img.shields.io/badge/download-test_version_0.5.1-15233F?style=flat-square" alt="Download the test version 0.5.1"></a>
   <img src="https://img.shields.io/badge/Rust_and_Tauri_2-15233F?style=flat-square" alt="Rust and Tauri 2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-15233F?style=flat-square" alt="Apache License 2.0"></a>
   <img src="https://img.shields.io/badge/English,_Deutsch,_Français,_Italiano-15233F?style=flat-square" alt="English, German, French and Italian">
@@ -35,9 +35,29 @@ Janitor keeps a Windows PC in order. You see every program, throw out what you n
 
 ## Download
 
-Get `Janitor-Setup-0.5.1.exe` from the [releases](https://github.com/AbbadonTRD/Janitor/releases). You need Windows 11, 64 bit, and an account with admin rights. Windows asks for permission once while installing.
+<table align="center">
+  <tr>
+    <td align="center">
+      <br>
+      <a href="https://github.com/AbbadonTRD/Janitor/releases/download/v0.5.1/Janitor-Setup-0.5.1.exe"><img src="docs/images/windows.svg" width="92" height="92" alt="Janitor for Windows"></a>
+      <br><br>
+      <strong>Windows 11</strong>
+      <br>
+      <sub>64 bit · Setup · 17 MB</sub>
+      <br><br>
+      <a href="https://github.com/AbbadonTRD/Janitor/releases/download/v0.5.1/Janitor-Setup-0.5.1.exe"><img src="docs/images/download.webp" width="356" alt="Download Janitor 0.5.1 for Windows 11"></a>
+      <br><br>
+      <a href="https://github.com/AbbadonTRD/Janitor/releases/tag/v0.5.1">Janitor 0.5.1</a> &nbsp;·&nbsp;
+      <a href="CHANGELOG.md">What is new</a> &nbsp;·&nbsp;
+      <a href="https://github.com/AbbadonTRD/Janitor/releases">All versions</a>
+      <br><br>
+    </td>
+  </tr>
+</table>
 
-The file is [not signed yet](#code-signing-policy), so Windows may warn you about an unknown publisher. The release page shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself). What is new in each version is in the [changelog](CHANGELOG.md).
+The button gets you `Janitor-Setup-0.5.1.exe`. You need Windows 11, 64 bit, and an account with admin rights. Windows asks for permission once while installing.
+
+The file is [not signed yet](#code-signing-policy), so Windows may warn you about an unknown publisher. The [release page](https://github.com/AbbadonTRD/Janitor/releases/tag/v0.5.1) shows the SHA256 of the file, so you can check that you have the same one. If you would rather not trust a finished file, [build it yourself](#build-it-yourself).
 
 ## What Janitor is
 
